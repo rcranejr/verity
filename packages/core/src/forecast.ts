@@ -24,20 +24,21 @@ export interface ForecastNumbers {
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * CRM view, by stage. worst = closed won + deals in worst-case stages;
- * commit = closed won + stage-probability-weighted open pipeline; best = closed won + all open pipeline.
+ * CRM view, by stage. worst = closed won + deals in worst-case stages (e.g. Negotiation and later);
+ * commit = worst + the stage-probability-weighted value of every other open deal; best = closed won + all open pipeline.
+ * Built this way, worst <= commit <= best always holds.
  */
 export function crmForecast(deals: ForecastDeal[], stages: StageConfig[]): ForecastNumbers {
   const byKey = new Map(stages.map((s) => [s.key, s]));
-  let closed = 0, worst = 0, commit = 0, best = 0;
+  let closed = 0, late = 0, weighted = 0, open = 0;
   for (const d of deals) {
     if (d.isClosed) { if (d.isWon) closed += d.amount; continue; }
     const st = byKey.get(d.stage);
-    if (st?.worstCase) worst += d.amount;
-    commit += d.amount * (st?.probability ?? 0);
-    best += d.amount;
+    open += d.amount;
+    if (st?.worstCase) late += d.amount;
+    else weighted += d.amount * (st?.probability ?? 0);
   }
-  return { worst: round(closed + worst), commit: round(closed + commit), best: round(closed + best) };
+  return { worst: round(closed + late), commit: round(closed + late + weighted), best: round(closed + open) };
 }
 
 /**

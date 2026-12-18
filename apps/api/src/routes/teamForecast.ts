@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
   callAccuracy, checkTeamCall, computeVolume, fiscalQuarterOf, quarterBounds, crmCategory, crmForecast, evidenceCategory, evidenceForecast, median, openCheckpoint,
-  type ForecastDeal, type ForecastNumbers, type StageConfig,
+  type FiscalQuarter, type ForecastDeal, type ForecastNumbers, type StageConfig,
 } from "@verity/core";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
@@ -17,6 +17,31 @@ const MANAGER_ROLES = ["manager", "vp", "revops", "admin"];
 const zero = (): ForecastNumbers => ({ worst: 0, commit: 0, best: 0 });
 const add = (a: ForecastNumbers, b: ForecastNumbers): ForecastNumbers => ({ worst: a.worst + b.worst, commit: a.commit + b.commit, best: a.best + b.best });
 const nums = (s: Sub): ForecastNumbers => ({ worst: Number(s.worst_case), commit: Number(s.commit_amount), best: Number(s.best_case) });
+
+/**
+ * Call accuracy: each person's final call in each of the last 4 quarters against what actually closed
+ * for the people under them (or just themselves, for a rep).
+ */
+export async function loadAccuracy(db: Db, userIds: string[], ownerIds: string[], quarter: FiscalQuarter, fyStartMonth: number) {
+  const firstPast = quarterBounds(quarter.fiscalYear - 1, quarter.quarter, fyStartMonth);
+  const pastCalls = (await db.query<{ user_id: string; scope: string; fiscal_year: number; fiscal_quarter: number; commit_amount: string }>(
+    `SELECT DISTINCT ON (user_id, scope, fiscal_year, fiscal_quarter) user_id, scope, fiscal_year, fiscal_quarter, commit_amount
+     FROM forecast_submissions WHERE user_id = ANY($1::uuid[]) AND (fiscal_year, fiscal_quarter) <> ($2, $3)
+       AND (fiscal_year, fiscal_quarter) >= ($4, $5)
+     ORDER BY user_id, scope, fiscal_year, fiscal_quarter, checkpoint_week DESC`,
+    [userIds, quarter.fiscalYear, quarter.quarter, firstPast.fiscalYear, firstPast.quarter],
+  )).rows;
+  const pastWins = (await db.query<{ owner_id: string; amount: string; close_date: Date }>(
+    "SELECT owner_id, amount, close_date FROM deals WHERE owner_id = ANY($1::uuid[]) AND is_won AND close_date >= $2 AND close_date < $3",
+    [ownerIds, firstPast.start, quarter.start],
+  )).rows.map((w) => ({ ...w, q: fiscalQuarterOf(new Date(w.close_date), fyStartMonth) }));
+  return (id: string, scope: string, ids: string[]) => callAccuracy(
+    pastCalls.filter((c) => c.user_id === id && c.scope === scope)
+      .map((c) => ({ call: Number(c.commit_amount), actual: pastWins
+        .filter((w) => ids.includes(w.owner_id) && w.q.fiscalYear === c.fiscal_year && w.q.quarter === c.fiscal_quarter)
+        .reduce((a, w) => a + Number(w.amount), 0) })),
+  );
+}
 
 export class TeamForecastError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -67,24 +92,7 @@ export async function teamForecast(db: Db, meId: string, managerId: string | und
   )).rows;
   const nameOf = new Map(people.map((p) => [p.id, p.name]));
 
-  // Call accuracy: each person's final call in each of the last 4 quarters against what actually closed.
-  const firstPast = quarterBounds(quarter.fiscalYear - 1, quarter.quarter, s.fiscal_year_start_month);
-  const pastCalls = (await db.query<{ user_id: string; scope: string; fiscal_year: number; fiscal_quarter: number; commit_amount: string }>(
-    `SELECT DISTINCT ON (user_id, scope, fiscal_year, fiscal_quarter) user_id, scope, fiscal_year, fiscal_quarter, commit_amount
-     FROM forecast_submissions WHERE user_id = ANY($1::uuid[]) AND (fiscal_year, fiscal_quarter) <> ($2, $3)
-     ORDER BY user_id, scope, fiscal_year, fiscal_quarter, checkpoint_week DESC`,
-    [directs.map((d) => d.id), quarter.fiscalYear, quarter.quarter],
-  )).rows;
-  const pastWins = (await db.query<{ owner_id: string; amount: string; close_date: Date }>(
-    "SELECT owner_id, amount, close_date FROM deals WHERE owner_id = ANY($1::uuid[]) AND is_won AND close_date >= $2 AND close_date < $3",
-    [allIds, firstPast.start, quarter.start],
-  )).rows.map((w) => ({ ...w, q: fiscalQuarterOf(new Date(w.close_date), s.fiscal_year_start_month) }));
-  const accuracyFor = (id: string, scope: string, ids: string[]) => callAccuracy(
-    pastCalls.filter((c) => c.user_id === id && c.scope === scope)
-      .map((c) => ({ call: Number(c.commit_amount), actual: pastWins
-        .filter((w) => ids.includes(w.owner_id) && w.q.fiscalYear === c.fiscal_year && w.q.quarter === c.fiscal_quarter)
-        .reduce((a, w) => a + Number(w.amount), 0) })),
-  );
+  const accuracyFor = await loadAccuracy(db, directs.map((d) => d.id), allIds, quarter, s.fiscal_year_start_month);
 
   const deals = rows.map((r) => {
     const t = truth.get(r.id)!;

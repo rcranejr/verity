@@ -364,3 +364,15 @@ describe("team forecast", () => {
       "INSERT INTO quotas (tenant_id, user_id, fiscal_year, fiscal_quarter, amount) VALUES ($1, $2, 2027, 1, 1)", [s.tenantA, s.users.rep1]))).rejects.toThrow(/row-level security/);
   });
 });
+
+describe("rep forecast context", () => {
+  it("shows the rep's quota, who it rolls up to, their Volume and call accuracy", async () => {
+    const f = (await app.inject({ url: "/forecast/current", headers: await as("rep2") })).json();
+    expect(f.quota).toBe(50000);
+    expect(f.rollsUpTo).toBe("mgr1");
+    expect(f.volume.coverage).toBe(2);
+    expect(f.volume.unbackedDeals).toBe(0);
+    expect(f.accuracy.label).toBe("No history yet");
+    expect(f.recentActivities[s.deals.rep2]).toBe(2);
+  });
+});

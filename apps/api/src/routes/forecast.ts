@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { checkSubmission, crmCategory, crmForecast, evidenceCategory, evidenceForecast, openCheckpoint, type ForecastDeal, type StageConfig } from "@verity/core";
+import { checkSubmission, computeVolume, crmCategory, crmForecast, evidenceCategory, evidenceForecast, openCheckpoint, type ForecastDeal, type StageConfig } from "@verity/core";
 import { z as zod } from "zod";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
+import { loadAccuracy } from "./teamForecast.js";
 
 interface Settings { fiscal_year_start_month: number; forecast_checkpoints: number[]; stages: StageConfig[]; commit_gap_note_threshold: string }
 
@@ -31,6 +32,36 @@ async function currentForecast(db: Db, now: Date) {
   };
 }
 
+const ACTIVITY_WINDOW_DAYS = 14;
+
+/** Everything the rep's forecast screen shows around the numbers: quota, who it rolls up to, Volume and call accuracy. */
+async function forecastContext(db: Db, userId: string, f: Awaited<ReturnType<typeof currentForecast>>, now: Date) {
+  const s = (await db.query<{ fiscal_year_start_month: number }>("SELECT fiscal_year_start_month FROM tenant_settings")).rows[0]!;
+  const me = (await db.query<{ role: string; manager: string | null }>(
+    "SELECT u.role, m.name AS manager FROM users u LEFT JOIN users m ON m.id = u.manager_id WHERE u.id = app_user_id()",
+  )).rows[0]!;
+  const quota = (await db.query<{ amount: string }>(
+    "SELECT amount FROM quotas WHERE user_id = app_user_id() AND fiscal_year = $1 AND fiscal_quarter = $2", [f.quarter.fiscalYear, f.quarter.quarter],
+  )).rows[0];
+  const since = new Date(now.getTime() - ACTIVITY_WINDOW_DAYS * 86_400_000);
+  const act = new Map((await db.query<{ deal_id: string; n: number }>(
+    "SELECT deal_id, count(*)::int AS n FROM activities WHERE deal_id = ANY($1::uuid[]) AND occurred_at > $2 AND occurred_at <= $3 GROUP BY deal_id",
+    [f.deals.map((d) => d.id), since, now],
+  )).rows.map((r) => [r.deal_id, r.n]));
+  const peerMedian = (await db.query<{ m: string | null }>("SELECT app_peer_median_open_deals($1, $2) AS m", [f.quarter.start, f.quarter.end])).rows[0]?.m;
+  const closedWon = f.deals.filter((d) => d.isClosed && d.isWon).reduce((a, d) => a + d.amount, 0);
+  const volume = computeVolume({
+    quota: quota ? Number(quota.amount) : null, closedWon, teamMedianDealCount: peerMedian === null || peerMedian === undefined ? null : Number(peerMedian),
+    windowDays: ACTIVITY_WINDOW_DAYS,
+    openDeals: f.deals.filter((d) => !d.isClosed).map((d) => ({ amount: d.amount, recentActivities: act.get(d.id) ?? 0 })),
+  });
+  const accuracy = (await loadAccuracy(db, [userId], [userId], f.quarter, s.fiscal_year_start_month))(userId, "self", [userId]);
+  return {
+    quota: quota ? Number(quota.amount) : null, closedWon, rollsUpTo: me.manager, volume, accuracy, activityWindowDays: ACTIVITY_WINDOW_DAYS,
+    recentActivities: Object.fromEntries(f.deals.map((d) => [d.id, act.get(d.id) ?? 0])),
+  };
+}
+
 const submission = z.object({
   worst: z.number().nonnegative(), commit: z.number().nonnegative(), best: z.number().nonnegative(),
   note: z.string().max(2000).optional(),
@@ -39,7 +70,10 @@ const submission = z.object({
 const category = zod.object({ category: zod.enum(["commit", "best_case", "pipeline", "omit"]) });
 
 export const forecastRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
-  app.get("/forecast/current", (req) => inContext(req, (db) => currentForecast(db, now())));
+  app.get("/forecast/current", (req) => inContext(req, async (db) => {
+    const f = await currentForecast(db, now());
+    return { ...f, ...(await forecastContext(db, req.ctx.userId, f, now())) };
+  }));
 
   /** The user's own submissions this quarter, for the week 1, 4 and 8 history. */
   app.get("/forecast/submissions", (req) =>

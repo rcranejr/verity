@@ -79,7 +79,7 @@ const deals = [
 
 describe("forecast", () => {
   it("builds CRM worst, commit and best from stages", () => {
-    expect(crmForecast(deals, stages)).toEqual({ worst: 356_000, commit: 310_000 + 92_000 + 36_800 + 24_000, best: 588_000 });
+    expect(crmForecast(deals, stages)).toEqual({ worst: 356_000, commit: 310_000 + 92_000 + 46_000 + 24_000, best: 588_000 }); // late-stage deals count in full
   });
   it("builds evidence worst, commit and best from the truth score", () => {
     expect(evidenceForecast(deals)).toEqual({

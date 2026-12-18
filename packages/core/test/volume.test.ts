@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evidenceForecast, callAccuracy, checkTeamCall, computeVolume, median, quarterBounds } from "../src/index.js";
+import { crmForecast, evidenceForecast, callAccuracy, checkTeamCall, computeVolume, median, quarterBounds } from "../src/index.js";
 
 describe("Volume", () => {
   it("is 100 with 3x coverage, deal count at the team median, and every deal backed by activity", () => {
@@ -72,5 +72,13 @@ describe("Evidence forecast", () => {
     expect(weak).toEqual({ worst: 0, commit: 40_000, best: 40_000 });
     const mixed = evidenceForecast([d(100_000, 60, true), d(80_000, 70), d(50_000, 20)]);
     expect(mixed).toEqual({ worst: 100_000, commit: 166_000, best: 190_000 });
+  });
+});
+
+describe("CRM forecast", () => {
+  it("keeps worst <= commit <= best when every open deal is in a late stage", () => {
+    const stages = [{ key: "negotiation", label: "Negotiation", probability: 0.8, worstCase: true }];
+    const d = (id: string, amount: number) => ({ id, amount, stage: "negotiation", isClosed: false, isWon: false, truthScore: 0, closePlanVerified: false });
+    expect(crmForecast([d("a", 142_000), d("b", 76_000)], stages)).toEqual({ worst: 218_000, commit: 218_000, best: 218_000 });
   });
 });

@@ -60,7 +60,11 @@ export const SOURCE_LABELS: Record<PlanSource, string> = { call: "On a call", me
 export interface Numbers { worst: number; commit: number; best: number }
 export type Category = "closed" | "commit" | "best_case" | "pipeline" | "omit";
 export interface ForecastDeal { id: string; name: string; amount: number; stage: string; truthScore: number; isClosed: boolean; isWon: boolean; repCategory: Category | null; crmCategory: Category; evidenceCategory: Category }
-export interface CurrentForecast { quarter: { fiscalYear: number; quarter: number }; checkpoint: number; deals: ForecastDeal[]; crm: Numbers; evidence: Numbers; noteThreshold: number }
+export interface CurrentForecast {
+  quarter: { fiscalYear: number; quarter: number }; checkpoint: number; deals: ForecastDeal[]; crm: Numbers; evidence: Numbers; noteThreshold: number;
+  quota: number | null; closedWon: number; rollsUpTo: string | null; volume: VolumeScore; activityWindowDays: number;
+  accuracy: { quarters: number; bias: number | null; meanAbs: number | null; label: string }; recentActivities: Record<string, number>;
+}
 export interface Submission { checkpoint_week: number; worst_case: number; commit_amount: number; best_case: number; crm_numbers: Numbers; evidence_numbers: Numbers; note: string | null; submitted_at: string }
 export const CATEGORY_LABELS: Record<Category, string> = { closed: "Closed", commit: "Commit", best_case: "Best case", pipeline: "Pipeline", omit: "Omit" };
 export interface TeamHistory extends Numbers { week: number; note: string | null; submittedAt: string; crm: Numbers; evidence: Numbers }
