@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import fastifyStatic from "@fastify/static";
+import Anthropic from "@anthropic-ai/sdk";
 import type pg from "pg";
 import { withContext, type Db, type RequestContext } from "@verity/db";
 import { AuthError } from "./auth.js";
@@ -46,8 +47,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const now = deps.now ?? (() => new Date());
   const prefix = deps.prefix ?? "";
 
-  app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
+  app.setErrorHandler((err: Error & { statusCode?: number; status?: number }, _req, reply) => {
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
+    // Claude API errors (no credit, bad key, missing workspace, overloaded): show the reason. They never contain the key.
+    if (err instanceof Anthropic.APIError) {
+      app.log.error(err);
+      return reply.code(502).send({ error: `Claude couldn't complete this (${err.status ?? "no response"}): ${claudeReason(err)}` });
+    }
     app.log.error(err);
     return reply.code(500).send({ error: "Something went wrong" });
   });
@@ -154,4 +160,10 @@ export function createAccessGate(code: string, windowMs = 15 * 60_000, maxFailur
       return ok;
     },
   };
+}
+
+/** The human-readable part of a Claude API error, e.g. "Your credit balance is too low to access the Anthropic API." */
+function claudeReason(err: InstanceType<typeof Anthropic.APIError>): string {
+  const body = err.error as { error?: { message?: string } } | undefined;
+  return body?.error?.message ?? err.message;
 }

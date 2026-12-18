@@ -44,3 +44,15 @@ describe("staging access code", () => {
     expect((await tryCode("correct horse")).statusCode).toBe(429);
   });
 });
+
+describe("Claude API errors", () => {
+  it("show Claude's reason instead of a generic error", async () => {
+    const Anthropic = (await import("@anthropic-ai/sdk")).default;
+    const a = buildApp({ pool, authenticate: async () => ({ tenantId: "t", userId: "u" }) });
+    a.get("/boom", async () => { throw new Anthropic.APIError(400, { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }, undefined, new Headers()); });
+    const r = await a.inject({ url: "/boom" });
+    expect(r.statusCode).toBe(502);
+    expect(r.json().error).toBe("Claude couldn't complete this (400): Your credit balance is too low to access the Anthropic API.");
+    await a.close();
+  });
+});
