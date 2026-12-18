@@ -55,7 +55,9 @@ export class AiGateway {
 
     const parsed = prompt.output.safeParse(extractJson(text));
     if (!parsed.success) {
-      await this.log(db, ctx, prompt, sources, { status: "error", error: "Output failed validation", usage, latencyMs });
+      // Record which fields failed (paths only, never content) so a format problem can be fixed quickly.
+      const fields = parsed.error.issues.slice(0, 5).map((i) => i.path.join(".") || "(whole reply)").join(", ");
+      await this.log(db, ctx, prompt, sources, { status: "error", error: `Output failed validation: ${fields}`, usage, latencyMs });
       throw new OutputError(`Model output did not match ${prompt.id} v${prompt.version}`);
     }
     const aiCallId = await this.log(db, ctx, prompt, sources, { status: "ok", usage, latencyMs });
@@ -102,6 +104,12 @@ export function extractJson(text: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {
+    // A sentence before or after the JSON: take the outermost object.
+    const start = raw.indexOf("{");
+    const end = raw.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try { return JSON.parse(raw.slice(start, end + 1)); } catch { /* fall through */ }
+    }
     return undefined;
   }
 }

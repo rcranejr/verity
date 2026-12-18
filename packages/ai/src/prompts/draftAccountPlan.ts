@@ -8,31 +8,48 @@ export interface DraftPlanInput {
   researchNotes: string; // public research the rep pasted or a research connector returned (website, LinkedIn, filings, news)
 }
 
-const sourced = z.object({ text: z.string().min(1), evidenceId: z.string().nullable() });
+// Claude's JSON is read leniently where a variation is harmless (a number written as text, a missing optional field,
+// a plain string where text-plus-source was asked for), and strictly where it matters (roles, sources, kinds).
+const num = z.preprocess((v) => (typeof v === "string" ? Number(v.replace(/[^0-9.\-]/g, "")) : v), z.number());
+const optStr = z.preprocess((v) => (v === undefined || v === "" ? null : v), z.string().nullable());
+const sourced = z.preprocess(
+  (v) => (typeof v === "string" ? { text: v, evidenceId: null } : v),
+  z.object({ text: z.string().min(1), evidenceId: optStr }),
+);
+const optSourced = z.preprocess((v) => (v === undefined || v === "" ? null : v), sourced.nullable());
+const list = <T extends z.ZodTypeAny>(item: T, max: number) =>
+  z.preprocess((v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v.slice(0, max) : v), z.array(item));
+const oneOf = <T extends string>(values: readonly [T, ...T[]], fallback: T) =>
+  z.preprocess((v) => (typeof v === "string" && (values as readonly string[]).includes(v) ? v : fallback), z.enum(values));
+
 const output = z.object({
-  snapshot: z.array(z.object({ label: z.string(), value: z.string(), source: z.enum(["research_notes", "crm"]), sourceN: z.number().int().nullable().optional() })).max(12),
-  annualRevenue: z.number().nullable(),
-  stakeholders: z.array(z.object({
-    name: z.string(), title: z.string().nullable(),
-    suggestedRole: z.enum(["champion", "economic_buyer", "influencer", "blocker", "unknown"]),
-    source: z.enum(["evidence", "research_notes", "crm"]),
-  })).max(20),
-  priority: sourced.nullable(),
-  currentState: sourced.nullable(),
-  futureState: sourced.nullable(),
-  capabilities: z.array(sourced).max(12),
-  valueItems: z.array(z.object({
-    kind: z.enum(["annual", "ongoing"]), label: z.string(), amount: z.number().nonnegative(),
-    calculation: z.string(), evidenceId: z.string().nullable(),
-  })).max(10),
-  steps: z.array(z.object({ text: z.string(), ownerName: z.string().nullable() })).max(8),
+  snapshot: list(z.object({
+    label: z.string(), value: z.string(),
+    source: oneOf(["research_notes", "crm"] as const, "research_notes"),
+    sourceN: z.preprocess((v) => (v === undefined || v === "" ? null : v), num.nullable()).optional(),
+  }), 12),
+  annualRevenue: z.preprocess((v) => (v === undefined || v === "" ? null : v), num.nullable()),
+  stakeholders: list(z.object({
+    name: z.string(), title: optStr,
+    suggestedRole: oneOf(["champion", "economic_buyer", "influencer", "blocker", "unknown"] as const, "unknown"),
+    source: oneOf(["evidence", "research_notes", "crm"] as const, "research_notes"),
+  }), 20),
+  priority: optSourced,
+  currentState: optSourced,
+  futureState: optSourced,
+  capabilities: list(sourced, 12),
+  valueItems: list(z.object({
+    kind: oneOf(["annual", "ongoing"] as const, "annual"), label: z.string(), amount: num.pipe(z.number().nonnegative()),
+    calculation: z.preprocess((v) => v ?? "", z.string()), evidenceId: optStr,
+  }), 10),
+  steps: list(z.preprocess((v) => (typeof v === "string" ? { text: v, ownerName: null } : v), z.object({ text: z.string(), ownerName: optStr })), 8),
 });
 export type DraftPlanOutput = z.infer<typeof output>;
 
 /** v1: drafts an account plan from deal evidence and research notes. Every claim must cite an evidence ID or be marked unsourced. */
 export const draftAccountPlanV1: PromptDef<DraftPlanInput, DraftPlanOutput> = {
   id: "draft_account_plan",
-  version: 1,
+  version: 2,
   maxTokens: 6000,
   system: [
     "You draft a B2B sales account plan from evidence. The rep will review and confirm everything.",
@@ -43,7 +60,20 @@ export const draftAccountPlanV1: PromptDef<DraftPlanInput, DraftPlanOutput> = {
     "Stakeholders: people named in the evidence, notes or CRM. Suggest a role only when the evidence supports it; otherwise 'unknown'.",
     "Steps: 3-6 concrete next actions that close the biggest gaps.",
     "Research notes may mark cited facts with [n]. For each snapshot fact taken from the notes, set sourceN to that number.",
-    "Reply with JSON only, matching: {snapshot, annualRevenue, stakeholders, priority, currentState, futureState, capabilities, valueItems, steps}.",
+    "If the sources say little about something, leave it empty (null or []). An empty field is better than a guess.",
+    "Reply with one JSON object only, no other text, in exactly this shape:",
+    JSON.stringify({
+      snapshot: [{ label: "Revenue", value: "$1.4B (2025)", source: "research_notes", sourceN: 1 }],
+      annualRevenue: 1400000000,
+      stakeholders: [{ name: "Dana Ortiz", title: "VP Operations", suggestedRole: "champion", source: "evidence" }],
+      priority: { text: "...", evidenceId: "ev-id-or-null" },
+      currentState: { text: "...", evidenceId: null },
+      futureState: { text: "...", evidenceId: null },
+      capabilities: [{ text: "...", evidenceId: null }],
+      valueItems: [{ kind: "annual", label: "...", amount: 114400, calculation: "40 hrs x 52 weeks x $55", evidenceId: null }],
+      steps: [{ text: "...", ownerName: null }],
+    }),
+    "source is one of research_notes or crm (snapshot), evidence, research_notes or crm (stakeholders). suggestedRole is champion, economic_buyer, influencer, blocker or unknown. kind is annual or ongoing.",
   ].join("\n"),
   render(i) {
     const deals = i.deals.map((d) => `- ${d.name}: $${d.amount} (${d.stage})`).join("\n") || "(none)";
