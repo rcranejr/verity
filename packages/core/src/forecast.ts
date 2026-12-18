@@ -42,17 +42,21 @@ export function crmForecast(deals: ForecastDeal[], stages: StageConfig[]): Forec
 
 /**
  * Evidence view, by truth score. worst = closed won + deals with a buyer-verified close plan;
- * commit = closed won + truth-score-weighted pipeline; best = closed won + deals scoring at least `bestFloor`.
+ * commit = worst + the truth-score-weighted value of every other open deal;
+ * best = worst + deals scoring at least `bestFloor` in full + the weighted value of the rest.
+ * Built this way, worst <= commit <= best always holds.
  */
 export function evidenceForecast(deals: ForecastDeal[], bestFloor = 50): ForecastNumbers {
-  let closed = 0, worst = 0, commit = 0, best = 0;
+  let closed = 0, verified = 0, weighted = 0, strong = 0;
   for (const d of deals) {
     if (d.isClosed) { if (d.isWon) closed += d.amount; continue; }
-    if (d.closePlanVerified) worst += d.amount;
-    commit += d.amount * (d.truthScore / 100);
-    if (d.truthScore >= bestFloor) best += d.amount;
+    if (d.closePlanVerified) { verified += d.amount; continue; }
+    const w = d.amount * (d.truthScore / 100);
+    weighted += w;
+    strong += d.truthScore >= bestFloor ? d.amount : w;
   }
-  return { worst: round(closed + worst), commit: round(closed + commit), best: round(closed + best) };
+  const worst = closed + verified;
+  return { worst: round(worst), commit: round(worst + weighted), best: round(worst + strong) };
 }
 
 export interface SubmissionCheck {
@@ -92,4 +96,27 @@ export function evidenceCategory(d: ForecastDeal, bestFloor = 50): ForecastCateg
   if (d.isClosed) return d.isWon ? "closed" : "omit";
   if (d.closePlanVerified) return "commit";
   return d.truthScore >= bestFloor ? "best_case" : "pipeline";
+}
+
+export interface CallAccuracy {
+  quarters: number;
+  bias: number | null;      // average (call - actual) / actual; positive = optimistic
+  meanAbs: number | null;   // average size of the miss, either direction
+  label: string;
+}
+
+/**
+ * How well someone's final call matched what closed, over past quarters.
+ * Consistently high calls read as "optimistic", consistently low as "under-calls".
+ */
+export function callAccuracy(history: { call: number; actual: number }[], tolerance = 0.1): CallAccuracy {
+  const valid = history.filter((h) => h.actual > 0);
+  if (!valid.length) return { quarters: 0, bias: null, meanAbs: null, label: "No history yet" };
+  const misses = valid.map((h) => (h.call - h.actual) / h.actual);
+  const bias = misses.reduce((a, b) => a + b, 0) / misses.length;
+  const meanAbs = misses.reduce((a, b) => a + Math.abs(b), 0) / misses.length;
+  const pct = (n: number) => Math.round(Math.abs(n) * 100);
+  const q = `${valid.length} quarter${valid.length === 1 ? "" : "s"}`;
+  const label = bias > tolerance ? `+${pct(bias)}% optimistic` : bias < -tolerance ? `${pct(bias)}% under-calls` : `±${pct(meanAbs)}%`;
+  return { quarters: valid.length, bias: Math.round(bias * 1000) / 1000, meanAbs: Math.round(meanAbs * 1000) / 1000, label: `${label} · ${q}` };
 }

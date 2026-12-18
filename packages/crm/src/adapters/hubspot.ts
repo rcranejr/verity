@@ -1,4 +1,4 @@
-import { CrmHttpError, type ChangedDealsPage, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
+import { CrmHttpError, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
 
 const BASE = "https://api.hubapi.com";
 
@@ -48,6 +48,49 @@ export class HubSpotAdapter implements CrmAdapter {
       });
     }
     return { deals, nextCursor: page.paging?.next?.after ?? null };
+  }
+
+  /**
+   * Calls, emails and meetings (HubSpot "engagement" objects). Cursor is "<object index>|<after>".
+   * Deal links come from the associations API in one batch per page.
+   */
+  async listChangedActivities(since: Date | null, cursor: string | null): Promise<ChangedActivitiesPage> {
+    const objects = [
+      { type: "calls", kind: "call", subject: "hs_call_title" },
+      { type: "emails", kind: "email", subject: "hs_email_subject" },
+      { type: "meetings", kind: "meeting", subject: "hs_meeting_title" },
+    ] as const;
+    const [idxText, after] = (cursor ?? "0|").split("|");
+    const idx = Number(idxText);
+    const o = objects[idx]!;
+    type R = { results: { id: string; properties: Record<string, string | null> }[]; paging?: { next?: { after: string } } };
+    const page = await this.call<R>(`/crm/v3/objects/${o.type}/search`, {
+      method: "POST",
+      body: JSON.stringify({
+        filterGroups: since ? [{ filters: [{ propertyName: "hs_lastmodifieddate", operator: "GT", value: since.getTime() }] }] : [],
+        sorts: [{ propertyName: "hs_lastmodifieddate", direction: "ASCENDING" }],
+        properties: ["hs_timestamp", "hubspot_owner_id", o.subject], limit: 100, after: after || undefined,
+      }),
+    });
+    const dealOf = new Map<string, string>();
+    if (page.results.length) {
+      type A = { results: { from: { id: string }; to: { toObjectId: number | string }[] }[] };
+      const assoc = await this.call<A>(`/crm/v4/associations/${o.type}/deals/batch/read`, {
+        method: "POST", body: JSON.stringify({ inputs: page.results.map((r) => ({ id: r.id })) }),
+      });
+      for (const a of assoc.results) if (a.to[0]) dealOf.set(a.from.id, String(a.to[0].toObjectId));
+    }
+    const activities: CrmActivity[] = [];
+    for (const r of page.results) {
+      activities.push({
+        crmId: `${o.type}:${r.id}`, kind: o.kind, ownerEmail: await this.ownerEmail(r.properties.hubspot_owner_id ?? undefined),
+        dealCrmId: dealOf.get(r.id) ?? null, occurredAt: new Date(r.properties.hs_timestamp ?? Date.now()).toISOString(),
+        subject: r.properties[o.subject] ?? null,
+      });
+    }
+    const nextAfter = page.paging?.next?.after;
+    const nextCursor = nextAfter ? `${idx}|${nextAfter}` : idx + 1 < objects.length ? `${idx + 1}|` : null;
+    return { activities, nextCursor };
   }
 
   async getPriceBook(): Promise<CrmPriceBookEntry[]> {

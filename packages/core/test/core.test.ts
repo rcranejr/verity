@@ -83,7 +83,7 @@ describe("forecast", () => {
   });
   it("builds evidence worst, commit and best from the truth score", () => {
     expect(evidenceForecast(deals)).toEqual({
-      worst: 356_000, commit: 310_000 + 130_640 + 40_480 + 10_560, best: 540_000,
+      worst: 356_000, commit: 310_000 + 130_640 + 46_000 + 10_560, best: 540_000 + 10_560, // verified close plan counts in full; weak deals count at their weighted value
     });
   });
   it("blocks out-of-order numbers and unexplained gaps", () => {

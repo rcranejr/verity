@@ -32,3 +32,14 @@ export function openCheckpoint(date: Date, fyStartMonth: number, checkpoints: nu
   const reached = [...checkpoints].sort((a, b) => a - b).filter((c) => c <= week);
   return { quarter, checkpoint: reached[reached.length - 1] ?? checkpoints[0]! };
 }
+
+/** The quarter for a given fiscal year and quarter number. */
+export function quarterBounds(fiscalYear: number, quarter: number, fyStartMonth: number): FiscalQuarter {
+  const m0 = fyStartMonth - 1;
+  const fyStartYear = m0 === 0 ? fiscalYear : fiscalYear - 1;
+  return {
+    fiscalYear, quarter: quarter as 1 | 2 | 3 | 4,
+    start: new Date(Date.UTC(fyStartYear, m0 + (quarter - 1) * 3, 1)),
+    end: new Date(Date.UTC(fyStartYear, m0 + quarter * 3, 1)),
+  };
+}

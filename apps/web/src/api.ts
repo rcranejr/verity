@@ -63,6 +63,21 @@ export interface ForecastDeal { id: string; name: string; amount: number; stage:
 export interface CurrentForecast { quarter: { fiscalYear: number; quarter: number }; checkpoint: number; deals: ForecastDeal[]; crm: Numbers; evidence: Numbers; noteThreshold: number }
 export interface Submission { checkpoint_week: number; worst_case: number; commit_amount: number; best_case: number; crm_numbers: Numbers; evidence_numbers: Numbers; note: string | null; submitted_at: string }
 export const CATEGORY_LABELS: Record<Category, string> = { closed: "Closed", commit: "Commit", best_case: "Best case", pipeline: "Pipeline", omit: "Omit" };
+export interface TeamHistory extends Numbers { week: number; note: string | null; submittedAt: string; crm: Numbers; evidence: Numbers }
+export interface VolumeScore { score: number; parts: { pipeline: number; deals: number; activity: number }; reasons: string[]; coverage: number | null; openPipeline: number; openDealCount: number; unbackedDeals: number }
+export interface TeamReport {
+  user: { id: string; name: string; role: Role }; isManager: boolean; history: TeamHistory[]; call: TeamHistory | null; latestCall: TeamHistory | null;
+  crm: Numbers; evidence: Numbers; closedWon: number; quota: number | null; volume: VolumeScore;
+  accuracy: { quarters: number; bias: number | null; meanAbs: number | null; label: string }; activities: number;
+}
+export interface TeamForecast {
+  quarter: { fiscalYear: number; quarter: number }; checkpoint: number; noteThreshold: number; activityWindowDays: number;
+  manager: { id: string; name: string; role: Role }; rollsUpTo: string | null; isMe: boolean; canSubmit: boolean;
+  reports: TeamReport[];
+  totals: { repCalls: Numbers; submitted: number; teamCommitTotal: number; crm: Numbers; evidence: Numbers; closedWon: number; quota: number | null };
+  myCalls: (TeamHistory & { perRep: Record<string, number> | null })[];
+  atRisk: { id: string; name: string; ownerName: string; amount: number; truthScore: number; evidenceCategory: Category; crmCategory: Category; recentActivities: number }[];
+}
 export interface AdminUser { id: string; email: string; name: string; role: Role; manager_id: string | null; active: boolean }
 
 export const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");

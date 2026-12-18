@@ -7,6 +7,7 @@ import { SignIn } from "./pages/SignIn";
 import { Deals } from "./pages/Deals";
 import { DealRoom } from "./pages/DealRoom";
 import { Forecast } from "./pages/Forecast";
+import { TeamForecast } from "./pages/TeamForecast";
 import { Users } from "./pages/Users";
 import { ComingSoon } from "./pages/ComingSoon";
 import { Accounts } from "./pages/Accounts";
@@ -41,7 +42,7 @@ export function App() {
         <Route path="/today" element={<ComingSoon title="Today" week="10" />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:id" element={<AccountPlanPage />} />
-        <Route path="/team-forecast" element={<ComingSoon title="Team forecast" week="8–9" />} />
+        <Route path="/team-forecast" element={<TeamForecast />} />
         <Route path="/proposals" element={<ComingSoon title="Proposal builder" week="12–13" />} />
         <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
         <Route path="/coaching" element={<ComingSoon title="Manager Hub" week="11" />} />

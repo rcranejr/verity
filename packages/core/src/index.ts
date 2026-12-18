@@ -6,3 +6,4 @@ export * from "./transcripts.js";
 export * from "./fourVs.js";
 export * from "./modules.js";
 export * from "./proposalContent.js";
+export * from "./volume.js";

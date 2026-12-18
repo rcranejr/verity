@@ -109,7 +109,7 @@ export function Forecast() {
         )}
         {submit.isSuccess && <div className="success" style={{ marginTop: 12 }}>Week {submit.data.checkpoint} forecast submitted and locked.</div>}
         {err && <div className="error" style={{ marginTop: 12 }}>{err.message}{err.problems ? `: ${err.problems.join(" ")}` : ""}</div>}
-        <div className="note" style={{ marginTop: 12 }}>CRM uses deal stage. Evidence uses each deal's truth score: worst = closed + buyer-verified close plans; commit = truth-weighted; best = deals scoring 50 or more.</div>
+        <div className="note" style={{ marginTop: 12 }}>CRM uses deal stage. Evidence uses each deal's truth score: worst = closed + buyer-verified close plans; commit adds every other deal weighted by its truth score; best counts deals scoring 50 or more in full.</div>
       </section>
 
       <section className="card" style={{ padding: 8, overflowX: "auto" }}>

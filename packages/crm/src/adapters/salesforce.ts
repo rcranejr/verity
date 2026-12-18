@@ -1,4 +1,4 @@
-import { CrmHttpError, type ChangedDealsPage, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
+import { CrmHttpError, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
 
 const API = "v61.0";
 
@@ -28,6 +28,28 @@ export class SalesforceAdapter implements CrmAdapter {
       })),
       nextCursor: page.nextRecordsUrl ?? null,
     };
+  }
+
+  /**
+   * Tasks and Events. Cursor is "<object>|<nextRecordsUrl or empty>" so paging can move from Task to Event.
+   * Only activities related to an Opportunity (WhatId starting 006) carry a deal link.
+   */
+  async listChangedActivities(since: Date | null, cursor: string | null): Promise<ChangedActivitiesPage> {
+    const [object, next] = (cursor ?? "Task|").split("|") as ["Task" | "Event", string];
+    const where = since ? ` WHERE SystemModstamp > ${since.toISOString()}` : "";
+    const fields = object === "Task" ? "Id, Subject, TaskSubtype, WhatId, Owner.Email, ActivityDate, CreatedDate" : "Id, Subject, WhatId, Owner.Email, StartDateTime";
+    const path = next || `/services/data/${API}/query?q=${encodeURIComponent(`SELECT ${fields} FROM ${object}${where} ORDER BY SystemModstamp`)}`;
+    const page = await this.get<{ records: Record<string, any>[]; nextRecordsUrl?: string }>(path);
+    const activities: CrmActivity[] = page.records.map((r) => ({
+      crmId: r.Id,
+      kind: object === "Event" ? "meeting" : r.TaskSubtype === "Call" ? "call" : r.TaskSubtype === "Email" ? "email" : "task",
+      ownerEmail: r.Owner?.Email ?? "",
+      dealCrmId: typeof r.WhatId === "string" && r.WhatId.startsWith("006") ? r.WhatId : null,
+      occurredAt: new Date(object === "Event" ? r.StartDateTime : (r.ActivityDate ?? r.CreatedDate)).toISOString(),
+      subject: r.Subject ?? null,
+    }));
+    const nextCursor = page.nextRecordsUrl ? `${object}|${page.nextRecordsUrl}` : object === "Task" ? "Event|" : null;
+    return { activities, nextCursor };
   }
 
   async getPriceBook(): Promise<CrmPriceBookEntry[]> {

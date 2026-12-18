@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { createPool, withContext } from "@verity/db";
-import { CrmHttpError, syncDeals, type CrmAdapter, type CrmDeal } from "../src/index.js";
+import { CrmHttpError, syncActivities, syncDeals, type CrmAdapter, type CrmDeal } from "../src/index.js";
 import { ADMIN_URL, APP_URL } from "../../db/test/env.js";
 import { seed, type Seed } from "../../db/test/seed.js";
 
@@ -29,6 +29,7 @@ const fakeAdapter = (pages: CrmDeal[][], failFirst = 0): CrmAdapter => {
       const i = cursor ? Number(cursor) : 0;
       return { deals: pages[i]!, nextCursor: i + 1 < pages.length ? String(i + 1) : null };
     },
+    async listChangedActivities() { return { activities: [], nextCursor: null }; },
     async getPriceBook() { return []; },
     async updateDealAmount() {},
   };
@@ -58,5 +59,27 @@ describe("CRM sync", () => {
     const rows = await withContext(pool, ctx, async (db) => (await db.query("SELECT amount FROM deals WHERE crm_id = '006A'")).rows);
     expect(rows).toHaveLength(1);
     expect(Number(rows[0].amount)).toBe(190000);
+  });
+
+  it("syncs activities, links them to the synced deal, and keeps them private to the owner's line", async () => {
+    const ctx = { tenantId: s.tenantA, userId: s.users.vp };
+    const adapter: CrmAdapter = {
+      ...fakeAdapter([[]]),
+      async listChangedActivities(_since, cursor) {
+        return cursor ? { activities: [
+          { crmId: "00U1", kind: "meeting", ownerEmail: rep1Email, dealCrmId: null, occurredAt: "2027-01-05T15:00:00Z", subject: "Kickoff" },
+        ], nextCursor: null } : { activities: [
+          { crmId: "00T1", kind: "call", ownerEmail: rep1Email, dealCrmId: "006A", occurredAt: "2027-01-04T15:00:00Z", subject: "Pricing call" },
+          { crmId: "00T2", kind: "email", ownerEmail: "nobody@example.com", dealCrmId: "006A", occurredAt: "2027-01-04T16:00:00Z", subject: null },
+        ], nextCursor: "Event|" };
+      },
+    };
+    const r = await withContext(pool, ctx, (db) => syncActivities(db, ctx, adapter, async () => {}));
+    expect(r).toEqual({ upserted: 2, skippedUnknownOwner: 1 });
+    const mine = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) =>
+      (await db.query("SELECT a.kind, d.crm_id FROM activities a LEFT JOIN deals d ON d.id = a.deal_id ORDER BY a.occurred_at")).rows);
+    expect(mine).toEqual([{ kind: "call", crm_id: "006A" }, { kind: "meeting", crm_id: null }]);
+    const rep2Sees = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep2 }, async (db) => (await db.query("SELECT 1 FROM activities")).rowCount);
+    expect(rep2Sees).toBe(0);
   });
 });

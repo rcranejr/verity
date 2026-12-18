@@ -20,6 +20,21 @@ export interface CrmPriceBookEntry {
   currency: string;
 }
 
+/** A call, email, meeting or task from the CRM, linked to a deal when the CRM links it. */
+export interface CrmActivity {
+  crmId: string;
+  kind: "call" | "email" | "meeting" | "task";
+  ownerEmail: string;
+  dealCrmId: string | null;
+  occurredAt: string;     // ISO timestamp
+  subject: string | null;
+}
+
+export interface ChangedActivitiesPage {
+  activities: CrmActivity[];
+  nextCursor: string | null;
+}
+
 export interface ChangedDealsPage {
   deals: CrmDeal[];
   nextCursor: string | null; // null when there are no more pages
@@ -38,6 +53,7 @@ export interface FieldMapping {
 export interface CrmAdapter {
   readonly provider: "salesforce" | "hubspot";
   listChangedDeals(since: Date | null, cursor: string | null, mapping: FieldMapping): Promise<ChangedDealsPage>;
+  listChangedActivities(since: Date | null, cursor: string | null): Promise<ChangedActivitiesPage>;
   getPriceBook(): Promise<CrmPriceBookEntry[]>;
   updateDealAmount(crmId: string, amount: number): Promise<void>;
 }

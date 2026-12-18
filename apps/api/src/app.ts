@@ -4,6 +4,7 @@ import { withContext, type Db, type RequestContext } from "@verity/db";
 import { AuthError } from "./auth.js";
 import { dealRoutes } from "./routes/deals.js";
 import { forecastRoutes } from "./routes/forecast.js";
+import { teamForecastRoutes } from "./routes/teamForecast.js";
 import { auditRoutes } from "./routes/audit.js";
 import { callRoutes } from "./routes/calls.js";
 import { adminRoutes } from "./routes/admin.js";
@@ -66,6 +67,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     );
     secured.register(dealRoutes, { inContext });
     secured.register(forecastRoutes, { inContext, now });
+    secured.register(teamForecastRoutes, { inContext, now });
     secured.register(auditRoutes, { inContext });
     secured.register(callRoutes, { inContext, gateway: deps.gateway });
     secured.register(adminRoutes, { inContext });

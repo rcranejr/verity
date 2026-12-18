@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { SignJWT } from "jose";
-import { createPool } from "@verity/db";
+import { createPool, withContext } from "@verity/db";
 import { AiGateway } from "@verity/ai";
 import { buildApp } from "../src/app.js";
 import { createAuthenticator } from "../src/auth.js";
@@ -297,5 +297,70 @@ describe("proposal content from the account plan", () => {
     expect(c.currentState).toEqual({ status: "needs_buyer", content: "Spreadsheets in 11 depots" });
     expect(c.financialImpact.content.price).toBe(100000);
     expect(c.mutualActionPlan.content).toHaveLength(3);
+  });
+});
+
+describe("team forecast", () => {
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query("INSERT INTO quotas (tenant_id, user_id, fiscal_year, fiscal_quarter, amount) VALUES ($1, $2, 2027, 1, 50000)", [s.tenantA, s.users.rep2]);
+    for (const day of ["2027-01-04", "2027-01-05"]) {
+      await admin.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, occurred_at) VALUES ($1, $2, $3, 'call', $4)", [s.tenantA, s.users.rep2, s.deals.rep2, day]);
+    }
+    await admin.end();
+  });
+
+  it("is for managers only, and a manager sees only their own line", async () => {
+    expect((await app.inject({ url: "/forecast/team", headers: await as("rep1") })).statusCode).toBe(403);
+    expect((await app.inject({ url: `/forecast/team?managerId=${s.users.mgr2}`, headers: await as("mgr1") })).statusCode).toBe(404);
+  });
+
+  it("rolls up each rep's call, the CRM, the evidence, quota and Volume", async () => {
+    const t = (await app.inject({ url: "/forecast/team", headers: await as("mgr1") })).json();
+    expect(t.reports.map((r: { user: { name: string } }) => r.user.name)).toEqual(expect.arrayContaining(["rep1", "rep2"]));
+    expect(t.reports.map((r: { user: { name: string } }) => r.user.name)).not.toContain("rep3");
+    const rep2 = t.reports.find((r: { user: { id: string } }) => r.user.id === s.users.rep2);
+    expect(rep2.call.commit).toBe(80000);
+    expect(rep2.quota).toBe(50000);
+    expect(rep2.volume.coverage).toBe(2);
+    expect(rep2.volume.unbackedDeals).toBe(0);
+    expect(rep2.activities).toBe(2);
+    expect(t.totals.submitted).toBe(1);
+    expect(t.totals.teamCommitTotal).toBe(80000);
+    expect(t.canSubmit).toBe(true);
+  });
+
+  it("a manager can call above the team only with a reason, for direct reports only, and the call locks", async () => {
+    const headers = await as("mgr1");
+    const post = (payload: object) => app.inject({ method: "POST", url: "/forecast/team-submissions", headers, payload });
+    const call = { worst: 60000, commit: 100000, best: 200000, perRep: { [s.users.rep2]: 100000 } };
+    const blocked = await post(call);
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().problems.join(" ")).toContain("$20,000 above your team's own commits");
+    expect((await post({ ...call, perRep: { [s.users.rep3]: 100000 } })).statusCode).toBe(400);
+    expect((await post({ ...call, note: "rep2's buyer confirmed the order form date with me" })).statusCode).toBe(201);
+    expect((await post({ ...call, note: "again" })).statusCode).toBe(409);
+    expect((await app.inject({ method: "POST", url: "/forecast/team-submissions", headers: await as("rep1"), payload: call })).statusCode).toBe(403);
+  });
+
+  it("the VP sees each manager's team call and the teams under them", async () => {
+    const t = (await app.inject({ url: "/forecast/team", headers: await as("vp") })).json();
+    const mgr1 = t.reports.find((r: { user: { id: string } }) => r.user.id === s.users.mgr1);
+    expect(mgr1.isManager).toBe(true);
+    expect(mgr1.call.commit).toBe(100000);
+    expect(mgr1.quota).toBe(50000);
+    const drill = (await app.inject({ url: `/forecast/team?managerId=${s.users.mgr1}`, headers: await as("vp") })).json();
+    expect(drill.myCalls[0].commit).toBe(100000);
+    expect(drill.canSubmit).toBe(false);
+  });
+
+  it("the database itself stops reps from submitting team calls or setting quotas", async () => {
+    const ctx = { tenantId: s.tenantA, userId: s.users.rep1 };
+    await expect(withContext(pool, ctx, (db) => db.query(
+      `INSERT INTO forecast_submissions (tenant_id, user_id, scope, fiscal_year, fiscal_quarter, checkpoint_week, worst_case, commit_amount, best_case, crm_numbers, evidence_numbers, deal_snapshot)
+       VALUES ($1, $2, 'team', 2027, 1, 1, 0, 0, 0, '{}', '{}', '[]')`, [s.tenantA, s.users.rep1]))).rejects.toThrow(/row-level security/);
+    await expect(withContext(pool, ctx, (db) => db.query(
+      "INSERT INTO quotas (tenant_id, user_id, fiscal_year, fiscal_quarter, amount) VALUES ($1, $2, 2027, 1, 1)", [s.tenantA, s.users.rep1]))).rejects.toThrow(/row-level security/);
   });
 });

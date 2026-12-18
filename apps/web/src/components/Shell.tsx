@@ -13,7 +13,7 @@ const SELL: Item[] = [
   { to: "/knowledge", label: "Knowledge", icon: "knowledge", soon: true },
 ];
 const LEAD: Item[] = [
-  { to: "/team-forecast", label: "Team forecast", icon: "team", soon: true, roles: ["manager", "vp", "revops", "admin"] },
+  { to: "/team-forecast", label: "Team forecast", icon: "team", roles: ["manager", "vp", "revops", "admin"] },
   { to: "/coaching", label: "Manager Hub", icon: "coaching", soon: true, roles: ["manager", "vp", "revops", "admin"] },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
