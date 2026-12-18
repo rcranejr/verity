@@ -9,6 +9,7 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@verity/ai": "workspace:*",
     "@verity/core": "workspace:*",
     "@verity/crm": "workspace:*",

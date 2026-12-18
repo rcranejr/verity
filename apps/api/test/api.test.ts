@@ -2,12 +2,23 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { SignJWT } from "jose";
 import { createPool } from "@verity/db";
+import { AiGateway } from "@verity/ai";
 import { buildApp } from "../src/app.js";
 import { createAuthenticator } from "../src/auth.js";
 import { ADMIN_URL, APP_URL } from "../../../packages/db/test/env.js";
 import { seed, type Seed } from "../../../packages/db/test/seed.js";
 
 const SECRET = "test-secret-at-least-32-characters-long";
+const fakeModel = {
+  messages: {
+    create: async () => ({
+      content: [{ type: "text", text: JSON.stringify({ evidence: [
+        { questionKey: "decider", status: "verified", quote: "If the numbers hold, I sign it.", speaker: "Marcus Lee", at: "0:03", summary: "CFO will sign" },
+      ] }) }],
+      usage: { input_tokens: 100, output_tokens: 50 },
+    }),
+  },
+};
 let pool: pg.Pool;
 let s: Seed;
 let app: ReturnType<typeof buildApp>;
@@ -32,6 +43,7 @@ beforeAll(async () => {
     pool,
     authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool),
     now: () => new Date("2027-01-06T15:00:00Z"),
+    gateway: new AiGateway(fakeModel, { model: "test", inputUsdPerMTok: 0, outputUsdPerMTok: 0 }, pool),
   });
 });
 afterAll(async () => { await app.close(); await pool.end(); });
@@ -90,5 +102,54 @@ describe("audit trail", () => {
     expect((await app.inject({ url: "/audit", headers: await as("rep1") })).json()).toEqual([]);
     const log = (await app.inject({ url: "/audit", headers: await as("mgr1") })).json();
     expect(log.map((e: { action: string }) => e.action)).toEqual(expect.arrayContaining(["forecast.submit", "evidence.rep_entry", "deal.view"]));
+  });
+});
+
+const teamsVtt = `WEBVTT
+
+00:00:03.500 --> 00:00:07.000
+<v Marcus Lee>If the numbers hold, I sign it.</v>
+
+00:00:08.000 --> 00:00:10.000
+<v rep1>Great, I'll send the order form.</v>
+`;
+
+describe("call transcripts", () => {
+  it("imports a Teams transcript, tells buyer from seller, and stores evidence from it", async () => {
+    const r = await app.inject({
+      method: "POST", url: `/deals/${s.deals.rep1}/calls`, headers: await as("rep1"),
+      payload: { source: "teams", title: "Business case call", occurredAt: "2027-01-05T15:00:00Z", vtt: teamsVtt },
+    });
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toMatchObject({ lines: 2, buyerSpeakers: ["Marcus Lee"], evidenceStored: 1 });
+    const call = (await app.inject({ url: `/calls/${r.json().callId}`, headers: await as("rep1") })).json();
+    expect(call.lines.map((l: { side: string }) => l.side)).toEqual(["buyer", "seller"]);
+    const room = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json();
+    expect(room.truth.questions.find((q: { key: string }) => q.key === "decider").status).toBe("verified");
+  });
+
+  it("won't import into a deal the user can't see, and others can't open the call", async () => {
+    const r = await app.inject({
+      method: "POST", url: `/deals/${s.deals.rep1}/calls`, headers: await as("rep2"),
+      payload: { source: "zoom", title: "x", occurredAt: "2027-01-05T15:00:00Z", vtt: teamsVtt },
+    });
+    expect(r.statusCode).toBe(404);
+  });
+});
+
+describe("admin user management", () => {
+  it("only admins can add users", async () => {
+    const payload = { email: "new.rep@example.com", name: "New Rep", role: "rep", managerId: s.users.mgr1 };
+    expect((await app.inject({ method: "POST", url: "/admin/users", headers: await as("mgr1"), payload })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: "/admin/users", headers: await as("admin"), payload })).statusCode).toBe(201);
+    expect((await app.inject({ method: "POST", url: "/admin/users", headers: await as("admin"), payload })).statusCode).toBe(409);
+  });
+
+  it("a deactivated user can no longer sign in", async () => {
+    const headers = await as("rep3");
+    expect((await app.inject({ url: "/me", headers })).statusCode).toBe(200);
+    expect((await app.inject({ method: "PATCH", url: `/admin/users/${s.users.rep3}`, headers: await as("vp"), payload: { active: false } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "PATCH", url: `/admin/users/${s.users.rep3}`, headers: await as("admin"), payload: { active: false } })).statusCode).toBe(200);
+    expect((await app.inject({ url: "/me", headers })).statusCode).toBe(401);
   });
 });

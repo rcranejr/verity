@@ -4,7 +4,7 @@ import { ADMIN_URL } from "./env.js";
 export interface Seed {
   tenantA: string;
   tenantB: string;
-  users: Record<"vp" | "mgr1" | "rep1" | "rep2" | "mgr2" | "rep3" | "otherRep", string>;
+  users: Record<"admin" | "vp" | "mgr1" | "rep1" | "rep2" | "mgr2" | "rep3" | "otherRep", string>;
   deals: Record<"rep1" | "rep2" | "rep3" | "otherRep", string>;
 }
 
@@ -24,6 +24,7 @@ export async function seed(): Promise<Seed> {
     one("INSERT INTO users (tenant_id, email, name, role, manager_id) VALUES ($1,$2,$3,$4,$5) RETURNING id", [
       t, `${name}-${suffix}@example.com`, name, role, manager,
     ]);
+  const admin = await user(tenantA, "admin", "admin", null);
   const vp = await user(tenantA, "vp", "vp", null);
   const mgr1 = await user(tenantA, "mgr1", "manager", vp);
   const mgr2 = await user(tenantA, "mgr2", "manager", vp);
@@ -42,5 +43,5 @@ export async function seed(): Promise<Seed> {
     otherRep: await deal(tenantB, otherRep, "Other customer deal"),
   };
   await db.end();
-  return { tenantA, tenantB, users: { vp, mgr1, rep1, rep2, mgr2, rep3, otherRep }, deals };
+  return { tenantA, tenantB, users: { admin, vp, mgr1, rep1, rep2, mgr2, rep3, otherRep }, deals };
 }

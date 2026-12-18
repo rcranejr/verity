@@ -5,6 +5,9 @@ import { AuthError } from "./auth.js";
 import { dealRoutes } from "./routes/deals.js";
 import { forecastRoutes } from "./routes/forecast.js";
 import { auditRoutes } from "./routes/audit.js";
+import { callRoutes } from "./routes/calls.js";
+import { adminRoutes } from "./routes/admin.js";
+import type { AiGateway } from "@verity/ai";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -16,6 +19,7 @@ export interface AppDeps {
   pool: pg.Pool;
   authenticate: (authorization: string | undefined) => Promise<RequestContext>;
   now?: () => Date;
+  gateway?: AiGateway; // when absent, transcripts are stored without AI extraction
 }
 
 /** Runs a handler inside the signed-in user's tenant and permission context. */
@@ -44,6 +48,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     secured.register(dealRoutes, { inContext });
     secured.register(forecastRoutes, { inContext, now });
     secured.register(auditRoutes, { inContext });
+    secured.register(callRoutes, { inContext, gateway: deps.gateway });
+    secured.register(adminRoutes, { inContext });
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {

@@ -1,0 +1,26 @@
+{
+  "uid": "verity_test_connection",
+  "type": "app",
+  "config": {
+    "name": "Verity (test connection)",
+    "description": "Connects Verity to a HubSpot developer test account for building and testing. Reads deals, contacts, companies, owners and products; updates deal amounts from quotes.",
+    "distribution": "private",
+    "auth": {
+      "type": "static",
+      "requiredScopes": [
+        "oauth",
+        "crm.objects.deals.read",
+        "crm.objects.deals.write",
+        "crm.objects.contacts.read",
+        "crm.objects.companies.read",
+        "crm.objects.owners.read",
+        "e-commerce"
+      ],
+      "optionalScopes": [],
+      "conditionallyRequiredScopes": []
+    },
+    "permittedUrls": {
+      "fetch": ["https://api.hubapi.com"]
+    }
+  }
+}
