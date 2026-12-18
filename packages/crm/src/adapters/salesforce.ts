@@ -1,4 +1,4 @@
-import { CrmHttpError, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
+import { CrmHttpError, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
 
 const API = "v61.0";
 
@@ -68,5 +68,19 @@ export class SalesforceAdapter implements CrmAdapter {
       body: JSON.stringify({ Amount: amount }),
     });
     if (!res.ok) throw new CrmHttpError(res.status, `Salesforce ${res.status}`);
+  }
+
+  async updateDealFields(crmId: string, f: DealFieldUpdate, mapping: FieldMapping): Promise<void> {
+    const body: Record<string, unknown> = {};
+    if (f.closeDate) body.CloseDate = f.closeDate;
+    if (f.stage) body.StageName = f.stage;
+    if (f.amount !== undefined) body[mapping.amountField ?? "Amount"] = f.amount;
+    if (f.nextStep !== undefined) body.NextStep = f.nextStep.slice(0, 255);
+    const res = await fetch(`${this.instanceUrl}/services/data/${API}/sobjects/Opportunity/${crmId}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${await this.getToken()}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new CrmHttpError(res.status, `Salesforce ${res.status}`, Number(res.headers.get("retry-after")) || undefined);
   }
 }

@@ -209,6 +209,57 @@ export async function seedDemo(adminUrl: string, now = new Date()): Promise<{ cr
         [tenantId, alex, pfy, pq, Math.round(teamCall * 0.97), Math.round(teamCall * 1.15), new Date(Date.UTC(pfy, (pq - 1) * 3 + 1, 26))]);
     }
 
+    // Jordan's day (Today screen): three meetings in New York time, yesterday's Kestrel demo with a recap draft,
+    // and CRM updates Verity proposed from calls, each citing the line it came from.
+    const nyParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(now);
+    const np = (t: string) => Number(nyParts.find((p) => p.type === t)!.value);
+    const nyOffsetHours = (Date.UTC(np("year"), np("month") - 1, np("day"), np("hour")) - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours())) / 3_600_000;
+    const nyAt = (h: number, m: number, dayOffset = 0) => new Date(Date.UTC(np("year"), np("month") - 1, np("day") + dayOffset, h - nyOffsetHours, m));
+    const dealId = async (name: string) => (await db.query<{ id: string }>("SELECT id FROM deals WHERE tenant_id = $1 AND name = $2", [tenantId, name])).rows[0]!.id;
+    const [ridgeId, summitId, halcyonId, kestrelId] = [await dealId("Ridgeline Logistics"), await dealId("Summit Grocers"), await dealId("Halcyon Parts"), await dealId("Kestrel Retail")];
+    for (const [id, title, h, m] of [[ridgeId, "Ridgeline · Proposal review", 10, 0], [summitId, "Summit Grocers · Discovery", 13, 30], [halcyonId, "Halcyon · Order form walkthrough", 16, 0]] as const) {
+      await db.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,$3,'meeting',$4,$5,$6)",
+        [tenantId, jordan, id, title, nyAt(h, m), `demo-mtg-${h}${m}`]);
+    }
+    await db.query("UPDATE deals SET next_step = $2 WHERE id = $1", [ridgeId, "Proposal review with Dana and Priya"]);
+    await db.query("UPDATE deals SET next_step = $2 WHERE id = $1", [halcyonId, "Send order form"]);
+
+    const demoAt = nyAt(14, 0, -1);
+    const kestrelCall = (await db.query<{ id: string }>(
+      "INSERT INTO calls (tenant_id, deal_id, source, title, occurred_at, uploaded_by) VALUES ($1,$2,'zoom','Kestrel Retail · Product demo',$3,$4) RETURNING id",
+      [tenantId, kestrelId, demoAt, jordan])).rows[0]!.id;
+    const demoLines: [string, string, "buyer" | "seller", string][] = [
+      ["2:10", "Tom Reed", "buyer", "Our store managers spend Monday mornings rebuilding the delivery schedule by hand."],
+      ["14:32", "Jordan Reyes", "seller", "So the routes would rebuild themselves overnight, store by store."],
+      ["31:05", "Tom Reed", "buyer", "If you can get our security questionnaire back by Friday, I'll put it in front of the steering group."],
+      ["33:40", "Tom Reed", "buyer", "The steering group meets January 12th, so realistically we're deciding mid-January."],
+      ["35:12", "Jordan Reyes", "seller", "I'll send pricing for 40 stores and book a call with your IT lead."],
+    ];
+    for (const [i, [at, speaker, side, text]] of demoLines.entries()) {
+      const [mm, ss] = at.split(":").map(Number);
+      await db.query("INSERT INTO transcript_lines (tenant_id, call_id, seq, at_seconds, at_label, speaker, side, text) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [tenantId, kestrelCall, i, mm! * 60 + ss!, at, speaker, side, text]);
+    }
+    await db.query(
+      `INSERT INTO follow_ups (tenant_id, deal_id, call_id, meeting_title, subject, body, next_steps, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [tenantId, kestrelId, kestrelCall, "yesterday's demo", "Kestrel + Verity: recap and next steps",
+       "Hi Tom,\n\nThanks for the time yesterday. You told us store managers spend Monday mornings rebuilding the delivery schedule by hand, and that's the problem we'd solve first.\n\nWhat we agreed:\n1. I'll return your security questionnaire by Friday.\n2. I'll send pricing for 40 stores.\n3. We'll book a call with your IT lead before the steering group meets on January 12.\n\nAnything I missed, just reply here.\n\nThanks,\nJordan",
+       JSON.stringify([{ text: "Return the security questionnaire", owner: "Jordan Reyes", due: "Friday" }, { text: "Send pricing for 40 stores", owner: "Jordan Reyes", due: null },
+         { text: "Book a call with Kestrel's IT lead", owner: "Jordan Reyes", due: "Before Jan 12" }]), nyAt(15, 5, -1)]);
+    const nextQ = (day: number) => new Date(Date.UTC(now.getUTCFullYear(), q0 + 3, day)).toISOString().slice(0, 10);
+    const proposals: [string, string, string | null, string, string, string, string, string][] = [
+      [kestrelId, "next_step", null, "Return the security questionnaire by Friday", "Agreed on yesterday's demo", `call:${kestrelCall}@31:05`, "If you can get our security questionnaire back by Friday, I'll put it in front of the steering group.", "Tom Reed"],
+      [kestrelId, "close_date", inQuarter(2, 25), nextQ(15), "The buyer said they decide mid-January", `call:${kestrelCall}@33:40`, "The steering group meets January 12th, so realistically we're deciding mid-January.", "Tom Reed"],
+      [ridgeId, "close_date", inQuarter(2, 27), nextQ(22), "Legal takes about a month on new vendors, per the buyer", "call:pilot-review@51:20", "Legal usually takes us a month on new vendors.", "Dana Ortiz"],
+      [ridgeId, "next_step", "Proposal review with Dana and Priya", "Get Kevin Wu (CIO) into the proposal review", "The new CIO will review the rollout plan", "call:pilot-review@47:02", "Kevin will want to see the rollout plan before anything goes to Marcus.", "Dana Ortiz"],
+      [halcyonId, "amount", "46000", "52000", "Two more depots added to the order", "call:halcyon-scope@08:15", "Add the two Toledo depots to the order.", "Halcyon buyer"],
+      [halcyonId, "next_step", "Send order form", "Order form to procurement on Monday", "Buyer named the next step", "call:halcyon-scope@11:40", "Get the order form to procurement Monday and we'll turn it around that week.", "Halcyon buyer"],
+    ];
+    for (const [d, field, cur, val, reason, ref, quote, speaker] of proposals) {
+      await db.query(`INSERT INTO crm_update_proposals (tenant_id, deal_id, field, current_value, proposed_value, reason, source_ref, quote, speaker) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [tenantId, d, field, cur, val, reason, ref, quote, speaker]);
+    }
+
     // Quarterly quotas.
     for (const [userId, amount] of [[jordan, 600000], [lena, 450000], [sam, 450000], [maya, 400000]] as const) {
       await db.query("INSERT INTO quotas (tenant_id, user_id, fiscal_year, fiscal_quarter, amount) VALUES ($1,$2,$3,$4,$5)", [tenantId, userId, fy, fq, amount]);

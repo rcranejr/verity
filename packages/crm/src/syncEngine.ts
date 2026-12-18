@@ -1,6 +1,6 @@
 import { audit, type Db, type RequestContext } from "@verity/db";
 import { withRetry } from "./retry.js";
-import type { CrmAdapter, FieldMapping } from "./types.js";
+import type { CrmAdapter, DealFieldUpdate, FieldMapping } from "./types.js";
 
 export interface SyncResult {
   upserted: number;
@@ -91,4 +91,46 @@ export async function syncActivities(db: Db, ctx: RequestContext, adapter: CrmAd
   await db.query("UPDATE crm_connections SET activities_synced_at = $1 WHERE id = $2", [startedAt, conn.id]);
   await audit(db, ctx, { actorType: "sync", action: "crm.sync_activities", entityType: "crm_connection", entityId: conn.id, details: { provider: adapter.provider, upserted, skippedUnknownOwner } });
   return { upserted, skippedUnknownOwner };
+}
+
+/**
+ * Writes approved CRM updates back to the CRM, one deal at a time. Runs as the tenant's system user.
+ * A failure is recorded on the proposal and retried on the next run; it never undoes the change in Verity.
+ */
+export async function pushApprovedUpdates(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<{ pushed: number; failed: number }> {
+  const mapping = ((await db.query<{ crm_field_mapping: FieldMapping }>("SELECT crm_field_mapping FROM tenant_settings")).rows[0]?.crm_field_mapping) ?? {};
+  const toCrmStage = (key: string) => Object.entries(mapping.stages ?? {}).find(([, v]) => v === key)?.[0] ?? key;
+  const rows = (await db.query<{ id: string; deal_id: string; crm_id: string | null; field: string; proposed_value: string }>(
+    `SELECT p.id, p.deal_id, d.crm_id, p.field, p.proposed_value FROM crm_update_proposals p JOIN deals d ON d.id = p.deal_id
+     WHERE p.status = 'approved' AND p.pushed_at IS NULL ORDER BY p.decided_at`,
+  )).rows;
+  const byDeal = new Map<string, typeof rows>();
+  for (const r of rows) byDeal.set(r.deal_id, [...(byDeal.get(r.deal_id) ?? []), r]);
+  let pushed = 0, failed = 0;
+  for (const list of byDeal.values()) {
+    const crmId = list[0]!.crm_id;
+    const ids = list.map((r) => r.id);
+    if (!crmId) {
+      await db.query("UPDATE crm_update_proposals SET push_error = 'Deal is not linked to a CRM record' WHERE id = ANY($1::uuid[])", [ids]);
+      failed += ids.length;
+      continue;
+    }
+    const f: DealFieldUpdate = {};
+    for (const r of list) {
+      if (r.field === "close_date") f.closeDate = r.proposed_value;
+      if (r.field === "stage") f.stage = toCrmStage(r.proposed_value);
+      if (r.field === "amount") f.amount = Number(r.proposed_value);
+      if (r.field === "next_step") f.nextStep = r.proposed_value;
+    }
+    try {
+      await withRetry(() => adapter.updateDealFields(crmId, f, mapping), 5, 500, sleep);
+      await db.query("UPDATE crm_update_proposals SET pushed_at = now(), push_error = NULL WHERE id = ANY($1::uuid[])", [ids]);
+      pushed += ids.length;
+    } catch (err) {
+      await db.query("UPDATE crm_update_proposals SET push_error = $2 WHERE id = ANY($1::uuid[])", [ids, (err as Error).message.slice(0, 500)]);
+      failed += ids.length;
+    }
+  }
+  await audit(db, ctx, { actorType: "sync", action: "crm.write_back", entityType: "tenant", entityId: ctx.tenantId, details: { provider: adapter.provider, pushed, failed } });
+  return { pushed, failed };
 }

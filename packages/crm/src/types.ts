@@ -40,6 +40,13 @@ export interface ChangedDealsPage {
   nextCursor: string | null; // null when there are no more pages
 }
 
+export interface DealFieldUpdate {
+  closeDate?: string;
+  stage?: string;
+  amount?: number;
+  nextStep?: string;
+}
+
 /** Per-customer mapping from CRM values to Verity values. Stored in tenant_settings.crm_field_mapping. */
 export interface FieldMapping {
   stages?: Record<string, string>;  // CRM stage name -> Verity stage key
@@ -56,6 +63,8 @@ export interface CrmAdapter {
   listChangedActivities(since: Date | null, cursor: string | null): Promise<ChangedActivitiesPage>;
   getPriceBook(): Promise<CrmPriceBookEntry[]>;
   updateDealAmount(crmId: string, amount: number): Promise<void>;
+  /** Writes approved changes back. `stage` is the CRM's own stage value (already mapped back from Verity's key). */
+  updateDealFields(crmId: string, fields: DealFieldUpdate, mapping: FieldMapping): Promise<void>;
 }
 
 /** Thrown by adapters for HTTP errors so the sync engine can decide whether to retry. */

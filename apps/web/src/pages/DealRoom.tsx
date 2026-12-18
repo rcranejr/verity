@@ -1,23 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { QUESTIONS } from "@verity/core";
+import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
 import { api, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 
 
-/** Default playbook: the question to ask when a Deal Truth answer is missing or at risk. Editable later in Playbook Studio. */
-const ASK: Record<string, string> = {
-  decider: "Who signs off on an investment like this, and when can we meet them together?",
-  worth: "A year from now, how would you measure this in dollars?",
-  why_now: "What happens to your team if this slips to next quarter?",
-  process: "Walk me through what happens between your yes and a signed contract. Who's involved, and how long does legal usually take?",
-  champion: "Who else inside wants this as much as you do?",
-  competition: "What else are you considering, including doing nothing?",
-  criteria: "What will you compare the options on?",
-  why_change: "What happens if you do nothing about this?",
-};
-const PRIORITY = ["decider", "worth", "why_now", "process", "champion", "competition", "criteria", "why_change"];
+const ASK: Record<string, string> = DEFAULT_ASKS;
+const PRIORITY: string[] = GAP_PRIORITY;
 
 /** Methodology element names that map onto each Deal Truth question, for the lens switch. */
 function lensLabels(m: MethodologyScore | undefined): Record<string, string> {

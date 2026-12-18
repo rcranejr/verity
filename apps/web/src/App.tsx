@@ -8,6 +8,9 @@ import { Deals } from "./pages/Deals";
 import { DealRoom } from "./pages/DealRoom";
 import { Forecast } from "./pages/Forecast";
 import { TeamForecast } from "./pages/TeamForecast";
+import { Today } from "./pages/Today";
+import { MeetingBrief } from "./pages/MeetingBrief";
+import { FollowUp } from "./pages/FollowUp";
 import { Users } from "./pages/Users";
 import { ComingSoon } from "./pages/ComingSoon";
 import { Accounts } from "./pages/Accounts";
@@ -33,13 +36,15 @@ export function App() {
   return (
     <Shell me={me.data} onSignOut={signOut}>
       <Routes>
-        <Route path="/" element={<Navigate to="/deals" replace />} />
+        <Route path="/" element={<Navigate to={me.data.role === "rep" ? "/today" : "/deals"} replace />} />
         <Route path="/deals" element={<Deals />} />
         <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
         <Route path="/forecast" element={<Forecast />} />
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
-        <Route path="/today" element={<ComingSoon title="Today" week="10" />} />
+        <Route path="/today" element={<Today />} />
+        <Route path="/meetings/:id" element={<MeetingBrief />} />
+        <Route path="/follow-ups/:id" element={<FollowUp />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:id" element={<AccountPlanPage />} />
         <Route path="/team-forecast" element={<TeamForecast />} />

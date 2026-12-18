@@ -99,3 +99,25 @@ export const PROPOSAL_SECTIONS: [string, string][] = [
   ["executiveSummary", "Executive summary"], ["currentState", "Current state"], ["futureState", "Future state"], ["costOfInaction", "Cost of inaction"],
   ["financialImpact", "Financial impact (ROI)"], ["solution", "Solution and capabilities"], ["entryAndExit", "Entry POV and exit"], ["mutualActionPlan", "Mutual action plan"],
 ];
+
+export interface TodayAction { kind: string; context: string; title: string; detail: string; link: string; button: string; value: number; why: string }
+export interface CrmUpdate { id: string; dealId: string; dealName: string; field: string; fieldLabel: string; current: string | null; proposed: string; reason: string; quote: string; speaker: string | null; sourceRef: string }
+export interface TodayData {
+  name: string; dateLabel: string; timeZone: string;
+  actions: TodayAction[]; alsoToday: TodayAction[];
+  meetings: { id: string; title: string; at: string; dealId: string | null; dealName: string | null; amount: number | null; goal: string | null; questionCount: number }[];
+  quarter: { quota: number | null; closedWon: number; evidenceBacked: number; coverage: number | null; checkpoint: number; submitted: boolean };
+  crmUpdates: CrmUpdate[];
+  followUps: { id: string; dealName: string; meetingTitle: string; subject: string }[];
+}
+export interface MeetingBriefData {
+  meeting: { id: string; title: string | null; at: string };
+  brief: null | {
+    deal: { id: string; name: string; stage: string; amount: number; closeDate: string | null; nextStep: string | null; accountId: string | null; truthScore: number };
+    goal: string; questions: { key: string; label: string; ask: string }[]; risks: string[];
+    people: { name: string; title: string | null; role: PlanRole | null; visionConfirmed: boolean }[];
+    steps: { text: string; owner_name: string | null; committed: boolean }[];
+    lastHeard: { quote: string; speaker: string | null; at: string }[];
+  };
+}
+export interface FollowUpData { id: string; deal_id: string; deal_name: string; mine: boolean; meeting_title: string; subject: string; body: string; next_steps: { text: string; owner: string; due: string | null }[]; status: "draft" | "sent" | "dismissed"; created_at: string }

@@ -27,12 +27,13 @@ This repository holds the **Foundation** (weeks 1–3 of the build plan): the en
 | Proposal content | Every proposal section built from the account plan, labeled Sourced / Needs buyer / Missing. | `packages/core/src/proposalContent.ts` |
 | 4Vs | Value (value engineering, time to value, ongoing value), Vision (future state, gap, capability coverage, team alignment), Velocity (days in stage vs. won deals, from stage history), Volume (pipeline coverage, deal count vs. team median, activity behind each deal). | `packages/core/src/fourVs.ts`, `packages/core/src/volume.ts` |
 | Rep forecast | Own call vs. CRM vs. evidence at each checkpoint, locked snapshots with what changed since, how the commit moved, leader tips, own Volume and call accuracy. | `apps/web/src/pages/Forecast.tsx` |
+| Today | The rep's home screen: top 3 actions ranked by dollars at stake (with the reason shown), today's meetings with a goal and a pre-call brief, CRM updates Verity filled from calls (each citing its source line) approved in one click and written back to Salesforce or HubSpot, recap email drafts, and the quarter at a glance. | `packages/core/src/today.ts`, `apps/api/src/routes/today.ts`, `apps/web/src/pages/Today.tsx` |
 | Team forecast | Manager and VP roll-up by checkpoint: each rep's call vs. evidence vs. CRM, call accuracy over 4 quarters, per-rep manager commit, team call with a required reason when above the team or the evidence, commits the evidence doesn't back, Volume per rep. Activities sync from Salesforce and HubSpot. | `apps/api/src/routes/teamForecast.ts`, `apps/web/src/pages/TeamForecast.tsx` |
 | HubSpot test app | Project files and plain-English steps to connect a HubSpot developer test account. | `integrations/hubspot-app` |
 
 ## Tests
 
-98 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
+114 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
 
 ## Running locally (for engineers)
 
@@ -55,5 +56,5 @@ The app connects as `verity_app`, a database role that cannot bypass row-level s
 ## Next in the build plan
 
 1. Choose the SSO provider (WorkOS or Auth0) and connect its directory sync to the admin user routes.
-2. Today, then the remaining modules in priority order.
+2. Manager Hub, then the remaining modules in priority order.
 3. Cloud setup (AWS, infrastructure as code), secrets vault, monitoring, and the SOC 2 tool.

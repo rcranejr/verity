@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { assignSides, parseVtt } from "@verity/core";
 import { audit } from "@verity/db";
-import { extractAndStoreEvidence, type AiGateway } from "@verity/ai";
+import { draftFollowUpAndUpdates, extractAndStoreEvidence, type AiGateway } from "@verity/ai";
 import type { InContext } from "../app.js";
 
 const MAX_LINES_PER_EXTRACTION = 250;
@@ -25,7 +25,8 @@ export const callRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: Ai
       const parsed = body.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: "Invalid transcript upload", details: parsed.error.issues });
       const b = parsed.data;
-      const deal = (await db.query<{ id: string; name: string }>("SELECT id, name FROM deals WHERE id = $1", [req.params.id])).rows[0];
+      const deal = (await db.query<{ id: string; name: string; owner_id: string; close_date: Date | null; stage: string; amount: string; next_step: string | null }>(
+        "SELECT id, name, owner_id, close_date, stage, amount, next_step FROM deals WHERE id = $1", [req.params.id])).rows[0];
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
 
       const ourPeople = (await db.query<{ name: string }>("SELECT name FROM users WHERE active AND NOT is_system")).rows.map((r) => r.name);
@@ -59,8 +60,20 @@ export const callRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: Ai
           }, "call", new Date(b.occurredAt));
         }
       }
+      // Recap draft and CRM updates, for the deal owner to review on Today. Only the owner's own calls get drafts.
+      let followUp: { followUpId: string; proposals: number } | null = null;
+      if (gateway && deal.owner_id === req.ctx.userId) {
+        const settings = (await db.query<{ stages: { key: string; label: string }[] }>("SELECT stages FROM tenant_settings")).rows[0]!;
+        const rep = (await db.query<{ name: string }>("SELECT name FROM users WHERE id = app_user_id()")).rows[0]!;
+        followUp = await draftFollowUpAndUpdates(gateway, db, req.ctx, deal.id, callId, {
+          dealName: deal.name, repName: rep.name, meetingTitle: b.title, meetingDate: b.occurredAt.slice(0, 10),
+          stages: settings.stages.map((st) => ({ key: st.key, label: st.label })),
+          current: { closeDate: deal.close_date ? new Date(deal.close_date).toISOString().slice(0, 10) : null, stage: deal.stage, amount: Number(deal.amount), nextStep: deal.next_step },
+          lines: lines.slice(0, 1500).map((l) => ({ at: l.atLabel, speaker: l.speaker, side: l.side, text: l.text })),
+        });
+      }
       return reply.code(201).send({
-        callId, lines: lines.length, buyerSpeakers: [...new Set(lines.filter((l) => l.side === "buyer").map((l) => l.speaker))],
+        callId, lines: lines.length, followUpId: followUp?.followUpId ?? null, crmProposals: followUp?.proposals ?? 0, buyerSpeakers: [...new Set(lines.filter((l) => l.side === "buyer").map((l) => l.speaker))],
         evidenceStored,
       });
     }),

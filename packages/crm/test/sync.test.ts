@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { createPool, withContext } from "@verity/db";
-import { CrmHttpError, syncActivities, syncDeals, type CrmAdapter, type CrmDeal } from "../src/index.js";
+import { CrmHttpError, pushApprovedUpdates, syncActivities, syncDeals, type CrmAdapter, type CrmDeal } from "../src/index.js";
 import { ADMIN_URL, APP_URL } from "../../db/test/env.js";
 import { seed, type Seed } from "../../db/test/seed.js";
 
@@ -32,6 +32,7 @@ const fakeAdapter = (pages: CrmDeal[][], failFirst = 0): CrmAdapter => {
     async listChangedActivities() { return { activities: [], nextCursor: null }; },
     async getPriceBook() { return []; },
     async updateDealAmount() {},
+    async updateDealFields() {},
   };
 };
 
@@ -81,5 +82,33 @@ describe("CRM sync", () => {
     expect(mine).toEqual([{ kind: "call", crm_id: "006A" }, { kind: "meeting", crm_id: null }]);
     const rep2Sees = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep2 }, async (db) => (await db.query("SELECT 1 FROM activities")).rowCount);
     expect(rep2Sees).toBe(0);
+  });
+
+  it("writes approved updates back to the CRM with the CRM's own stage names, and records failures", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const system = (await admin.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Verity sync', 'admin', true) RETURNING id",
+      [s.tenantA, `sync-${s.tenantA}@verity.internal`])).rows[0].id;
+    const ctx = { tenantId: s.tenantA, userId: system };
+    const dealId = (await admin.query("SELECT id FROM deals WHERE crm_id = '006A' AND tenant_id = $1", [s.tenantA])).rows[0].id;
+    for (const [field, value] of [["stage", "proposal"], ["close_date", "2027-04-01"]]) {
+      await admin.query(`INSERT INTO crm_update_proposals (tenant_id, deal_id, field, proposed_value, reason, source_ref, quote, status, decided_at)
+        VALUES ($1,$2,$3,$4,'test','call:x@1:00','quote','approved',now())`, [s.tenantA, dealId, field, value]);
+    }
+    await admin.end();
+    const sent: unknown[] = [];
+    const ok = { ...fakeAdapter([[]]), async updateDealFields(crmId: string, f: unknown) { sent.push([crmId, f]); } };
+    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, ok, async () => {}))).toEqual({ pushed: 2, failed: 0 });
+    expect(sent).toEqual([["006A", { stage: "Proposal/Price Quote", closeDate: "2027-04-01" }]]);
+    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, ok, async () => {}))).toEqual({ pushed: 0, failed: 0 });
+    // A CRM error is recorded on the proposal and retried next run.
+    const admin2 = new pg.Client({ connectionString: ADMIN_URL });
+    await admin2.connect();
+    await admin2.query(`INSERT INTO crm_update_proposals (tenant_id, deal_id, field, proposed_value, reason, source_ref, quote, status, decided_at)
+      VALUES ($1,$2,'next_step','Send pricing','test','call:x@1:00','quote','approved',now())`, [s.tenantA, dealId]);
+    await admin2.end();
+    const down = { ...fakeAdapter([[]]), async updateDealFields() { throw new CrmHttpError(400, "Salesforce 400"); } };
+    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, down, async () => {}))).toEqual({ pushed: 0, failed: 1 });
+    expect((await withContext(pool, ctx, (db) => db.query("SELECT push_error FROM crm_update_proposals WHERE field = 'next_step'"))).rows[0].push_error).toBe("Salesforce 400");
   });
 });

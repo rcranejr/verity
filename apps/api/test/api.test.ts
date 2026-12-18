@@ -12,7 +12,17 @@ const SECRET = "test-secret-at-least-32-characters-long";
 let draftEvidenceId = "";
 const fakeModel = {
   messages: {
-    create: async (req: { system: string }) => req.system.includes("account plan") ? ({
+    create: async (req: { system: string }) => req.system.includes("follow-up recap") ? ({
+      content: [{ type: "text", text: JSON.stringify({
+        recap: { subject: "Recap: business case", body: "Marcus, thanks for the time today.", nextSteps: [{ text: "Send the order form", owner: "rep1", due: null }] },
+        crmUpdates: [
+          { field: "next_step", value: "Send the order form", reason: "Agreed on the call", quote: "I'll send the order form", speaker: "rep1", at: "0:08" },
+          { field: "close_date", value: "2027-03-01", reason: "Invented", quote: "We'll sign by March 1", speaker: "Marcus Lee", at: "0:03" },
+          { field: "stage", value: "made_up_stage", reason: "Not a real stage", quote: "If the numbers hold, I sign it.", speaker: "Marcus Lee", at: "0:03" },
+        ],
+      }) }],
+      usage: { input_tokens: 100, output_tokens: 50 },
+    }) : req.system.includes("account plan") ? ({
       content: [{ type: "text", text: JSON.stringify({
         snapshot: [{ label: "Fleet", value: "2,300 trucks", source: "research_notes", sourceN: 1 }], annualRevenue: 1400000000,
         stakeholders: [{ name: "Marcus Lee", title: "CFO", suggestedRole: "economic_buyer", source: "evidence" }],
@@ -135,7 +145,8 @@ describe("call transcripts", () => {
       payload: { source: "teams", title: "Business case call", occurredAt: "2027-01-05T15:00:00Z", vtt: teamsVtt },
     });
     expect(r.statusCode).toBe(201);
-    expect(r.json()).toMatchObject({ lines: 2, buyerSpeakers: ["Marcus Lee"], evidenceStored: 1 });
+    expect(r.json()).toMatchObject({ lines: 2, buyerSpeakers: ["Marcus Lee"], evidenceStored: 1, crmProposals: 1 });
+    expect(r.json().followUpId).toBeTruthy();
     const call = (await app.inject({ url: `/calls/${r.json().callId}`, headers: await as("rep1") })).json();
     expect(call.lines.map((l: { side: string }) => l.side)).toEqual(["buyer", "seller"]);
     const room = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json();
@@ -374,5 +385,54 @@ describe("rep forecast context", () => {
     expect(f.volume.unbackedDeals).toBe(0);
     expect(f.accuracy.label).toBe("No history yet");
     expect(f.recentActivities[s.deals.rep2]).toBe(2);
+  });
+});
+
+describe("today", () => {
+  let meetingId = "";
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    meetingId = (await admin.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at) VALUES ($1,$2,$3,'meeting','Proposal review','2027-01-06T17:00:00Z') RETURNING id",
+      [s.tenantA, s.users.rep1, s.deals.rep1])).rows[0].id;
+    await admin.end();
+  });
+
+  it("shows the rep's top actions, today's meetings with a goal, CRM updates and recap drafts", async () => {
+    const t = (await app.inject({ url: "/today?tz=America/New_York", headers: await as("rep1") })).json();
+    expect(t.dateLabel).toBe("Wednesday, January 6");
+    expect(t.actions.length).toBeGreaterThan(0);
+    expect(t.actions.length).toBeLessThanOrEqual(3);
+    expect(t.meetings).toHaveLength(1);
+    expect(t.meetings[0].goal).toBeTruthy();
+    expect(t.crmUpdates.map((u: { proposed: string }) => u.proposed)).toEqual(["Send the order form"]);
+    expect(t.followUps[0].subject).toBe("Recap: business case");
+    expect(t.quarter.checkpoint).toBe(1);
+  });
+
+  it("gives a pre-call brief only to people who can see the deal", async () => {
+    const b = (await app.inject({ url: `/meetings/${meetingId}/brief`, headers: await as("rep1") })).json();
+    expect(b.brief.deal.id).toBe(s.deals.rep1);
+    expect(b.brief.questions.length).toBeGreaterThan(0);
+    expect((await app.inject({ url: `/meetings/${meetingId}/brief`, headers: await as("rep2") })).statusCode).toBe(404);
+  });
+
+  it("only the deal's owner approves CRM updates, and approving changes the deal", async () => {
+    const id = (await app.inject({ url: "/today", headers: await as("rep1") })).json().crmUpdates[0].id;
+    expect((await app.inject({ method: "POST", url: "/crm-updates/approve", headers: await as("mgr1"), payload: { ids: [id] } })).statusCode).toBe(409);
+    expect((await app.inject({ method: "POST", url: "/crm-updates/approve", headers: await as("rep1"), payload: { ids: [id] } })).json()).toEqual({ approved: 1 });
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    expect((await admin.query("SELECT next_step FROM deals WHERE id = $1", [s.deals.rep1])).rows[0].next_step).toBe("Send the order form");
+    await admin.end();
+    expect((await app.inject({ url: "/today", headers: await as("rep1") })).json().crmUpdates).toHaveLength(0);
+  });
+
+  it("the rep edits and marks the recap sent; their manager can read it but not change it", async () => {
+    const id = (await app.inject({ url: "/today", headers: await as("rep1") })).json().followUps[0].id;
+    expect((await app.inject({ url: `/follow-ups/${id}`, headers: await as("mgr1") })).json().mine).toBe(false);
+    expect((await app.inject({ method: "PATCH", url: `/follow-ups/${id}`, headers: await as("mgr1"), payload: { status: "sent" } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "PATCH", url: `/follow-ups/${id}`, headers: await as("rep1"), payload: { body: "Marcus, thanks again.", status: "sent" } })).json().status).toBe("sent");
+    expect((await app.inject({ url: "/today", headers: await as("rep1") })).json().followUps).toHaveLength(0);
   });
 });

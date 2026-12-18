@@ -10,7 +10,7 @@ import { loadAccuracy } from "./teamForecast.js";
 interface Settings { fiscal_year_start_month: number; forecast_checkpoints: number[]; stages: StageConfig[]; commit_gap_note_threshold: string }
 
 /** The signed-in user's own forecast for the open checkpoint: deals, CRM numbers and evidence numbers. */
-async function currentForecast(db: Db, now: Date) {
+export async function currentForecast(db: Db, now: Date) {
   const s = (await db.query<Settings>("SELECT fiscal_year_start_month, forecast_checkpoints, stages, commit_gap_note_threshold FROM tenant_settings")).rows[0]!;
   const { quarter, checkpoint } = openCheckpoint(now, s.fiscal_year_start_month, s.forecast_checkpoints);
   const rows = (await db.query(
@@ -35,7 +35,7 @@ async function currentForecast(db: Db, now: Date) {
 const ACTIVITY_WINDOW_DAYS = 14;
 
 /** Everything the rep's forecast screen shows around the numbers: quota, who it rolls up to, Volume and call accuracy. */
-async function forecastContext(db: Db, userId: string, f: Awaited<ReturnType<typeof currentForecast>>, now: Date) {
+export async function forecastContext(db: Db, userId: string, f: Awaited<ReturnType<typeof currentForecast>>, now: Date) {
   const s = (await db.query<{ fiscal_year_start_month: number }>("SELECT fiscal_year_start_month FROM tenant_settings")).rows[0]!;
   const me = (await db.query<{ role: string; manager: string | null }>(
     "SELECT u.role, m.name AS manager FROM users u LEFT JOIN users m ON m.id = u.manager_id WHERE u.id = app_user_id()",

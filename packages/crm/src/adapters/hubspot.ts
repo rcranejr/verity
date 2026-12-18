@@ -1,4 +1,4 @@
-import { CrmHttpError, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
+import { CrmHttpError, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
 
 const BASE = "https://api.hubapi.com";
 
@@ -103,5 +103,14 @@ export class HubSpotAdapter implements CrmAdapter {
 
   async updateDealAmount(crmId: string, amount: number): Promise<void> {
     await this.call(`/crm/v3/objects/deals/${crmId}`, { method: "PATCH", body: JSON.stringify({ properties: { amount: String(amount) } }) });
+  }
+
+  async updateDealFields(crmId: string, f: DealFieldUpdate, mapping: FieldMapping): Promise<void> {
+    const properties: Record<string, string> = {};
+    if (f.closeDate) properties.closedate = f.closeDate;
+    if (f.stage) properties.dealstage = f.stage;
+    if (f.amount !== undefined) properties[mapping.amountField ?? "amount"] = String(f.amount);
+    if (f.nextStep !== undefined) properties.hs_next_step = f.nextStep;
+    await this.call(`/crm/v3/objects/deals/${crmId}`, { method: "PATCH", body: JSON.stringify({ properties }) });
   }
 }
