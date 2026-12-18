@@ -2,6 +2,13 @@ import { audit, type Db, type RequestContext } from "@verity/db";
 import { withRetry } from "./retry.js";
 import type { CrmAdapter, DealFieldUpdate, FieldMapping } from "./types.js";
 
+/**
+ * CRM search results can lag a few seconds (HubSpot's search index, for one), so each sync re-reads a window
+ * before the last sync. Upserts are idempotent, so reading a record twice is harmless; missing one isn't.
+ */
+export const SYNC_OVERLAP_MS = 30 * 60_000;
+const withOverlap = (d: Date | null) => (d ? new Date(d.getTime() - SYNC_OVERLAP_MS) : null);
+
 export interface SyncResult {
   upserted: number;
   skippedUnknownOwner: number;
@@ -26,7 +33,7 @@ export async function syncDeals(db: Db, ctx: RequestContext, adapter: CrmAdapter
   let upserted = 0;
   let skippedUnknownOwner = 0;
   do {
-    const page = await withRetry(() => adapter.listChangedDeals(conn.last_synced_at, cursor, mapping), 5, 500, sleep);
+    const page = await withRetry(() => adapter.listChangedDeals(withOverlap(conn.last_synced_at), cursor, mapping), 5, 500, sleep);
     for (const d of page.deals) {
       const ownerId = owners.get(d.ownerEmail.toLowerCase());
       if (!ownerId) { skippedUnknownOwner++; continue; }
@@ -73,7 +80,7 @@ export async function syncActivities(db: Db, ctx: RequestContext, adapter: CrmAd
   let upserted = 0;
   let skippedUnknownOwner = 0;
   do {
-    const page = await withRetry(() => adapter.listChangedActivities(conn.activities_synced_at, cursor), 5, 500, sleep);
+    const page = await withRetry(() => adapter.listChangedActivities(withOverlap(conn.activities_synced_at), cursor), 5, 500, sleep);
     for (const a of page.activities) {
       const ownerId = owners.get(a.ownerEmail.toLowerCase());
       if (!ownerId) { skippedUnknownOwner++; continue; }

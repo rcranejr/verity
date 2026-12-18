@@ -113,4 +113,16 @@ describe("CRM sync", () => {
     expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, down, async () => {}))).toEqual({ pushed: 0, failed: 1 });
     expect((await withContext(pool, ctx, (db) => db.query("SELECT push_error FROM crm_update_proposals WHERE field = 'next_step'"))).rows[0].push_error).toBe("Salesforce 400");
   });
+
+  it("re-reads a window before the last sync, so records the CRM's search indexed late aren't missed", async () => {
+    const ctx = { tenantId: s.tenantA, userId: s.users.vp };
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query("UPDATE crm_connections SET last_synced_at = '2027-01-06T15:00:00Z' WHERE tenant_id = $1 AND provider = 'salesforce'", [s.tenantA]);
+    await admin.end();
+    let asked: Date | null = null;
+    const adapter: CrmAdapter = { ...fakeAdapter([[]]), async listChangedDeals(since) { asked = since; return { deals: [], nextCursor: null }; } };
+    await withContext(pool, ctx, (db) => syncDeals(db, ctx, adapter, async () => {}));
+    expect(asked!.toISOString()).toBe("2027-01-06T14:30:00.000Z");
+  });
 });
