@@ -17,10 +17,14 @@ This repository holds the **Foundation** (weeks 1–3 of the build plan): the en
 | Claude gateway | The only path to Claude: checks permissions before sending any data, versioned prompts, validated output, cost and latency logging, audit entries. Quotes the model returns are kept only if they appear word for word in a buyer's line. | `packages/ai` |
 | CRM sync | One interface for every CRM, with Salesforce and HubSpot adapters, retries on rate limits, paging, and per-customer field mapping. | `packages/crm` |
 | API | One API for web, iPhone and Android. Enterprise sign-in (any SSO provider via standard tokens). | `apps/api` |
+| Customer setup | One command creates a customer: settings, a system user for sync, and the first admin. | `packages/db/src/provision.ts` |
+| User management | Admin-only add, change and deactivate (enforced in the database). Ready to receive SSO directory sync events. Deactivated users can't sign in. | `apps/api/src/routes/admin.ts` |
+| Call transcripts | Import Zoom or Teams transcript files; buyer vs. seller worked out automatically; Claude extracts evidence with exact quotes and timestamps; transcript stored for the call player. | `packages/core/src/transcripts.ts`, `apps/api/src/routes/calls.ts` |
+| HubSpot test app | Project files and plain-English steps to connect a HubSpot developer test account. | `integrations/hubspot-app` |
 
 ## Tests
 
-40 automated tests cover customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
+50 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
 
 ## Running locally (for engineers)
 
@@ -37,7 +41,6 @@ The app connects as `verity_app`, a database role that cannot bypass row-level s
 
 ## Next in the build plan
 
-1. Tenant provisioning and SCIM user sync with the chosen SSO provider (WorkOS or Auth0).
-2. Transcript import from Zoom and Teams, wired to the evidence extractor.
-3. Web app shell (screens from the design canvas), starting with Account Planning.
-4. Cloud setup (AWS, infrastructure as code), secrets vault, monitoring, and the SOC 2 tool.
+1. Choose the SSO provider (WorkOS or Auth0) and connect its directory sync to the admin user routes.
+2. Web app shell (screens from the design canvas), then Account Planning.
+3. Cloud setup (AWS, infrastructure as code), secrets vault, monitoring, and the SOC 2 tool.
