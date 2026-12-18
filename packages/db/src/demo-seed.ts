@@ -143,6 +143,14 @@ export async function seedDemo(adminUrl: string, now = new Date()): Promise<{ cr
       ["CFO signs off on the value case in writing", "Marcus Lee", false], ["Agree the go-live date before peak season", "Dana Ortiz", false],
     ] as const).entries()) await ins("plan_steps", ["position", "text", "owner_name", "committed"], [i, text, owner, committed]);
 
+    await db.query("UPDATE account_plans SET current_state_source = 'call' WHERE id = $1", [planId]);
+    await db.query("UPDATE accounts SET website = 'ridgeline-logistics.example' WHERE id = $1", [accountOf.get("Ridgeline Logistics")]);
+
+    // Two licensed methodologies switched on for the demo only, to show how licensed modules appear.
+    for (const key of ["gap_selling", "spiced"]) {
+      await db.query("INSERT INTO tenant_modules (tenant_id, module_key, enabled, license_ref) VALUES ($1, $2, true, 'Demo only, not a real license')", [tenantId, key]);
+    }
+
     // Earlier forecast checkpoints this quarter for Jordan, so the week 1 / 4 / 8 history has data.
     const fy = now.getUTCFullYear();
     const fq = Math.floor(now.getUTCMonth() / 3) + 1;

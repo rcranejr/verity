@@ -16,6 +16,7 @@ const LEAD: Item[] = [
   { to: "/team-forecast", label: "Team forecast", icon: "team", soon: true, roles: ["manager", "vp", "revops", "admin"] },
   { to: "/coaching", label: "Manager Hub", icon: "coaching", soon: true, roles: ["manager", "vp", "revops", "admin"] },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
+  { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
 ];
 
 /** The app frame from the design: dark menu on the left, content on the right. Stacks on a phone. */

@@ -11,6 +11,7 @@ import { Users } from "./pages/Users";
 import { ComingSoon } from "./pages/ComingSoon";
 import { Accounts } from "./pages/Accounts";
 import { AccountPlanPage } from "./pages/AccountPlan";
+import { Modules } from "./pages/Modules";
 
 export function App() {
   const [token, setToken] = useState(session.get());
@@ -36,6 +37,7 @@ export function App() {
         <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
         <Route path="/forecast" element={<Forecast />} />
         <Route path="/admin/users" element={<Users me={me.data} />} />
+        <Route path="/admin/modules" element={<Modules me={me.data} />} />
         <Route path="/today" element={<ComingSoon title="Today" week="10" />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:id" element={<AccountPlanPage />} />

@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, ApiError, money, ROLE_LABELS, SOURCE_LABELS, type AccountPlan, type Capability, type PlanRole, type PlanSource,
-  type PlanStep, type Stakeholder, type ValueItem,
+  type PlanStep, type Stakeholder, type ValueItem, type ProposalContent, type SectionStatus, PROPOSAL_SECTIONS,
 } from "../api";
 import { Icon, Pill, ScoreRing, Skeleton, shortDate } from "../components/ui";
 
@@ -17,6 +17,12 @@ export function AccountPlanPage() {
   const key = ["plan", id];
   const q = useQuery({ queryKey: key, queryFn: () => api<AccountPlan>(`/accounts/${id}/plan`) });
   const [step, setStep] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const research = useMutation({
+    mutationFn: () => save("/research", "POST"),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["proposal-content", id] }); if (params.get("research")) setParams({}, { replace: true }); },
+  });
+  useEffect(() => { if (params.get("research") && !research.isPending && !research.isSuccess && !research.isError) research.mutate(); }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = (path: string, method: string, body?: unknown) =>
     api<AccountPlan>(`/accounts/${id}/plan${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) })
       .then((p) => { qc.setQueryData(key, p); qc.invalidateQueries({ queryKey: ["accounts"] }); return p; });
@@ -47,7 +53,7 @@ export function AccountPlanPage() {
             <div className="note">Start empty, or let Verity draft it from this account's deal evidence and your research notes.</div>
             <button className="btn" onClick={() => create.mutate()} disabled={create.isPending}>Start an empty plan</button>
           </section>
-          <DraftCard accountId={id!} onDone={(d) => qc.setQueryData(key, d)} />
+          <ResearchCard name={p.account.name} website={p.account.website} research={research} accountId={id!} onDone={(d) => qc.setQueryData(key, d)} />
         </div>
       ) : (
         <div className="row">
@@ -55,6 +61,9 @@ export function AccountPlanPage() {
             <div className="seg" role="tablist" aria-label="Plan steps" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
               {STEPS.map((s, i) => <button key={s} role="tab" aria-selected={step === i} onClick={() => setStep(i)}>{i + 1} · {s}</button>)}
             </div>
+            {research.isPending && <div className="card dark" style={{ display: "flex", gap: 12, alignItems: "center" }}><Icon name="spark" /><span>Researching {p.account.name} on the web and drafting the plan. This takes about a minute…</span></div>}
+            {research.error && <div className="error">{(research.error as Error).message}</div>}
+            <Guide step={step} p={p} />
             {step === 0 && <SnapshotStep p={p} save={save} />}
             {step === 1 && <TeamStep p={p} save={save} />}
             {step === 2 && <VisionStep p={p} save={save} />}
@@ -83,7 +92,8 @@ export function AccountPlanPage() {
               <ScoreCard title="Value" score={p.value!.score} reasons={p.value!.reasons} />
               <ScoreCard title="Vision" score={p.vision!.score} reasons={p.vision!.reasons} />
             </div>
-            <DraftCard accountId={id!} onDone={(d) => qc.setQueryData(key, d)} compact />
+            <ProposalFeed accountId={id!} version={p.plan.updated_at} />
+            <ResearchCard name={p.account.name} website={p.account.website} research={research} accountId={id!} onDone={(d) => qc.setQueryData(key, d)} compact researchedAt={p.plan.researched_at} />
           </aside>
         </div>
       )}
@@ -101,22 +111,99 @@ function ScoreCard({ title, score, reasons }: { title: string; score: number; re
   );
 }
 
-function DraftCard({ accountId, onDone, compact }: { accountId: string; onDone: (p: AccountPlan) => void; compact?: boolean }) {
+function ResearchCard({ name, website, research, accountId, onDone, compact, researchedAt }: {
+  name: string; website: string | null; research: { mutate: () => void; isPending: boolean }; accountId: string;
+  onDone: (p: AccountPlan) => void; compact?: boolean; researchedAt?: string | null;
+}) {
   const [notes, setNotes] = useState("");
-  const m = useMutation({
+  const [showPaste, setShowPaste] = useState(false);
+  const draft = useMutation({
     mutationFn: () => api<AccountPlan>(`/accounts/${accountId}/plan/draft`, { method: "POST", body: JSON.stringify({ researchNotes: notes }) }),
-    onSuccess: onDone,
+    onSuccess: (p) => { setNotes(""); onDone(p); },
   });
   return (
     <section className="card dark" style={{ flex: compact ? "0 0 auto" : "1 1 400px", display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="lbl" style={{ color: "#9aa3ff" }}>Draft with Verity</div>
+      <div className="lbl" style={{ color: "#9aa3ff" }}>Research and draft</div>
       <div style={{ fontSize: 14, lineHeight: 1.5, color: "#c9ccd6" }}>
-        {compact ? "Fill empty sections from deal evidence and research. Nothing you entered is overwritten." : "Verity reads this account's calls and emails, plus any research you paste (LinkedIn, website, annual report, news), and drafts every section with its sources. You confirm everything."}
+        Verity researches {name}{website ? ` (${website})` : ""} on the web: annual reports, earnings calls, news, leadership and job posts. It combines that with your calls and emails and fills the empty sections, with a source link for every fact. Nothing you entered is overwritten.
       </div>
-      <textarea rows={compact ? 3 : 5} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Research notes"
-        placeholder="Paste research: company facts, LinkedIn profiles, earnings call notes…" style={{ background: "#232733", color: "#fff", borderColor: "#3a3f4d" }} />
-      {m.error && <div className="error">{(m.error as Error).message}</div>}
-      <button className="btn light" onClick={() => m.mutate()} disabled={m.isPending}><Icon name="spark" />{m.isPending ? "Drafting…" : "Draft the plan"}</button>
+      {researchedAt && <div style={{ fontSize: 12, color: "#9aa3ff" }}>Last researched {shortDate(researchedAt)}</div>}
+      <button className="btn light" onClick={() => research.mutate()} disabled={research.isPending}><Icon name="spark" />{research.isPending ? "Researching…" : researchedAt ? "Research again" : `Research ${name}`}</button>
+      <button type="button" onClick={() => setShowPaste(!showPaste)} style={{ background: "none", border: 0, color: "#9aa3ff", fontSize: 13, textAlign: "left", padding: 0 }}>
+        {showPaste ? "Hide" : "Or paste your own research (Sales Navigator, notes)"}
+      </button>
+      {showPaste && <>
+        <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Research notes"
+          placeholder="Paste LinkedIn profiles, notes from a call, anything public…" style={{ background: "#232733", color: "#fff", borderColor: "#3a3f4d" }} />
+        <button className="btn" onClick={() => draft.mutate()} disabled={draft.isPending || !notes.trim()}>{draft.isPending ? "Drafting…" : "Draft from these notes"}</button>
+      </>}
+      {draft.error && <div className="error">{(draft.error as Error).message}</div>}
+    </section>
+  );
+}
+
+const STATUS_PILL: Record<SectionStatus, [string, string]> = { sourced: ["verified", "Sourced"], needs_buyer: ["claimed", "Needs buyer"], missing: ["missing", "Missing"] };
+
+/** Shows the rep how this plan will feed the proposal, section by section. */
+function ProposalFeed({ accountId, version }: { accountId: string; version: string }) {
+  const q = useQuery({ queryKey: ["proposal-content", accountId, version], queryFn: () => api<ProposalContent>(`/accounts/${accountId}/proposal-content`) });
+  if (!q.data) return null;
+  const statuses = PROPOSAL_SECTIONS.map(([k, label]) => [label, (q.data[k] as { status: SectionStatus }).status] as const);
+  const ready = statuses.filter(([, s]) => s === "sourced").length;
+  return (
+    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div className="card-head" style={{ marginBottom: 0 }}><div className="lbl">Feeds your proposal</div><b style={{ fontSize: 14 }}>{ready} of {statuses.length} sourced</b></div>
+      <div className="note">The proposal builder fills these sections from this plan.</div>
+      {statuses.map(([label, st]) => (
+        <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13 }}>
+          <span>{label}</span><Pill kind={STATUS_PILL[st][0]}>{STATUS_PILL[st][1]}</Pill>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** What a strong version of each step includes, checked live against the plan. */
+function Guide({ step, p }: { step: number; p: AccountPlan }) {
+  const pl = p.plan!;
+  const roles = (r: string) => p.stakeholders.some((s) => s.confirmed_role === r);
+  const annual = p.valueItems.filter((v) => v.kind === "annual");
+  const G: [string, [string, boolean][], string][] = [
+    ["A strong snapshot includes", [
+      ["Size and revenue", !!pl.annual_revenue], ["At least three sourced facts (strategy, changes, tools)", pl.snapshot.length >= 3], ["Your relationship history", !!pl.relationship_history?.trim()],
+    ], "If you can't say what changed at this company in the last six months, you don't yet know why they would buy now."],
+    ["A strong buying team includes", [
+      ["An economic buyer", roles("economic_buyer")], ["A champion you've actually spoken with", p.stakeholders.some((s) => s.confirmed_role === "champion" && s.contacted)],
+      ["Three or more people engaged", p.stakeholders.filter((s) => s.contacted).length >= 3], ["Every role confirmed", p.stakeholders.length > 0 && p.stakeholders.every((s) => s.confirmed_role)],
+    ], "Single-threaded deals die. Aim for three people who would each say yes on their own."],
+    ["A strong vision includes", [
+      ["Their #1 priority, in their words, with a source", !!pl.priority_text && !!pl.priority_source && pl.priority_source !== "guess"],
+      ["The current state, from discovery", !!pl.current_state?.trim()], ["The future state, in their words", !!pl.future_state?.trim() && !!pl.future_state_source && pl.future_state_source !== "guess"],
+      ["Their required capabilities, and how we meet each", p.capabilities.length > 0 && p.capabilities.every((c) => c.coverage !== "unknown")],
+    ], "Write the future state the way the buyer would explain it to their boss, not the way we'd pitch it."],
+    ["A strong value case includes", [
+      ["A value model with the math shown", annual.length > 0 && annual.every((v) => !!v.calculation)], ["Numbers the buyer has confirmed", annual.some((v) => v.buyer_confirmed)],
+      ["Time to first value, confirmed", !!pl.ttv_days && pl.ttv_buyer_confirmed], ["Ongoing value after go-live", p.valueItems.some((v) => v.kind === "ongoing")],
+    ], "A number the buyer hasn't said out loud is a guess. Get the economic buyer to repeat it."],
+    ["A strong plan of attack includes", [
+      ["Three or more committed steps", p.steps.filter((s) => s.committed).length >= 3], ["An owner on every step", p.steps.length > 0 && p.steps.every((s) => !!s.owner_name)],
+      ["A date on every step", p.steps.length > 0 && p.steps.every((s) => !!s.due_date)],
+    ], "Every step should have a buyer's name on it, not only yours. If they won't commit to a step, that tells you something."],
+  ];
+  const [title, checks, tip] = G[step]!;
+  return (
+    <section className="card" style={{ display: "flex", flexWrap: "wrap", gap: 20, background: "var(--accent-soft)", borderColor: "#d9ddfa" }}>
+      <div style={{ flex: "1 1 280px", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="lbl" style={{ color: "var(--accent)" }}>{title}</div>
+        {checks.map(([label, ok]) => (
+          <div key={label} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, color: ok ? "var(--green)" : "var(--ink-2)" }}>
+            <Icon name={ok ? "check" : "dot"} size={16} />{label}
+          </div>
+        ))}
+      </div>
+      <div style={{ flex: "1 1 260px", fontSize: 14, lineHeight: 1.55, color: "var(--accent-ink)", borderLeft: "3px solid var(--accent-2)", paddingLeft: 14, alignSelf: "center" }}>
+        <b>Leader tip.</b> {tip}
+      </div>
     </section>
   );
 }
@@ -155,9 +242,11 @@ function SnapshotStep({ p, save }: { p: AccountPlan; save: Save }) {
     <Section title="Snapshot" hint="Facts about the company, each with its source." onSave={() => m.mutate()} dirty={dirty} saving={m.isPending} error={m.error}>
       {p.plan!.snapshot.length ? (
         <div style={{ display: "grid", gridTemplateColumns: "180px minmax(0,1fr) auto", gap: "10px 16px", fontSize: 14 }}>
-          {p.plan!.snapshot.map((f, i) => <Fragment key={i}><span className="note">{f.label}</span><span>{f.value}</span><span className="chip" style={{ fontSize: 11, padding: "2px 8px" }}>{f.source === "crm" ? "CRM" : "Research"}</span></Fragment>)}
+          {p.plan!.snapshot.map((f, i) => <Fragment key={i}><span className="note">{f.label}</span><span>{f.value}</span>{f.url ? <a className="chip" style={{ fontSize: 11, padding: "2px 8px" }} href={f.url} target="_blank" rel="noreferrer">Source</a> : <span className="chip" style={{ fontSize: 11, padding: "2px 8px" }}>{f.source === "crm" ? "CRM" : "Research"}</span>}</Fragment>)}
         </div>
       ) : <div className="note">No facts yet. Use "Draft the plan" with research notes to fill this in.</div>}
+      {p.plan!.research_sources.length > 0 && <details><summary className="note" style={{ cursor: "pointer" }}>{p.plan!.research_sources.length} web sources used</summary>
+        <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 13, lineHeight: 1.7 }}>{p.plan!.research_sources.map((src) => <li key={src.n}><a href={src.url} target="_blank" rel="noreferrer">{src.title}</a></li>)}</ol></details>}
       <label style={field}>Annual revenue ($)<input value={d.annualRevenue} onChange={(e) => set({ ...d, annualRevenue: e.target.value })} inputMode="numeric" placeholder="Used to sanity-check value claims" /></label>
       <label style={field}>Your relationship history (required)<textarea rows={3} value={d.relationshipHistory} onChange={(e) => set({ ...d, relationshipHistory: e.target.value })} placeholder="e.g. Pilot ran Jan–Feb with the Ops team" /></label>
     </Section>
@@ -196,11 +285,11 @@ function TeamStep({ p, save }: { p: AccountPlan; save: Save }) {
 
 function VisionStep({ p, save }: { p: AccountPlan; save: Save }) {
   const pl = p.plan!;
-  const [d, set, dirty1] = useDraft({ priorityText: pl.priority_text ?? "", prioritySource: pl.priority_source ?? "", currentState: pl.current_state ?? "", futureState: pl.future_state ?? "", futureStateSource: pl.future_state_source ?? "" });
+  const [d, set, dirty1] = useDraft({ priorityText: pl.priority_text ?? "", prioritySource: pl.priority_source ?? "", currentState: pl.current_state ?? "", currentStateSource: pl.current_state_source ?? "", futureState: pl.future_state ?? "", futureStateSource: pl.future_state_source ?? "" });
   const [caps, setCaps, dirty2] = useDraft<Capability[]>(p.capabilities.map(({ id: _id, ...c }) => c));
   const m = useMutation({
     mutationFn: async () => {
-      await save("", "PATCH", { priorityText: d.priorityText || null, prioritySource: d.prioritySource || null, currentState: d.currentState || null, futureState: d.futureState || null, futureStateSource: d.futureStateSource || null });
+      await save("", "PATCH", { priorityText: d.priorityText || null, prioritySource: d.prioritySource || null, currentState: d.currentState || null, currentStateSource: d.currentStateSource || null, futureState: d.futureState || null, futureStateSource: d.futureStateSource || null });
       return save("/capabilities", "PUT", caps.map((c) => ({ capability: c.capability, coverage: c.coverage, sourceRef: c.source_ref })));
     },
   });
@@ -218,7 +307,10 @@ function VisionStep({ p, save }: { p: AccountPlan; save: Save }) {
         <label style={field}>Current state (today)<textarea rows={4} value={d.currentState} onChange={(e) => set({ ...d, currentState: e.target.value })} /></label>
         <label style={field}>Future state (their objective)<textarea rows={4} value={d.futureState} onChange={(e) => set({ ...d, futureState: e.target.value })} /></label>
       </div>
-      {sourceSelect(d.futureStateSource, (v) => set({ ...d, futureStateSource: v }), "Future state source")}{sourceNote(pl.future_state_source_ref)}
+      <div className="grid3" style={{ gridTemplateColumns: "1fr 1fr" }}>
+        {sourceSelect(d.currentStateSource, (v) => set({ ...d, currentStateSource: v }), "Current state source")}
+        {sourceSelect(d.futureStateSource, (v) => set({ ...d, futureStateSource: v }), "Future state source")}
+      </div>{sourceNote(pl.future_state_source_ref)}
       <div><b style={{ fontSize: 14 }}>Required capabilities</b><div className="note">What they need to reach the future state, and how fully we deliver each.</div></div>
       {caps.map((c, i) => (
         <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 170px 32px", gap: 10 }}>

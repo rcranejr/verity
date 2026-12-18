@@ -33,7 +33,8 @@ export interface Truth { score: number; questions: { key: string; status: Questi
 export interface Evidence { id: string; question_key: string; status: "verified" | "claimed" | "contradicted"; source_type: string; source_ref: string; speaker: string | null; quote: string | null; summary: string; occurred_at: string; created_by: string }
 export interface VScoreLite { score: number; reasons: string[] }
 export interface FourVs { accountId: string | null; planStatus: "none" | "draft" | "ready"; value: VScoreLite | null; vision: VScoreLite | null; velocity: { score: number | null; daysInStage: number | null; benchmarkDays: number | null; reason: string } | null }
-export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs }
+export interface MethodologyScore { key: string; name: string; tier: "included" | "licensed"; score: number; gap: string | null; elements: { element: string; signals: string[]; score: number }[] }
+export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs }
 
 export type PlanRole = "champion" | "economic_buyer" | "influencer" | "blocker" | "unknown";
 export type PlanSource = "call" | "meeting" | "email" | "document" | "guess";
@@ -43,13 +44,13 @@ export interface ValueItem { id?: string; kind: "annual" | "ongoing"; label: str
 export interface Capability { id?: string; capability: string; coverage: "full" | "partial" | "none" | "unknown"; source_ref: string | null }
 export interface PlanStep { id?: string; text: string; owner_name: string | null; due_date: string | null; committed: boolean }
 export interface PlanRow {
-  id: string; status: "draft" | "ready"; snapshot: { label: string; value: string; source: string }[]; annual_revenue: string | null; relationship_history: string | null;
+  id: string; status: "draft" | "ready"; snapshot: { label: string; value: string; source: string; url?: string | null }[]; research_sources: { n: number; url: string; title: string }[]; researched_at: string | null; annual_revenue: string | null; relationship_history: string | null;
   priority_text: string | null; priority_source: PlanSource | null; priority_source_ref: string | null; current_state: string | null; future_state: string | null;
-  future_state_source: PlanSource | null; future_state_source_ref: string | null; ttv_days: number | null; ttv_milestone: string | null; ttv_buyer_confirmed: boolean; updated_at: string;
+  future_state_source: PlanSource | null; future_state_source_ref: string | null; current_state_source: PlanSource | null; ttv_days: number | null; ttv_milestone: string | null; ttv_buyer_confirmed: boolean; updated_at: string;
 }
 export interface VScore { score: number; parts: Record<string, number>; reasons: string[] }
 export interface AccountPlan {
-  account: { id: string; name: string; owner_id: string | null }; deals: { id: string; name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean }[];
+  account: { id: string; name: string; owner_id: string | null; website: string | null }; deals: { id: string; name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean }[];
   plan: PlanRow | null; stakeholders: Stakeholder[]; valueItems: ValueItem[]; capabilities: Capability[]; steps: PlanStep[];
   value: (VScore & { annualValue: number; confirmedAnnualValue: number }) | null; vision: (VScore & { coveragePct: number | null; aligned: number; alignTotal: number }) | null;
   readiness: { gaps: string[]; pct: number } | null;
@@ -71,3 +72,11 @@ export const QUESTION_LABELS: Record<string, string> = {
   process: "How do they buy?", criteria: "What will they judge us on?", competition: "Who else are we up against?", why_now: "Why now?",
 };
 export const STATUS_LABELS: Record<string, string> = { verified: "Verified", claimed: "Claimed", missing: "Missing", at_risk: "At risk", contradicted: "Contradicted" };
+
+export interface ModuleInfo { key: string; name: string; kind: "qualification" | "discovery" | "forecast" | "pipeline" | "coaching"; tier: "included" | "licensed"; core: boolean; rightsHolder: string | null; description: string; enabled: boolean; hasLicense: boolean }
+export type SectionStatus = "sourced" | "needs_buyer" | "missing";
+export interface ProposalContent { planStatus: string; preparedFor: { name: string; title: string | null }[]; [section: string]: unknown }
+export const PROPOSAL_SECTIONS: [string, string][] = [
+  ["executiveSummary", "Executive summary"], ["currentState", "Current state"], ["futureState", "Future state"], ["costOfInaction", "Cost of inaction"],
+  ["financialImpact", "Financial impact (ROI)"], ["solution", "Solution and capabilities"], ["entryAndExit", "Entry POV and exit"], ["mutualActionPlan", "Mutual action plan"],
+];

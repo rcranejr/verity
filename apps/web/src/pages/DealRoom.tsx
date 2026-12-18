@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { METHODOLOGIES, QUESTIONS } from "@verity/core";
-import { api, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type Truth } from "../api";
+import { QUESTIONS } from "@verity/core";
+import { api, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 
-const LENSES = ["Deal Truth", "MEDDPICC", "SPICED", "BANT", "Command of the Message"] as const;
 
 /** Default playbook: the question to ask when a Deal Truth answer is missing or at risk. Editable later in Playbook Studio. */
 const ASK: Record<string, string> = {
@@ -21,19 +20,11 @@ const ASK: Record<string, string> = {
 const PRIORITY = ["decider", "worth", "why_now", "process", "champion", "competition", "criteria", "why_change"];
 
 /** Methodology element names that map onto each Deal Truth question, for the lens switch. */
-function lensLabels(lens: string): Record<string, string> {
-  if (lens === "Deal Truth") return {};
+function lensLabels(m: MethodologyScore | undefined): Record<string, string> {
+  if (!m) return {};
   const out: Record<string, string[]> = {};
-  for (const [element, keys] of Object.entries(METHODOLOGIES[lens] ?? {})) for (const k of keys) (out[k] ??= []).push(element);
-  return Object.fromEntries(QUESTIONS.map((q) => [q.key, out[q.key]?.join(" · ") ?? `Not in ${lens}`]));
-}
-
-/** Score per methodology element (0–100) from the question values. */
-function elementScores(truth: Truth, method: string) {
-  const val = new Map(truth.questions.map((q) => [q.key, q.value]));
-  return Object.entries(METHODOLOGIES[method] ?? {}).map(([element, keys]) => ({
-    element, score: Math.round(Math.max(0, Math.min(1, keys.reduce((s, k) => s + (val.get(k) ?? 0), 0) / keys.length)) * 100),
-  }));
+  for (const e of m.elements) for (const sig of e.signals) if (!sig.startsWith("plan.")) (out[sig] ??= []).push(e.element);
+  return Object.fromEntries(QUESTIONS.map((q) => [q.key, out[q.key]?.join(" · ") ?? `Not in ${m.name}`]));
 }
 
 const sourceLine = (e: Evidence) =>
@@ -50,14 +41,13 @@ export function DealRoom({ me }: { me: Me }) {
   if (room.isLoading) return <><Skeleton height={80} /><Skeleton height={160} /><Skeleton height={400} /></>;
   if (room.error || !room.data) return <div className="error">{(room.error as Error)?.message ?? "Deal not found"}</div>;
   const { deal, truth, evidence, calls } = room.data;
-  const labels = lensLabels(lens);
+  const { methodologies } = room.data;
+  const lensMethods = methodologies.filter((m) => m.elements.some((e) => e.signals.some((sig) => !sig.startsWith("plan."))));
+  const lensModule = methodologies.find((m) => m.name === lens);
+  const labels = lensLabels(lensModule);
+  const planOnly = lensModule?.elements.filter((e) => e.signals.every((sig) => sig.startsWith("plan."))) ?? [];
   const count = (s: string) => truth.questions.filter((q) => q.status === s).length;
   const isOwner = deal.owner_id === me.id;
-  const methods = Object.keys(truth.byMethodology).map((m) => {
-    const els = elementScores(truth, m);
-    const gap = els.reduce((a, b) => (b.score < a.score ? b : a), els[0]!);
-    return { name: m, score: truth.byMethodology[m]!, gap: gap.score < 100 ? gap.element : null };
-  }).sort((a, b) => b.score - a.score);
   const next = PRIORITY.map((k) => truth.questions.find((q) => q.key === k)!).find((q) => q.status === "at_risk" || q.status === "missing");
 
   // Truth check: rep entries compared with what buyers said on the same question.
@@ -118,11 +108,11 @@ export function DealRoom({ me }: { me: Me }) {
       </div>
 
       <section className="card">
-        <div className="card-head"><h2>Scored against every method</h2><span className="note">Same evidence, scored by each methodology, best first</span></div>
+        <div className="card-head"><h2>Scored against your methodologies</h2><span className="note">Same evidence and account plan, scored by each methodology your company uses</span></div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px 24px" }}>
-          {methods.map((m) => (
-            <div key={m.name} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}><b>{m.name}</b><b style={{ color: scoreColor(m.score) }}>{m.score}</b></div>
+          {methodologies.map((m) => (
+            <div key={m.key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}><b>{m.name}{m.tier === "licensed" && <span className="note" style={{ fontWeight: 500 }}> · licensed</span>}</b><b style={{ color: scoreColor(m.score) }}>{m.score}</b></div>
               <Bar value={m.score} />
               <div className="note">{m.gap ? `Biggest gap: ${m.gap}` : "No gaps"}</div>
             </div>
@@ -136,9 +126,14 @@ export function DealRoom({ me }: { me: Me }) {
             <div className="card-head">
               <h2>What we know, and how we know it</h2>
               <div className="seg" role="tablist" aria-label="Methodology lens">
-                {LENSES.map((l) => <button key={l} role="tab" aria-selected={lens === l} onClick={() => setLens(l)}>{l}</button>)}
+                {["Deal Truth", ...lensMethods.map((m) => m.name)].map((l) => <button key={l} role="tab" aria-selected={lens === l} onClick={() => setLens(l)}>{l}</button>)}
               </div>
             </div>
+            {planOnly.length > 0 && (
+              <div className="note" style={{ padding: "10px 12px", background: "var(--accent-soft)", borderRadius: 9, marginBottom: 4 }}>
+                From the account plan: {planOnly.map((e) => `${e.element} ${e.score}`).join(" · ")}
+              </div>
+            )}
             {truth.questions.map((q) => {
               const items = evidence.filter((e) => e.question_key === q.key);
               return (
