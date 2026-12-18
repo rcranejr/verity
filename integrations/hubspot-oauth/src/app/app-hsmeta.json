@@ -8,7 +8,6 @@
     "auth": {
       "type": "oauth",
       "redirectUrls": [
-        "https://verity-staging.onrender.com/api/integrations/hubspot/callback",
         "http://localhost:5173/api/integrations/hubspot/callback"
       ],
       "requiredScopes": [
@@ -19,11 +18,16 @@
         "crm.objects.contacts.read",
         "crm.objects.owners.read"
       ],
-      "optionalScopes": ["sales-email-read", "e-commerce"],
+      "optionalScopes": [
+        "sales-email-read",
+        "e-commerce"
+      ],
       "conditionallyRequiredScopes": []
     },
     "permittedUrls": {
-      "fetch": ["https://api.hubapi.com"]
+      "fetch": [
+        "https://api.hubapi.com"
+      ]
     }
   }
 }

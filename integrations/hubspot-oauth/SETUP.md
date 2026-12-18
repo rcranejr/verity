@@ -22,7 +22,7 @@ hs project upload
 
 Answer **yes** to create the project. If you see an error, send Claude the error text (never keys or secrets).
 
-If your Render address isn't `https://verity-staging.onrender.com`, tell Claude the real one first: it must match exactly.
+Before uploading, the app file must list **your** Render address (from the Render dashboard, not a guess). Claude adds it for you.
 
 ## 3. Allow your test account (2 minutes)
 
