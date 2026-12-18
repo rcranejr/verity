@@ -1,4 +1,6 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import fastifyStatic from "@fastify/static";
 import type pg from "pg";
 import { withContext, type Db, type RequestContext } from "@verity/db";
 import { AuthError } from "./auth.js";
@@ -26,61 +28,123 @@ export interface AppDeps {
   gateway?: AiGateway; // when absent, transcripts are stored without AI extraction
   devSignIn?: (email: string, org: string) => Promise<string>; // development only
   research?: Researcher; // web research for account plans; absent = turned off
+  accessCode?: string;   // staging: required to use the demo sign-in
+  resetDemo?: () => Promise<void>; // staging: rebuild the demo company
+  prefix?: string;       // "/api" when the web app is served from the same server
+  webDist?: string;      // folder with the built web app
 }
 
 /** Runs a handler inside the signed-in user's tenant and permission context. */
 export type InContext = <T>(req: FastifyRequest, fn: (db: Db) => Promise<T>) => Promise<T>;
 
 export function buildApp(deps: AppDeps): FastifyInstance {
-  const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
+  const app = Fastify({ logger: process.env.NODE_ENV !== "test", trustProxy: true });
   const inContext: InContext = (req, fn) => withContext(deps.pool, req.ctx, fn);
   const now = deps.now ?? (() => new Date());
-
-  app.get("/health", async () => ({ ok: true }));
-
-  if (deps.devSignIn) {
-    const devSignIn = deps.devSignIn;
-    app.post<{ Body: { email?: string; org?: string } }>("/dev/sign-in", async (req, reply) => {
-      const email = req.body?.email?.trim();
-      if (!email) return reply.code(400).send({ error: "Email is required" });
-      const token = await devSignIn(email, req.body?.org ?? "demo");
-      try {
-        await deps.authenticate(`Bearer ${token}`);
-      } catch {
-        return reply.code(401).send({ error: "No active user with that email in this company" });
-      }
-      return { token };
-    });
-  }
-
-  app.register(async (secured) => {
-    secured.addHook("onRequest", async (req, reply) => {
-      try {
-        req.ctx = await deps.authenticate(req.headers.authorization);
-      } catch (err) {
-        if (err instanceof AuthError) return reply.code(401).send({ error: err.message });
-        throw err;
-      }
-    });
-
-    secured.get("/me", (req) =>
-      inContext(req, async (db) => (await db.query("SELECT id, name, email, role, manager_id FROM users WHERE id = app_user_id()")).rows[0]),
-    );
-    secured.register(dealRoutes, { inContext });
-    secured.register(forecastRoutes, { inContext, now });
-    secured.register(teamForecastRoutes, { inContext, now });
-    secured.register(todayRoutes, { inContext, now });
-    secured.register(auditRoutes, { inContext });
-    secured.register(callRoutes, { inContext, gateway: deps.gateway });
-    secured.register(adminRoutes, { inContext });
-    secured.register(moduleRoutes, { inContext });
-    secured.register(accountRoutes, { inContext, gateway: deps.gateway, research: deps.research });
-  });
+  const prefix = deps.prefix ?? "";
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
     app.log.error(err);
     return reply.code(500).send({ error: "Something went wrong" });
   });
+
+  app.register(async (api) => {
+    api.get("/health", async () => ({ ok: true }));
+
+    if (deps.devSignIn) {
+      const devSignIn = deps.devSignIn;
+      const gate = deps.accessCode ? createAccessGate(deps.accessCode) : null;
+      /** Tells the sign-in page whether this server needs the staging access code. */
+      api.get("/dev/config", async () => ({ accessCodeRequired: !!gate, canResetDemo: !!deps.resetDemo }));
+      api.post<{ Body: { email?: string; org?: string; accessCode?: string } }>("/dev/sign-in", async (req, reply) => {
+        if (gate) {
+          const lockedOut = gate.blocked(req.ip);
+          if (!gate.check(req.ip, req.body?.accessCode)) {
+            return reply.code(lockedOut ? 429 : 403).send({ error: lockedOut ? "Too many wrong codes. Try again in 15 minutes." : "Wrong access code" });
+          }
+        }
+        const email = req.body?.email?.trim();
+        if (!email) return reply.code(400).send({ error: "Email is required" });
+        const token = await devSignIn(email, req.body?.org ?? "demo");
+        try {
+          await deps.authenticate(`Bearer ${token}`);
+        } catch {
+          return reply.code(401).send({ error: "No active user with that email in this company" });
+        }
+        return { token };
+      });
+      if (deps.resetDemo) {
+        const resetDemo = deps.resetDemo;
+        /** Staging only: rebuilds the demo company so dates, meetings and checkpoints line up with today. */
+        api.post<{ Body: { accessCode?: string } }>("/dev/reset-demo", async (req, reply) => {
+          if (gate) {
+            const lockedOut = gate.blocked(req.ip);
+            if (!gate.check(req.ip, req.body?.accessCode)) return reply.code(lockedOut ? 429 : 403).send({ error: lockedOut ? "Too many wrong codes. Try again in 15 minutes." : "Wrong access code" });
+          }
+          await resetDemo();
+          return { ok: true };
+        });
+      }
+    }
+
+    api.register(async (secured) => {
+      secured.addHook("onRequest", async (req, reply) => {
+        try {
+          req.ctx = await deps.authenticate(req.headers.authorization);
+        } catch (err) {
+          if (err instanceof AuthError) return reply.code(401).send({ error: err.message });
+          throw err;
+        }
+      });
+
+      secured.get("/me", (req) =>
+        inContext(req, async (db) => (await db.query("SELECT id, name, email, role, manager_id FROM users WHERE id = app_user_id()")).rows[0]),
+      );
+      secured.register(dealRoutes, { inContext, now });
+      secured.register(forecastRoutes, { inContext, now });
+      secured.register(teamForecastRoutes, { inContext, now });
+      secured.register(todayRoutes, { inContext, now });
+      secured.register(auditRoutes, { inContext });
+      secured.register(callRoutes, { inContext, gateway: deps.gateway });
+      secured.register(adminRoutes, { inContext });
+      secured.register(moduleRoutes, { inContext });
+      secured.register(accountRoutes, { inContext, gateway: deps.gateway, research: deps.research });
+    });
+  }, { prefix });
+
+  // One deployable unit: the built web app is served from the same server, so there's one domain and no CORS.
+  if (deps.webDist) {
+    const root = deps.webDist;
+    app.register(fastifyStatic, { root, wildcard: false });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method !== "GET" || (prefix && req.url.startsWith(prefix))) return reply.code(404).send({ error: "Not found" });
+      return reply.type("text/html").sendFile("index.html");
+    });
+  }
   return app;
+}
+
+/** Staging access code: constant-time comparison and a cap of 10 wrong tries per address per 15 minutes. */
+export function createAccessGate(code: string, windowMs = 15 * 60_000, maxFailures = 10) {
+  const failures = new Map<string, { n: number; since: number }>();
+  const expected = createHash("sha256").update(code).digest();
+  const blocked = (ip: string) => {
+    const f = failures.get(ip);
+    if (!f) return false;
+    if (Date.now() - f.since > windowMs) { failures.delete(ip); return false; }
+    return f.n >= maxFailures;
+  };
+  return {
+    blocked,
+    check(ip: string, given: string | undefined) {
+      if (blocked(ip)) return false;
+      const ok = !!given && timingSafeEqual(createHash("sha256").update(given).digest(), expected);
+      if (!ok) {
+        const f = failures.get(ip) ?? { n: 0, since: Date.now() };
+        failures.set(ip, { n: f.n + 1, since: f.since });
+      }
+      return ok;
+    },
+  };
 }

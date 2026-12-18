@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { api, moneyK, money, type DealSummary } from "../api";
-import { Avatar, Bar, Skeleton, scoreColor, shortDate } from "../components/ui";
+import { api, CATEGORY_LABELS, moneyK, money, type DealSummary } from "../api";
+import { Avatar, Bar, Pill, Skeleton, scoreColor, shortDate } from "../components/ui";
 
 export function Deals() {
   const { data, error, isLoading } = useQuery({ queryKey: ["deals"], queryFn: () => api<DealSummary[]>("/deals") });
@@ -26,7 +26,7 @@ export function Deals() {
       <section className="card" style={{ padding: 8, overflowX: "auto" }}>
         {isLoading ? <Skeleton height={300} /> : (
           <table style={{ minWidth: 720 }}>
-            <thead><tr><th>Deal</th><th>Owner</th><th style={{ textAlign: "right" }}>Amount</th><th>Stage</th><th>Close</th><th style={{ width: 200 }}>Truth score</th></tr></thead>
+            <thead><tr><th>Deal</th><th>Owner</th><th style={{ textAlign: "right" }}>Amount</th><th>Stage</th><th>Close</th><th>Rep call</th><th style={{ width: 200 }}>Truth score</th></tr></thead>
             <tbody>
               {data?.map((d) => (
                 <tr key={d.id}>
@@ -35,12 +35,13 @@ export function Deals() {
                   <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(d.amount)}</td>
                   <td style={{ textTransform: "capitalize" }}>{d.is_closed ? (d.is_won ? "Closed won" : "Closed lost") : d.stage.replace("_", " ")}</td>
                   <td>{shortDate(d.close_date)}</td>
+                  <td>{!d.is_closed && d.rep_category ? <Pill kind={d.rep_category}>{CATEGORY_LABELS[d.rep_category]}</Pill> : <span className="note">—</span>}</td>
                   <td>{d.is_closed ? <span className="note">—</span> : (
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}><b style={{ width: 26, color: scoreColor(d.truthScore) }}>{d.truthScore}</b><div style={{ flex: 1 }}><Bar value={d.truthScore} /></div></div>
                   )}</td>
                 </tr>
               ))}
-              {data?.length === 0 && <tr><td colSpan={6} className="empty">No deals yet. They appear here once the CRM is connected.</td></tr>}
+              {data?.length === 0 && <tr><td colSpan={7} className="empty">No deals yet. They appear here once the CRM is connected.</td></tr>}
             </tbody>
           </table>
         )}

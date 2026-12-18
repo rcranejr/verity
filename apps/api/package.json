@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
+    "@fastify/static": "^11.0.0",
     "@verity/ai": "workspace:*",
     "@verity/core": "workspace:*",
     "@verity/crm": "workspace:*",

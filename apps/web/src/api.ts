@@ -27,14 +27,22 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export type Role = "rep" | "manager" | "vp" | "revops" | "admin";
 export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null }
-export interface DealSummary { id: string; name: string; owner_name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean; is_won: boolean; truthScore: number }
+export interface DealSummary { id: string; name: string; owner_name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean; is_won: boolean; truthScore: number; account_id?: string | null; rep_category?: Category | null; next_step?: string | null }
 export type QuestionStatus = "verified" | "claimed" | "missing" | "at_risk";
 export interface Truth { score: number; questions: { key: string; status: QuestionStatus; value: number }[]; byMethodology: Record<string, number> }
 export interface Evidence { id: string; question_key: string; status: "verified" | "claimed" | "contradicted"; source_type: string; source_ref: string; speaker: string | null; quote: string | null; summary: string; occurred_at: string; created_by: string }
 export interface VScoreLite { score: number; reasons: string[] }
 export interface FourVs { accountId: string | null; planStatus: "none" | "draft" | "ready"; value: VScoreLite | null; vision: VScoreLite | null; velocity: { score: number | null; daysInStage: number | null; benchmarkDays: number | null; reason: string } | null }
 export interface MethodologyScore { key: string; name: string; tier: "included" | "licensed"; score: number; gap: string | null; elements: { element: string; signals: string[]; score: number }[] }
-export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs }
+export interface DealConnected {
+  accountName: string | null;
+  forecast: { rep: Category | null; crm: Category; evidence: Category };
+  meetings: { id: string; subject: string | null; occurred_at: string }[];
+  crmUpdates: { id: string; field: string; proposed_value: string; quote: string; speaker: string | null }[];
+  followUps: { id: string; subject: string; meeting_title: string }[];
+  recentActivities: number;
+}
+export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs; connected: DealConnected }
 
 export type PlanRole = "champion" | "economic_buyer" | "influencer" | "blocker" | "unknown";
 export type PlanSource = "call" | "meeting" | "email" | "document" | "guess";

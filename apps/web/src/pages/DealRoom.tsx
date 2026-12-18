@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
-import { api, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
+import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 
 
@@ -30,7 +30,7 @@ export function DealRoom({ me }: { me: Me }) {
 
   if (room.isLoading) return <><Skeleton height={80} /><Skeleton height={160} /><Skeleton height={400} /></>;
   if (room.error || !room.data) return <div className="error">{(room.error as Error)?.message ?? "Deal not found"}</div>;
-  const { deal, truth, evidence, calls } = room.data;
+  const { deal, truth, evidence, calls, connected } = room.data;
   const { methodologies } = room.data;
   const lensMethods = methodologies.filter((m) => m.elements.some((e) => e.signals.some((sig) => !sig.startsWith("plan."))));
   const lensModule = methodologies.find((m) => m.name === lens);
@@ -59,9 +59,46 @@ export function DealRoom({ me }: { me: Me }) {
             <span className="chip" style={{ textTransform: "capitalize" }}>{deal.stage.replace("_", " ")}</span>
             <span className="chip">Closes {shortDate(deal.close_date)}</span>
             <span className="chip"><Avatar name={deal.owner_name} size={20} />{deal.owner_name}</span>
+            {deal.account_id && <Link to={`/accounts/${deal.account_id}`} className="chip"><Icon name="accounts" size={14} />Account plan{connected.accountName ? `: ${connected.accountName}` : ""}</Link>}
           </div>
         </div>
       </div>
+
+      <section className="card" style={{ padding: "14px 20px", display: "flex", flexWrap: "wrap", gap: "14px 28px", alignItems: "flex-start" }}>
+        <div>
+          <div className="lbl">Forecast call</div>
+          <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+            <span className="note">Rep</span>{connected.forecast.rep ? <Pill kind={connected.forecast.rep}>{CATEGORY_LABELS[connected.forecast.rep]}</Pill> : <Pill kind="missing">Not set</Pill>}
+            <span className="note">CRM</span><Pill kind={connected.forecast.crm}>{CATEGORY_LABELS[connected.forecast.crm]}</Pill>
+            <span className="note">Evidence</span><Pill kind={connected.forecast.evidence === "commit" ? "commit-ev" : connected.forecast.evidence}>{CATEGORY_LABELS[connected.forecast.evidence]}</Pill>
+          </div>
+        </div>
+        <div style={{ minWidth: 180 }}>
+          <div className="lbl">Next step</div>
+          <div style={{ fontSize: 14, marginTop: 6 }}>{deal.next_step ?? <span className="note">None on record</span>}</div>
+        </div>
+        <div>
+          <div className="lbl">Activity, 14 days</div>
+          <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600, color: connected.recentActivities < 2 ? "var(--red)" : undefined }}>{connected.recentActivities}</div>
+        </div>
+        {connected.meetings.length > 0 && (
+          <div>
+            <div className="lbl">Meetings</div>
+            {connected.meetings.map((m) => (
+              <Link key={m.id} to={`/meetings/${m.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>
+                {new Date(m.occurred_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })} · {m.subject ?? "Meeting"} · brief →
+              </Link>
+            ))}
+          </div>
+        )}
+        {(connected.crmUpdates.length > 0 || connected.followUps.length > 0) && (
+          <div>
+            <div className="lbl">Waiting on {isOwner ? "you" : deal.owner_name.split(" ")[0]}</div>
+            {connected.crmUpdates.length > 0 && <Link to="/today#crm-updates" style={{ display: "block", fontSize: 14, marginTop: 6 }}>{connected.crmUpdates.length} CRM update{connected.crmUpdates.length === 1 ? "" : "s"} to approve →</Link>}
+            {connected.followUps.map((f) => <Link key={f.id} to={`/follow-ups/${f.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>Recap draft: {f.subject} →</Link>)}
+          </div>
+        )}
+      </section>
 
       <div className="row">
         <section className="card" style={{ flex: "1 1 340px", display: "flex", gap: 20, alignItems: "center" }}>

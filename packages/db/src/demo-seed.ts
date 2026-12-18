@@ -9,12 +9,14 @@ export const DEMO_ORG = "demo";
  * Users sign in (development only) with their email; their SSO subject is their email.
  * Safe to run twice: does nothing if the demo company already exists.
  */
-export async function seedDemo(adminUrl: string, now = new Date()): Promise<{ created: boolean; tenantId: string }> {
+export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset?: boolean } = {}): Promise<{ created: boolean; tenantId: string }> {
   const db = new pg.Client({ connectionString: adminUrl });
   await db.connect();
   try {
     const existing = (await db.query<{ id: string }>("SELECT id FROM tenants WHERE sso_org_id = $1", [DEMO_ORG])).rows[0];
-    if (existing) return { created: false, tenantId: existing.id };
+    if (existing && !opts.reset) return { created: false, tenantId: existing.id };
+    // Reset: the old demo company is detached from sign-in, not deleted (audit records and locked forecasts are permanent).
+    if (existing) await db.query("UPDATE tenants SET sso_org_id = $2, name = name || ' (archived)' WHERE id = $1", [existing.id, `demo-archived-${now.getTime()}`]);
 
     const { tenantId } = await provisionTenant(adminUrl, {
       name: "Demo Co", ssoOrgId: DEMO_ORG, admin: { email: "admin@demo.verity", name: "Demo Admin", ssoSubject: "admin@demo.verity" },

@@ -27,3 +27,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+
+  image:
+    # Builds the same Docker image Render (and later AWS) runs, so a broken Dockerfile is caught before deploy.
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t verity:ci .

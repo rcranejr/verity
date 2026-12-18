@@ -1,17 +1,18 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { MODULES, QUESTION_KEYS, computeVelocity, isEnabled, planSignals, scoreModule, type PlanInput } from "@verity/core";
+import { MODULES, QUESTION_KEYS, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type StageConfig } from "@verity/core";
 import { loadModuleSettings } from "./modules.js";
 import { loadPlan } from "./accounts.js";
 import { audit } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 
-export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (app, { inContext }) => {
+export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   /** Deals the user may see, each with its truth score. */
   app.get("/deals", (req) =>
     inContext(req, async (db) => {
-      const deals = (await db.query(`SELECT d.id, d.name, d.owner_id, u.name AS owner_name, d.amount, d.stage, d.close_date, d.is_closed, d.is_won
+      const deals = (await db.query(`SELECT d.id, d.name, d.owner_id, u.name AS owner_name, d.amount, d.stage, d.close_date, d.is_closed, d.is_won,
+          d.account_id, d.rep_category, d.next_step
         FROM deals d JOIN users u ON u.id = d.owner_id ORDER BY d.is_closed, d.amount DESC`)).rows;
       const truth = await truthForDeals(db, deals.map((d) => d.id), await loadWeights(db));
       return deals.map((d) => ({ ...d, amount: Number(d.amount), truthScore: truth.get(d.id)!.score }));
@@ -25,7 +26,7 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (a
       if (!id.success) return reply.code(400).send({ error: "Invalid deal ID" });
       const deal = (await db.query("SELECT d.*, u.name AS owner_name FROM deals d JOIN users u ON u.id = d.owner_id WHERE d.id = $1", [id.data])).rows[0];
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
-      const truth = (await truthForDeals(db, [deal.id], await loadWeights(db))).get(deal.id)!;
+      const truth = (await truthForDeals(db, [deal.id], await loadWeights(db), now())).get(deal.id)!;
       const evidence = (await db.query(
         `SELECT id, question_key, status, source_type, source_ref, source_url, speaker, quote, summary, occurred_at, created_by
          FROM evidence WHERE deal_id = $1 ORDER BY occurred_at DESC`, [deal.id],
@@ -59,8 +60,24 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (a
         vision: plan?.vision ? { score: plan.vision.score, reasons: plan.vision.reasons } : null,
         velocity: deal.is_closed ? null : computeVelocity(deal.stage, entered, bench),
       };
+      // Everything else in Verity that touches this deal: forecast categories, meetings, CRM updates and recap drafts.
+      const stages = (await db.query<{ stages: StageConfig[] }>("SELECT stages FROM tenant_settings")).rows[0]!.stages;
+      const fd = { id: deal.id, amount: Number(deal.amount), stage: deal.stage, isClosed: deal.is_closed, isWon: deal.is_won, truthScore: truth.score,
+        closePlanVerified: truth.questions.find((q) => q.key === "process")?.status === "verified" };
+      const at = now();
+      const startOfDay = new Date(at.getTime() - 12 * 3_600_000);
+      const connected = {
+        accountName: plan?.account.name ?? null,
+        forecast: { rep: deal.rep_category ?? null, crm: crmCategory(fd, stages), evidence: evidenceCategory(fd) },
+        meetings: (await db.query("SELECT id, subject, occurred_at FROM activities WHERE deal_id = $1 AND kind = 'meeting' AND occurred_at >= $2 ORDER BY occurred_at LIMIT 3",
+          [deal.id, startOfDay])).rows,
+        crmUpdates: (await db.query("SELECT id, field, proposed_value, quote, speaker FROM crm_update_proposals WHERE deal_id = $1 AND status = 'pending' ORDER BY created_at", [deal.id])).rows,
+        followUps: (await db.query("SELECT id, subject, meeting_title FROM follow_ups WHERE deal_id = $1 AND status = 'draft' ORDER BY created_at DESC", [deal.id])).rows,
+        recentActivities: (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM activities WHERE deal_id = $1 AND occurred_at > $2 AND occurred_at <= $3",
+          [deal.id, new Date(at.getTime() - 14 * 86_400_000), at])).rows[0]!.n,
+      };
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
-      return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs };
+      return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected };
     }),
   );
 
@@ -74,8 +91,8 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (a
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
       const row = (await db.query(
         `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, summary, occurred_at, created_by)
-         VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,now(),'user') RETURNING id`,
-        [req.ctx.tenantId, deal.id, body.data.questionKey, `user:${req.ctx.userId}`, body.data.summary],
+         VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,'user') RETURNING id`,
+        [req.ctx.tenantId, deal.id, body.data.questionKey, `user:${req.ctx.userId}`, body.data.summary, now()],
       )).rows[0];
       await audit(db, req.ctx, { actorType: "user", action: "evidence.rep_entry", entityType: "deal", entityId: deal.id, details: { questionKey: body.data.questionKey } });
       return reply.code(201).send({ id: row.id, status: "claimed" });

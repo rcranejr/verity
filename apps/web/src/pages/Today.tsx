@@ -1,4 +1,5 @@
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, money, moneyK, type CrmUpdate, type TodayData } from "../api";
 import { Bar, Icon, Skeleton } from "../components/ui";
@@ -24,6 +25,9 @@ export function Today() {
       api(`/crm-updates/${approve ? "approve" : "reject"}`, { method: "POST", body: JSON.stringify({ ids }) }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["today"] }); qc.invalidateQueries({ queryKey: ["forecast"] }); },
   });
+
+  const { hash } = useLocation();
+  useEffect(() => { if (q.data && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth" }); }, [q.data, hash]);
 
   if (q.isLoading) return <><Skeleton height={80} /><Skeleton height={200} /><Skeleton height={300} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;

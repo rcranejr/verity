@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
 import { Avatar, Icon } from "../components/ui";
 
@@ -15,10 +16,20 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
   const [email, setEmail] = useState("jordan@demo.verity");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [accessCode, setAccessCode] = useState("");
+  const [resetDone, setResetDone] = useState(false);
+  const config = useQuery({ queryKey: ["dev-config"], queryFn: () => api<{ accessCodeRequired: boolean; canResetDemo: boolean }>("/dev/config"), retry: false });
+  const needsCode = !!config.data?.accessCodeRequired;
+  const resetDemo = async () => {
+    setBusy(true); setError(null);
+    try { await api("/dev/reset-demo", { method: "POST", body: JSON.stringify({ accessCode }) }); setResetDone(true); }
+    catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+  };
   const signIn = async (address: string) => {
+    if (needsCode && !accessCode.trim()) { setError("Enter the access code first."); return; }
     setBusy(true); setError(null);
     try {
-      const { token } = await api<{ token: string }>("/dev/sign-in", { method: "POST", body: JSON.stringify({ email: address }) });
+      const { token } = await api<{ token: string }>("/dev/sign-in", { method: "POST", body: JSON.stringify({ email: address, accessCode: accessCode || undefined }) });
       onSignedIn(token);
     } catch (err) {
       setError(err instanceof ApiError && err.status === 404 ? "Development sign-in is turned off on this server." : (err as Error).message);
@@ -38,12 +49,17 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
             ))}
           </div>
         </div>
-        <div style={{ color: "#6f7480", fontSize: 13 }}>Development build · demo data only</div>
+        <div style={{ color: "#6f7480", fontSize: 13 }}>{needsCode ? "Staging" : "Development build"} · demo data only</div>
       </section>
       <section style={{ flex: "1 1 420px", display: "grid", placeItems: "center", padding: 32 }}>
         <form onSubmit={submit} style={{ width: "min(400px, 100%)", display: "flex", flexDirection: "column", gap: 16 }}>
           <h1 style={{ fontSize: 26 }}>Sign in</h1>
-          <div className="note">Production sign-in uses your company's single sign-on. This development build signs in to the demo company.</div>
+          <div className="note">Production sign-in uses your company's single sign-on. This {needsCode ? "staging site" : "development build"} signs in to the demo company.</div>
+          {needsCode && (
+            <label className="field">Access code
+              <input type="password" autoComplete="current-password" value={accessCode} onChange={(e) => setAccessCode(e.target.value)} placeholder="From your Render settings" />
+            </label>
+          )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {DEMO.map(([e, name, role]) => (
               <button type="button" key={e} disabled={busy} onClick={() => signIn(e)} className="card"
@@ -62,6 +78,12 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
             </div>
           </label>
           {error && <div className="error" role="alert">{error}</div>}
+          {config.data?.canResetDemo && (
+            <div className="note">
+              Demo dates are set when the demo is built. {resetDone ? <b style={{ color: "var(--green)" }}>Demo rebuilt for today.</b> :
+                <button type="button" className="btn" style={{ marginTop: 6 }} disabled={busy} onClick={resetDemo}>Rebuild demo for today</button>}
+            </div>
+          )}
         </form>
       </section>
     </div>

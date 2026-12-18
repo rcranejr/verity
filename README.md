@@ -33,7 +33,7 @@ This repository holds the **Foundation** (weeks 1–3 of the build plan): the en
 
 ## Tests
 
-109 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
+113 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
 
 ## Running locally (for engineers)
 
@@ -58,3 +58,7 @@ The app connects as `verity_app`, a database role that cannot bypass row-level s
 1. Choose the SSO provider (WorkOS or Auth0) and connect its directory sync to the admin user routes.
 2. Manager Hub, then the remaining modules in priority order.
 3. Cloud setup (AWS, infrastructure as code), secrets vault, monitoring, and the SOC 2 tool.
+
+## Staging
+
+One Docker image serves the web app and the API (under `/api`). See [DEPLOY.md](DEPLOY.md) to put staging online on Render with the demo company, behind an access code.
