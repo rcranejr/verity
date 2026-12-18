@@ -1,7 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { buildActions, meetingBrief, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
-import { audit, type Db } from "@verity/db";
+import type pg from "pg";
+import { audit, withContext, type Db, type RequestContext } from "@verity/db";
+import { runSync, type Provider } from "@verity/crm";
+import type { CrmConfig } from "./integrations.js";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { currentForecast, forecastContext } from "./forecast.js";
@@ -53,7 +56,18 @@ async function briefFor(db: Db, dealId: string, now: Date) {
 const decide = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
 const draftEdit = z.object({ subject: z.string().min(1).max(200).optional(), body: z.string().min(1).max(20_000).optional(), status: z.enum(["draft", "sent", "dismissed"]).optional() });
 
-export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
+/** After a rep approves CRM updates, write them to the CRM right away instead of waiting for the next scheduled sync. */
+async function writeBackNow(pool: pg.Pool, crm: CrmConfig | undefined, ctx: RequestContext) {
+  if (!crm) return;
+  const target = await withContext(pool, ctx, async (db) => {
+    const c = (await db.query<{ provider: Provider }>("SELECT provider FROM crm_connections WHERE status IN ('connected','error') AND encrypted_tokens IS NOT NULL LIMIT 1")).rows[0];
+    const sys = (await db.query<{ id: string }>("SELECT id FROM users WHERE is_system AND active LIMIT 1")).rows[0];
+    return c && sys ? { provider: c.provider, systemUserId: sys.id } : null;
+  });
+  if (target) await runSync(pool, { tenantId: ctx.tenantId, ...target }, crm.deps, "manual");
+}
+
+export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date; pool?: pg.Pool; crm?: CrmConfig }> = async (app, { inContext, now, pool, crm }) => {
   /** The rep's home screen. `tz` is the browser's time zone, so "today" means the rep's today. */
   app.get<{ Querystring: { tz?: string } }>("/today", (req) =>
     inContext(req, async (db) => {
@@ -133,8 +147,8 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
   );
 
   /** Approve CRM updates: the deal changes in Verity now, and the CRM sync writes it back. Only the deal's owner can approve. */
-  app.post("/crm-updates/approve", (req, reply) =>
-    inContext(req, async (db) => {
+  app.post("/crm-updates/approve", async (req, reply) => {
+    const result = await inContext(req, async (db) => {
       const b = decide.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "Choose at least one update" });
       const rows = (await db.query<{ id: string; deal_id: string; field: string; proposed_value: string }>(
@@ -151,8 +165,11 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
         await audit(db, req.ctx, { actorType: "user", action: "crm_update.approve", entityType: "deal", entityId: r.deal_id, details: { field: r.field, value: r.proposed_value, proposalId: r.id } });
       }
       return { approved: rows.length };
-    }),
-  );
+    });
+    // The approval is committed now; send it to the CRM in the background.
+    if (pool && (result as { approved?: number })?.approved) void writeBackNow(pool, crm, req.ctx).catch((err) => req.log.error(err));
+    return result;
+  });
 
   app.post("/crm-updates/reject", (req, reply) =>
     inContext(req, async (db) => {

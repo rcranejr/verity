@@ -116,7 +116,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(dealRoutes, { inContext, now });
       secured.register(forecastRoutes, { inContext, now });
       secured.register(teamForecastRoutes, { inContext, now });
-      secured.register(todayRoutes, { inContext, now });
+      secured.register(todayRoutes, { inContext, now, pool: deps.pool, crm: deps.crm });
       secured.register(auditRoutes, { inContext });
       secured.register(callRoutes, { inContext, gateway: deps.gateway });
       secured.register(adminRoutes, { inContext });

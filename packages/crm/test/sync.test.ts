@@ -100,9 +100,9 @@ describe("CRM sync", () => {
     await admin.end();
     const sent: unknown[] = [];
     const ok = { ...fakeAdapter([[]]), async updateDealFields(crmId: string, f: unknown) { sent.push([crmId, f]); } };
-    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, ok, async () => {}))).toEqual({ pushed: 2, failed: 0 });
+    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, ok, async () => {}))).toEqual({ pushed: 2, failed: 0, errors: [] });
     expect(sent).toEqual([["006A", { stage: "Proposal/Price Quote", closeDate: "2027-04-01" }]]);
-    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, ok, async () => {}))).toEqual({ pushed: 0, failed: 0 });
+    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, ok, async () => {}))).toEqual({ pushed: 0, failed: 0, errors: [] });
     // A CRM error is recorded on the proposal and retried next run.
     const admin2 = new pg.Client({ connectionString: ADMIN_URL });
     await admin2.connect();
@@ -110,7 +110,7 @@ describe("CRM sync", () => {
       VALUES ($1,$2,'next_step','Send pricing','test','call:x@1:00','quote','approved',now())`, [s.tenantA, dealId]);
     await admin2.end();
     const down = { ...fakeAdapter([[]]), async updateDealFields() { throw new CrmHttpError(400, "Salesforce 400"); } };
-    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, down, async () => {}))).toEqual({ pushed: 0, failed: 1 });
+    expect(await withContext(pool, ctx, (db) => pushApprovedUpdates(db, ctx, down, async () => {}))).toEqual({ pushed: 0, failed: 1, errors: ["Salesforce 400"] });
     expect((await withContext(pool, ctx, (db) => db.query("SELECT push_error FROM crm_update_proposals WHERE field = 'next_step'"))).rows[0].push_error).toBe("Salesforce 400");
   });
 

@@ -114,6 +114,9 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
         `SELECT c.provider, c.status, c.external_account_id, c.external_account_name, c.scopes, c.connected_at, u.name AS connected_by,
            c.last_synced_at, c.last_error FROM crm_connections c LEFT JOIN users u ON u.id = c.connected_by`)).rows.map((r) => [r.provider, r]));
       const runs = (await db.query("SELECT id, provider, trigger, started_at, finished_at, status, summary, error FROM crm_sync_runs ORDER BY started_at DESC LIMIT 20")).rows;
+      // Approved changes not yet in the CRM, and why the last attempt failed if it did.
+      const waiting = (await db.query<{ n: number; errors: string[] | null }>(
+        "SELECT count(*)::int AS n, array_remove(array_agg(DISTINCT push_error), NULL) AS errors FROM crm_update_proposals WHERE status = 'approved' AND pushed_at IS NULL")).rows[0]!;
       const sandbox = await isSandbox(db);
       const hs = conns.get("hubspot");
       const lastFill = (await db.query("SELECT created_at, details FROM audit_log WHERE action = 'crm.test_data' ORDER BY created_at DESC LIMIT 1")).rows[0] ?? null;
@@ -127,6 +130,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
           provider: p, name: NAMES[p], configured: !!crm?.deps.providers[p], redirectUri: crm ? redirectUri(crm, p) : null,
           connection: conns.get(p) && conns.get(p).status !== "disconnected" ? conns.get(p) : null,
           runs: runs.filter((r) => r.provider === p).slice(0, 5),
+          writeBack: conns.get(p) ? { waiting: waiting.n, errors: waiting.errors ?? [] } : null,
         })),
       };
     }),

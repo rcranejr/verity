@@ -16,6 +16,7 @@ let pool: pg.Pool;
 let app: ReturnType<typeof buildApp>;
 let rep1Email = "";
 const written: { plan: TestPlan; ownerId: string }[] = [];
+const order: string[] = [];
 const as = async (user: keyof Seed["users"]) => ({
   authorization: `Bearer ${await new SignJWT({ org_id: `org_${s.tenantA}` }).setProtectedHeader({ alg: "HS256" }).setSubject(`sso-${s.users[user]}`)
     .setAudience("verity-api").setExpirationTime("5m").sign(new TextEncoder().encode(SECRET))}`,
@@ -27,6 +28,7 @@ const fakeFetch = (async (url: string) => url.endsWith("/introspect") ? json({ h
 const fakeCrm = (): CrmAdapter & { writeTestPlan: (plan: TestPlan, ownerId: string) => Promise<unknown> } => ({
   provider: "hubspot",
   async listChangedDeals() {
+    order.push("read deals");
     const d: CrmDeal = { crmId: "hs-1", name: "HubSpot Test Deal", ownerEmail: rep1Email, amount: 75000, stage: "proposal", closeDate: "2027-03-20",
       isClosed: false, isWon: false, accountCrmId: "company:9", accountName: "Test Company" };
     return { deals: [d], nextCursor: null };
@@ -34,7 +36,7 @@ const fakeCrm = (): CrmAdapter & { writeTestPlan: (plan: TestPlan, ownerId: stri
   async listChangedActivities() { return { activities: [], nextCursor: null }; },
   async getPriceBook() { return []; },
   async updateDealAmount() {},
-  async updateDealFields() {},
+  async updateDealFields(crmId: string, f: unknown) { order.push(`write ${crmId} ${JSON.stringify(f)}`); },
   async listOwners() { return [{ crmOwnerId: "o1", email: rep1Email, name: "Rep One", active: true }, { crmOwnerId: "o2", email: "new.person@example.com", name: "New Person", active: true }]; },
   async writeTestPlan(plan: TestPlan, ownerId: string) { written.push({ plan, ownerId }); return { companies: plan.companies.length, contacts: 18, deals: 8 }; },
   async listStages() { return [{ id: "presentationscheduled", label: "Presentation scheduled", pipeline: null, probability: 0.6, isClosed: false, isWon: false },
@@ -121,6 +123,21 @@ describe("connecting HubSpot", () => {
     expect(st.crmStages).toHaveLength(2);
     expect((await app.inject({ method: "PUT", url: "/integrations/hubspot/stages", headers: await as("admin"), payload: { mapping: { presentationscheduled: "made_up" } } })).statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/integrations/hubspot/stages", headers: await as("admin"), payload: { mapping: { presentationscheduled: "negotiation" } } })).json()).toEqual({ ok: true });
+  });
+
+  it("an approved change is written to the CRM right away, before deals are read back", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const dealId = (await admin.query("SELECT id FROM deals WHERE crm_id = 'hs-1'")).rows[0].id;
+    const proposal = (await admin.query(`INSERT INTO crm_update_proposals (tenant_id, deal_id, field, current_value, proposed_value, reason, source_ref, quote)
+      VALUES ($1,$2,'close_date','2027-03-20','2027-01-30','Buyer said so','call:x@1:00','I would plan on January thirtieth') RETURNING id`, [s.tenantA, dealId])).rows[0].id;
+    await admin.end();
+    order.length = 0;
+    expect((await app.inject({ method: "POST", url: "/crm-updates/approve", headers: await as("rep1"), payload: { ids: [proposal] } })).json()).toEqual({ approved: 1 });
+    for (let i = 0; i < 40 && !order.includes("read deals"); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(order.slice(0, 2)).toEqual(['write hs-1 {"closeDate":"2027-01-30"}', "read deals"]);
+    const t = (await app.inject({ url: "/integrations", headers: await as("admin") })).json();
+    expect(t.providers[0].writeBack).toEqual({ waiting: 0, errors: [] });
   });
 
   it("syncs on demand, and disconnecting removes the tokens", async () => {

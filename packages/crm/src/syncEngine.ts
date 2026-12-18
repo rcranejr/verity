@@ -104,7 +104,7 @@ export async function syncActivities(db: Db, ctx: RequestContext, adapter: CrmAd
  * Writes approved CRM updates back to the CRM, one deal at a time. Runs as the tenant's system user.
  * A failure is recorded on the proposal and retried on the next run; it never undoes the change in Verity.
  */
-export async function pushApprovedUpdates(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<{ pushed: number; failed: number }> {
+export async function pushApprovedUpdates(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<{ pushed: number; failed: number; errors: string[] }> {
   const mapping = ((await db.query<{ crm_field_mapping: FieldMapping }>("SELECT crm_field_mapping FROM tenant_settings")).rows[0]?.crm_field_mapping) ?? {};
   const toCrmStage = (key: string) => Object.entries(mapping.stages ?? {}).find(([, v]) => v === key)?.[0] ?? key;
   const rows = (await db.query<{ id: string; deal_id: string; crm_id: string | null; field: string; proposed_value: string }>(
@@ -114,12 +114,14 @@ export async function pushApprovedUpdates(db: Db, ctx: RequestContext, adapter: 
   const byDeal = new Map<string, typeof rows>();
   for (const r of rows) byDeal.set(r.deal_id, [...(byDeal.get(r.deal_id) ?? []), r]);
   let pushed = 0, failed = 0;
+  const errors: string[] = [];
   for (const list of byDeal.values()) {
     const crmId = list[0]!.crm_id;
     const ids = list.map((r) => r.id);
     if (!crmId) {
       await db.query("UPDATE crm_update_proposals SET push_error = 'Deal is not linked to a CRM record' WHERE id = ANY($1::uuid[])", [ids]);
       failed += ids.length;
+      errors.push("A deal isn't linked to a CRM record");
       continue;
     }
     const f: DealFieldUpdate = {};
@@ -136,8 +138,9 @@ export async function pushApprovedUpdates(db: Db, ctx: RequestContext, adapter: 
     } catch (err) {
       await db.query("UPDATE crm_update_proposals SET push_error = $2 WHERE id = ANY($1::uuid[])", [ids, (err as Error).message.slice(0, 500)]);
       failed += ids.length;
+      errors.push((err as Error).message.slice(0, 300));
     }
   }
   await audit(db, ctx, { actorType: "sync", action: "crm.write_back", entityType: "tenant", entityId: ctx.tenantId, details: { provider: adapter.provider, pushed, failed } });
-  return { pushed, failed };
+  return { pushed, failed, errors: [...new Set(errors)] };
 }

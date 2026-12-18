@@ -6,12 +6,13 @@ import { Icon, Pill, Skeleton } from "../components/ui";
 
 type Provider = "hubspot" | "salesforce";
 interface Run { id: string; trigger: string; started_at: string; finished_at: string | null; status: "running" | "ok" | "error"; error: string | null;
-  summary: { owners?: number; deals?: number; dealsSkippedUnknownOwner?: number; activities?: number | null; writeBack?: { pushed: number; failed: number }; warnings?: string[] } }
+  summary: { owners?: number; deals?: number; dealsSkippedUnknownOwner?: number; activities?: number | null; writeBack?: { pushed: number; failed: number; errors?: string[] }; warnings?: string[] } }
 interface ProviderStatus {
   provider: Provider; name: string; configured: boolean; redirectUri: string | null;
   connection: null | { status: "connected" | "error"; external_account_id: string; external_account_name: string | null; scopes: string[] | null;
     connected_at: string; connected_by: string | null; last_synced_at: string | null; last_error: string | null };
   runs: Run[];
+  writeBack: { waiting: number; errors: string[] } | null;
 }
 interface Owner { crm_owner_id: string; email: string | null; name: string | null; active: boolean; user_id: string | null; user_name: string | null; user_role: string | null; deals: number }
 interface Stages { crmStages: { id: string; label: string; pipeline: string | null; probability: number | null; isClosed: boolean; isWon: boolean }[]; mapping: Record<string, string>; verityStages: { key: string; label: string }[] }
@@ -102,6 +103,12 @@ export function Integrations({ me }: { me: Me }) {
               </div>
             )}
             {c?.last_error && <div className="error">Last sync failed: {c.last_error}</div>}
+            {p.writeBack && p.writeBack.waiting > 0 && (
+              <div className={p.writeBack.errors.length ? "error" : "note"}>
+                {p.writeBack.waiting} approved change{p.writeBack.waiting === 1 ? "" : "s"} waiting to be written to {p.name}.
+                {p.writeBack.errors.length ? <> {p.name} refused: {p.writeBack.errors.join("; ")}</> : " They go out on the next sync, or click Sync now."}
+              </div>
+            )}
 
             {p.runs.length > 0 && (
               <div>
@@ -115,7 +122,8 @@ export function Integrations({ me }: { me: Me }) {
                       {r.status === "error" ? r.error : r.status === "ok" ? (
                         <>
                           {r.summary.deals ?? 0} deals · {r.summary.owners ?? 0} owners · {r.summary.activities ?? "no"} activities
-                          {r.summary.writeBack && (r.summary.writeBack.pushed + r.summary.writeBack.failed > 0) ? ` · ${r.summary.writeBack.pushed} updates written back` : ""}
+                          {r.summary.writeBack && r.summary.writeBack.pushed > 0 ? ` · ${r.summary.writeBack.pushed} approved change${r.summary.writeBack.pushed === 1 ? "" : "s"} written to the CRM` : ""}
+                          {r.summary.writeBack && r.summary.writeBack.failed > 0 ? <span style={{ color: "var(--red)" }}> · {r.summary.writeBack.failed} couldn't be written: {(r.summary.writeBack.errors ?? []).join("; ")}</span> : null}
                           {r.summary.dealsSkippedUnknownOwner ? <span style={{ color: "var(--amber)" }}> · {r.summary.dealsSkippedUnknownOwner} deal{r.summary.dealsSkippedUnknownOwner === 1 ? "" : "s"} skipped: owner isn't a Verity user yet (add them below)</span> : null}
                           {r.summary.warnings?.map((w) => <div key={w} className="note" style={{ color: "var(--amber)" }}>{w}</div>)}
                         </>

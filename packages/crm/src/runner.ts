@@ -115,6 +115,8 @@ export async function runSync(
         }
       });
       const warnings: string[] = [];
+      // Approved changes go out first, so reading deals back afterwards brings in the new values, never the old ones.
+      const pushed = await pushApprovedUpdates(db, ctx, adapter, async () => {});
       const owners = await syncOwners(db, ctx, adapter);
       const deals = await syncDeals(db, ctx, adapter, async () => {});
       let activities: { upserted: number; skippedUnknownOwner: number } | null = null;
@@ -124,7 +126,6 @@ export async function runSync(
         // Activity access depends on CRM permissions; deals still sync without it.
         warnings.push(`Activities not synced: ${(err as Error).message}`);
       }
-      const pushed = await pushApprovedUpdates(db, ctx, adapter, async () => {});
       const summary = { owners, deals: deals.upserted, dealsSkippedUnknownOwner: deals.skippedUnknownOwner,
         activities: activities?.upserted ?? null, writeBack: pushed, warnings };
       await db.query("UPDATE crm_sync_runs SET finished_at = now(), status = 'ok', summary = $2 WHERE id = $1", [runId, JSON.stringify(summary)]);
