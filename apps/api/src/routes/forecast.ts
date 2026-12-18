@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { checkSubmission, crmForecast, evidenceForecast, openCheckpoint, type ForecastDeal, type StageConfig } from "@verity/core";
+import { checkSubmission, crmCategory, crmForecast, evidenceCategory, evidenceForecast, openCheckpoint, type ForecastDeal, type StageConfig } from "@verity/core";
+import { z as zod } from "zod";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
@@ -12,16 +13,17 @@ async function currentForecast(db: Db, now: Date) {
   const s = (await db.query<Settings>("SELECT fiscal_year_start_month, forecast_checkpoints, stages, commit_gap_note_threshold FROM tenant_settings")).rows[0]!;
   const { quarter, checkpoint } = openCheckpoint(now, s.fiscal_year_start_month, s.forecast_checkpoints);
   const rows = (await db.query(
-    `SELECT id, name, amount, stage, is_closed, is_won, close_date FROM deals
+    `SELECT id, name, amount, stage, is_closed, is_won, close_date, rep_category FROM deals
      WHERE owner_id = app_user_id() AND close_date >= $1 AND close_date < $2`, [quarter.start, quarter.end],
   )).rows;
   const truth = await truthForDeals(db, rows.map((r) => r.id), await loadWeights(db), now);
-  const deals: (ForecastDeal & { name: string })[] = rows.map((r) => {
+  const deals = rows.map((r) => {
     const t = truth.get(r.id)!;
-    return {
+    const d: ForecastDeal & { name: string } = {
       id: r.id, name: r.name, amount: Number(r.amount), stage: r.stage, isClosed: r.is_closed, isWon: r.is_won,
       truthScore: t.score, closePlanVerified: t.questions.find((q) => q.key === "process")?.status === "verified",
     };
+    return { ...d, repCategory: r.rep_category ?? (r.is_closed ? (r.is_won ? "closed" : "omit") : null), crmCategory: crmCategory(d, s.stages), evidenceCategory: evidenceCategory(d) };
   });
   return {
     quarter, checkpoint, deals, noteThreshold: Number(s.commit_gap_note_threshold),
@@ -34,8 +36,34 @@ const submission = z.object({
   note: z.string().max(2000).optional(),
 });
 
+const category = zod.object({ category: zod.enum(["commit", "best_case", "pipeline", "omit"]) });
+
 export const forecastRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   app.get("/forecast/current", (req) => inContext(req, (db) => currentForecast(db, now())));
+
+  /** The user's own submissions this quarter, for the week 1, 4 and 8 history. */
+  app.get("/forecast/submissions", (req) =>
+    inContext(req, async (db) => {
+      const f = await currentForecast(db, now());
+      return (await db.query(
+        `SELECT checkpoint_week, worst_case, commit_amount, best_case, crm_numbers, evidence_numbers, note, submitted_at
+         FROM forecast_submissions WHERE user_id = app_user_id() AND scope = 'self' AND fiscal_year = $1 AND fiscal_quarter = $2
+         ORDER BY checkpoint_week`, [f.quarter.fiscalYear, f.quarter.quarter],
+      )).rows.map((r) => ({ ...r, worst_case: Number(r.worst_case), commit_amount: Number(r.commit_amount), best_case: Number(r.best_case) }));
+    }),
+  );
+
+  /** A rep puts their own deal in a forecast category. Only the deal owner can. */
+  app.put<{ Params: { id: string } }>("/deals/:id/category", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = category.safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "Invalid category" });
+      const res = await db.query("UPDATE deals SET rep_category = $1 WHERE id = $2 AND owner_id = app_user_id() AND NOT is_closed", [b.data.category, req.params.id]);
+      if (res.rowCount === 0) return reply.code(404).send({ error: "Open deal not found, or it isn't yours" });
+      await audit(db, req.ctx, { actorType: "user", action: "deal.category", entityType: "deal", entityId: req.params.id, details: b.data });
+      return { ok: true };
+    }),
+  );
 
   app.post("/forecast/submissions", (req, reply) =>
     inContext(req, async (db) => {

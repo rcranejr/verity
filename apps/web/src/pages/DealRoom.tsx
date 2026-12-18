@@ -2,9 +2,23 @@ import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { METHODOLOGIES, QUESTIONS } from "@verity/core";
-import { api, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me } from "../api";
+import { api, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type Truth } from "../api";
+import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 
 const LENSES = ["Deal Truth", "MEDDPICC", "SPICED", "BANT", "4Vs"] as const;
+
+/** Default playbook: the question to ask when a Deal Truth answer is missing or at risk. Editable later in Playbook Studio. */
+const ASK: Record<string, string> = {
+  decider: "Who signs off on an investment like this, and when can we meet them together?",
+  worth: "A year from now, how would you measure this in dollars?",
+  why_now: "What happens to your team if this slips to next quarter?",
+  process: "Walk me through what happens between your yes and a signed contract. Who's involved, and how long does legal usually take?",
+  champion: "Who else inside wants this as much as you do?",
+  competition: "What else are you considering, including doing nothing?",
+  criteria: "What will you compare the options on?",
+  why_change: "What happens if you do nothing about this?",
+};
+const PRIORITY = ["decider", "worth", "why_now", "process", "champion", "competition", "criteria", "why_change"];
 
 /** Methodology element names that map onto each Deal Truth question, for the lens switch. */
 function lensLabels(lens: string): Record<string, string> {
@@ -14,8 +28,16 @@ function lensLabels(lens: string): Record<string, string> {
   return Object.fromEntries(QUESTIONS.map((q) => [q.key, out[q.key]?.join(" · ") ?? `Not in ${lens}`]));
 }
 
+/** Score per methodology element (0–100) from the question values. */
+function elementScores(truth: Truth, method: string) {
+  const val = new Map(truth.questions.map((q) => [q.key, q.value]));
+  return Object.entries(METHODOLOGIES[method] ?? {}).map(([element, keys]) => ({
+    element, score: Math.round(Math.max(0, Math.min(1, keys.reduce((s, k) => s + (val.get(k) ?? 0), 0) / keys.length)) * 100),
+  }));
+}
+
 const sourceLine = (e: Evidence) =>
-  [e.speaker, e.source_type.replace("_", " "), e.source_ref.includes("@") ? `at ${e.source_ref.split("@").pop()}` : null, new Date(e.occurred_at).toLocaleDateString()]
+  [e.speaker, e.source_type === "rep_entry" ? "rep entry" : e.source_type, e.source_ref.includes("@") ? e.source_ref.split("@").pop() : null, shortDate(e.occurred_at)]
     .filter(Boolean).join(" · ");
 
 export function DealRoom({ me }: { me: Me }) {
@@ -23,88 +45,145 @@ export function DealRoom({ me }: { me: Me }) {
   const qc = useQueryClient();
   const [lens, setLens] = useState<string>("Deal Truth");
   const room = useQuery({ queryKey: ["deal", id], queryFn: () => api<Room>(`/deals/${id}`) });
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["deal", id] }); qc.invalidateQueries({ queryKey: ["deals"] }); };
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["deal", id] }); qc.invalidateQueries({ queryKey: ["deals"] }); qc.invalidateQueries({ queryKey: ["forecast"] }); };
 
-  if (room.isLoading) return <div className="note">Loading…</div>;
+  if (room.isLoading) return <><Skeleton height={80} /><Skeleton height={160} /><Skeleton height={400} /></>;
   if (room.error || !room.data) return <div className="error">{(room.error as Error)?.message ?? "Deal not found"}</div>;
   const { deal, truth, evidence, calls } = room.data;
   const labels = lensLabels(lens);
-  const verified = truth.questions.filter((q) => q.status === "verified").length;
+  const count = (s: string) => truth.questions.filter((q) => q.status === s).length;
   const isOwner = deal.owner_id === me.id;
+  const fourVs = elementScores(truth, "4Vs");
+  const methods = Object.keys(truth.byMethodology).map((m) => {
+    const els = elementScores(truth, m);
+    const gap = els.reduce((a, b) => (b.score < a.score ? b : a), els[0]!);
+    return { name: m, score: truth.byMethodology[m]!, gap: gap.score < 100 ? gap.element : null };
+  }).sort((a, b) => b.score - a.score);
+  const next = PRIORITY.map((k) => truth.questions.find((q) => q.key === k)!).find((q) => q.status === "at_risk" || q.status === "missing");
 
   // Truth check: rep entries compared with what buyers said on the same question.
   const checks = evidence.filter((e) => e.source_type === "rep_entry").map((rep) => {
     const buyer = evidence.filter((e) => e.question_key === rep.question_key && e.source_type !== "rep_entry");
     const contra = buyer.find((e) => e.status === "contradicted");
     const support = buyer.find((e) => e.status === "verified");
-    return { rep, result: contra ? "Contradicted" : support ? "Matches" : "Not found", record: contra ?? support };
+    return { rep, result: contra ? "contradicted" : support ? "verified" : "claimed", label: contra ? "Contradicted" : support ? "Matches" : "Not found", record: contra ?? support };
   });
 
   return (
     <>
-      <div>
-        <div className="crumb"><Link to="/deals">Deals</Link> / {deal.name}</div>
-        <h1>{deal.name}</h1>
-        <div className="row" style={{ fontSize: 14, color: "var(--ink-2)", marginTop: 6 }}>
-          <span><b>{money(deal.amount)}</b></span><span style={{ textTransform: "capitalize" }}>Stage: {deal.stage.replace("_", " ")}</span>
-          <span>Close: {deal.close_date?.slice(0, 10) ?? "—"}</span><span>Owner: {deal.owner_name}</span>
-        </div>
-      </div>
-
-      <div className="grid4">
-        <div className="card" style={{ borderColor: "var(--accent)" }}><div className="lbl" style={{ color: "var(--accent)" }}>Truth score</div><div className="big">{truth.score}<span style={{ fontSize: 15, color: "var(--muted)" }}> / 100</span></div><div className="note">{verified} of 8 verified</div></div>
-        {Object.entries(truth.byMethodology).filter(([m]) => ["MEDDPICC", "SPICED", "BANT"].includes(m)).map(([m, s]) => (
-          <div key={m} className="card"><div className="lbl">{m}</div><div className="big">{s}<span style={{ fontSize: 15, color: "var(--muted)" }}> / 100</span></div><div className="bar" style={{ marginTop: 8 }}><div style={{ width: `${s}%`, background: s >= 75 ? "var(--green)" : s >= 50 ? "var(--accent)" : "#c27a00" }} /></div></div>
-        ))}
-      </div>
-
-      <section className="card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <h2>What we know, and how we know it</h2>
-          <div role="tablist" aria-label="Methodology lens" style={{ display: "flex", gap: 4, background: "#f0f0ec", padding: 4, borderRadius: 10 }}>
-            {LENSES.map((l) => (
-              <button key={l} role="tab" aria-selected={lens === l} onClick={() => setLens(l)}
-                style={{ border: 0, borderRadius: 7, padding: "6px 12px", fontSize: 13, fontWeight: 600, background: lens === l ? "#fff" : "transparent", color: lens === l ? "var(--ink)" : "var(--muted)" }}>{l}</button>
-            ))}
+      <div className="page-head">
+        <div>
+          <div className="crumb"><Link to="/deals">Deals</Link> / {deal.name}</div>
+          <h1>{deal.name}</h1>
+          <div className="meta">
+            <span className="chip"><b>{money(deal.amount)}</b></span>
+            <span className="chip" style={{ textTransform: "capitalize" }}>{deal.stage.replace("_", " ")}</span>
+            <span className="chip">Closes {shortDate(deal.close_date)}</span>
+            <span className="chip"><Avatar name={deal.owner_name} size={20} />{deal.owner_name}</span>
           </div>
         </div>
-        {truth.questions.map((q) => {
-          const items = evidence.filter((e) => e.question_key === q.key);
-          return (
-            <div key={q.key} style={{ display: "grid", gridTemplateColumns: "220px minmax(0,1fr) 110px", gap: 16, padding: "14px 0", borderTop: "1px solid var(--line-soft)" }}>
-              <div><div style={{ fontWeight: 600 }}>{lens === "Deal Truth" ? QUESTION_LABELS[q.key] : labels[q.key]}</div>
-                <div className="note">{lens === "Deal Truth" ? "" : QUESTION_LABELS[q.key]}</div></div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {items.length === 0 && <div className="note">No evidence yet.</div>}
-                {items.slice(0, 3).map((e) => (
-                  <div key={e.id}>
-                    <div style={{ fontSize: 14, lineHeight: 1.5 }}>{e.quote ? `"${e.quote}"` : e.summary} {e.status !== "verified" && <span className={`pill ${e.status}`} style={{ marginLeft: 6 }}>{STATUS_LABELS[e.status]}</span>}</div>
-                    <div className="note">{sourceLine(e)}</div>
-                  </div>
-                ))}
-              </div>
-              <div><span className={`pill ${q.status}`}>{STATUS_LABELS[q.status]}</span></div>
-            </div>
-          );
-        })}
-      </section>
-
-      {checks.length > 0 && (
-        <section className="card" style={{ background: "#fbf7f0", borderColor: "#ead9be" }}>
-          <h2 style={{ marginBottom: 6 }}>Truth check: what the rep entered vs. what the buyer said</h2>
-          <table><thead><tr><th>Question</th><th>Result</th><th>Rep entered</th><th>The record shows</th></tr></thead>
-            <tbody>{checks.map((c) => (
-              <tr key={c.rep.id}><td><b>{QUESTION_LABELS[c.rep.question_key]}</b></td>
-                <td><span className={`pill ${c.result === "Matches" ? "verified" : c.result === "Contradicted" ? "contradicted" : "claimed"}`}>{c.result}</span></td>
-                <td>"{c.rep.summary}"</td><td>{c.record ? `${c.record.quote ? `"${c.record.quote}"` : c.record.summary} (${c.record.speaker ?? c.record.source_type})` : "No buyer has said anything about this yet."}</td></tr>
-            ))}</tbody></table>
-          <div className="note" style={{ marginTop: 8 }}>Verity doesn't judge intent. It flags entries it can't trace to the buyer, so the rep can confirm them or use the buyer's own words.</div>
-        </section>
-      )}
+      </div>
 
       <div className="row">
-        {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
-        <TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} />
+        <section className="card" style={{ flex: "1 1 340px", display: "flex", gap: 20, alignItems: "center" }}>
+          <ScoreRing score={truth.score} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div className="lbl" style={{ color: "var(--accent)" }}>Truth score</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <Pill kind="verified">{count("verified")} verified</Pill>
+              {count("claimed") > 0 && <Pill kind="claimed">{count("claimed")} claimed</Pill>}
+              {count("at_risk") > 0 && <Pill kind="at_risk">{count("at_risk")} at risk</Pill>}
+              {count("missing") > 0 && <Pill kind="missing">{count("missing")} missing</Pill>}
+            </div>
+            <div className="note">Buyer evidence counts fully, rep claims at 25%, and contradictions subtract.</div>
+          </div>
+        </section>
+        <div className="grid3" style={{ flex: "2 1 520px" }}>
+          {fourVs.map((v) => (
+            <div key={v.element} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="lbl">{v.element}</div>
+              <div className="big" style={{ color: scoreColor(v.score) }}>{v.score}</div>
+              <Bar value={v.score} />
+              <div className="note">{v.element === "Value" ? "Worth agreed by the buyer" : v.element === "Vision" ? "Pain and criteria in their words" : "A reason to act now, and a clear path to sign"}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <section className="card">
+        <div className="card-head"><h2>Scored against every method</h2><span className="note">Same evidence, scored by each methodology, best first</span></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px 24px" }}>
+          {methods.map((m) => (
+            <div key={m.name} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}><b>{m.name}</b><b style={{ color: scoreColor(m.score) }}>{m.score}</b></div>
+              <Bar value={m.score} />
+              <div className="note">{m.gap ? `Biggest gap: ${m.gap}` : "No gaps"}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="row">
+        <div className="col" style={{ flex: "999 1 560px", minWidth: 0 }}>
+          <section className="card">
+            <div className="card-head">
+              <h2>What we know, and how we know it</h2>
+              <div className="seg" role="tablist" aria-label="Methodology lens">
+                {LENSES.map((l) => <button key={l} role="tab" aria-selected={lens === l} onClick={() => setLens(l)}>{l}</button>)}
+              </div>
+            </div>
+            {truth.questions.map((q) => {
+              const items = evidence.filter((e) => e.question_key === q.key);
+              return (
+                <div key={q.key} style={{ display: "grid", gridTemplateColumns: "200px minmax(0,1fr) 112px", gap: 18, padding: "16px 0", borderTop: "1px solid var(--line-soft)" }}>
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{lens === "Deal Truth" ? QUESTION_LABELS[q.key] : labels[q.key]}</div>
+                    {lens !== "Deal Truth" && <div className="note">{QUESTION_LABELS[q.key]}</div>}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {items.length === 0 && <div className="note">No evidence yet.</div>}
+                    {items.slice(0, 3).map((e) => (
+                      <div key={e.id} className={`quote ${e.status === "contradicted" ? "bad" : e.source_type === "rep_entry" ? "rep" : ""}`}>
+                        <div>{e.quote ? <>&ldquo;{e.quote}&rdquo;</> : e.summary}</div>
+                        <div className="note" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 2 }}>
+                          {sourceLine(e)}{e.status !== "verified" && <Pill kind={e.status}>{STATUS_LABELS[e.status]}</Pill>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div><Pill kind={q.status}>{STATUS_LABELS[q.status]}</Pill></div>
+                </div>
+              );
+            })}
+          </section>
+
+          {checks.length > 0 && (
+            <section className="card warm">
+              <div className="card-head"><h2>Truth check: what the rep entered vs. what the buyer said</h2></div>
+              {checks.map((c) => (
+                <div key={c.rep.id} style={{ display: "grid", gridTemplateColumns: "150px minmax(0,1fr) minmax(0,1fr)", gap: 16, padding: "12px 0", borderTop: "1px solid #ecdcc2" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}><b style={{ fontSize: 14 }}>{QUESTION_LABELS[c.rep.question_key]}</b><span><Pill kind={c.result}>{c.label}</Pill></span></div>
+                  <div><div className="lbl">Rep entered</div><div style={{ fontSize: 14, marginTop: 4 }}>&ldquo;{c.rep.summary}&rdquo;</div></div>
+                  <div><div className="lbl">The record shows</div><div style={{ fontSize: 14, marginTop: 4 }}>{c.record ? <>{c.record.quote ? <>&ldquo;{c.record.quote}&rdquo;</> : c.record.summary} <span className="note">({c.record.speaker ?? c.record.source_type})</span></> : "No buyer has said anything about this yet."}</div></div>
+                </div>
+              ))}
+              <div className="note" style={{ marginTop: 8 }}>Verity doesn't judge intent. It flags entries it can't trace to the buyer, so the rep can confirm them or use the buyer's own words.</div>
+            </section>
+          )}
+        </div>
+
+        <aside className="col" style={{ flex: "1 1 320px", minWidth: 0 }}>
+          {next && (
+            <section className="card dark" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="lbl" style={{ color: "#9aa3ff" }}>Next best action</div>
+              <div style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.4 }}>{next.status === "at_risk" ? "Resolve" : "Close the gap on"}: {QUESTION_LABELS[next.key]}</div>
+              <div style={{ fontSize: 14, lineHeight: 1.55, color: "#c9ccd6" }}>Ask on your next call: &ldquo;{ASK[next.key]}&rdquo;</div>
+              <div style={{ fontSize: 12, color: "#9aa3ff" }}>From the default playbook · editable in Playbook Studio</div>
+            </section>
+          )}
+          {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
+          <TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} />
+        </aside>
       </div>
     </>
   );
@@ -119,7 +198,7 @@ function RepEntry({ dealId, onSaved }: { dealId: string; onSaved: () => void }) 
   });
   const submit = (e: FormEvent) => { e.preventDefault(); m.mutate(); };
   return (
-    <form onSubmit={submit} className="card" style={{ flex: "1 1 340px", display: "flex", flexDirection: "column", gap: 10 }}>
+    <form onSubmit={submit} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <h2>Add what you know</h2>
       <div className="note">Saved as "Claimed" and counted at a quarter weight until a buyer confirms it.</div>
       <select value={questionKey} onChange={(e) => setQ(e.target.value)} aria-label="Question">
@@ -143,17 +222,22 @@ function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: (
     onSuccess: () => { setFile(null); onDone(); },
   });
   return (
-    <section className="card" style={{ flex: "1 1 340px", display: "flex", flexDirection: "column", gap: 10 }}>
+    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <h2>Call transcripts</h2>
-      <div className="note">Upload the transcript file (.vtt) from Zoom or Teams. Verity reads it and adds the buyer's words as evidence.</div>
-      <div className="row" style={{ alignItems: "center" }}>
-        <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source"><option value="zoom">Zoom</option><option value="teams">Teams</option><option value="meet">Google Meet</option></select>
-        <input type="file" accept=".vtt,text/vtt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} aria-label="Transcript file" />
-      </div>
-      {m.data && <div className="note" style={{ color: "var(--green)" }}>Read {m.data.lines} lines. Buyer side: {m.data.buyerSpeakers.join(", ") || "none found"}. {m.data.evidenceStored === null ? "AI extraction is off on this server." : `${m.data.evidenceStored} pieces of evidence added.`}</div>}
+      <div className="note">Upload a transcript file (.vtt) from Zoom, Teams or Meet. Verity adds the buyer's words as evidence.</div>
+      <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source"><option value="zoom">Zoom</option><option value="teams">Teams</option><option value="meet">Google Meet</option></select>
+      <label className="btn" style={{ justifyContent: "center", borderStyle: "dashed", padding: 16 }}>
+        <Icon name="upload" />{file ? file.name : "Choose a .vtt file"}
+        <input type="file" accept=".vtt,text/vtt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+      </label>
+      {m.data && <div className="success">Read {m.data.lines} lines. {m.data.evidenceStored === null ? "AI extraction is off on this server." : `${m.data.evidenceStored} pieces of evidence added.`}</div>}
       {m.error && <div className="error">{(m.error as Error).message}</div>}
       <button className="btn primary" disabled={!file || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Reading…" : "Upload transcript"}</button>
-      {calls.length > 0 && <div className="note">{calls.length} call{calls.length > 1 ? "s" : ""} on this deal: {calls.map((c) => c.title).join(", ")}</div>}
+      {calls.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+          {calls.map((c) => <div key={c.id} className="note" style={{ display: "flex", justifyContent: "space-between" }}><span>{c.title}</span><span>{shortDate(c.occurred_at)}</span></div>)}
+        </div>
+      )}
     </section>
   );
 }

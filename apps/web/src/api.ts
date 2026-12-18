@@ -33,10 +33,15 @@ export interface Truth { score: number; questions: { key: string; status: Questi
 export interface Evidence { id: string; question_key: string; status: "verified" | "claimed" | "contradicted"; source_type: string; source_ref: string; speaker: string | null; quote: string | null; summary: string; occurred_at: string; created_by: string }
 export interface DealRoom { deal: DealSummary & { owner_id: string }; truth: Truth; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[] }
 export interface Numbers { worst: number; commit: number; best: number }
-export interface CurrentForecast { quarter: { fiscalYear: number; quarter: number }; checkpoint: number; deals: { id: string; name: string; amount: number; stage: string; truthScore: number; isClosed: boolean; isWon: boolean }[]; crm: Numbers; evidence: Numbers; noteThreshold: number }
+export type Category = "closed" | "commit" | "best_case" | "pipeline" | "omit";
+export interface ForecastDeal { id: string; name: string; amount: number; stage: string; truthScore: number; isClosed: boolean; isWon: boolean; repCategory: Category | null; crmCategory: Category; evidenceCategory: Category }
+export interface CurrentForecast { quarter: { fiscalYear: number; quarter: number }; checkpoint: number; deals: ForecastDeal[]; crm: Numbers; evidence: Numbers; noteThreshold: number }
+export interface Submission { checkpoint_week: number; worst_case: number; commit_amount: number; best_case: number; crm_numbers: Numbers; evidence_numbers: Numbers; note: string | null; submitted_at: string }
+export const CATEGORY_LABELS: Record<Category, string> = { closed: "Closed", commit: "Commit", best_case: "Best case", pipeline: "Pipeline", omit: "Omit" };
 export interface AdminUser { id: string; email: string; name: string; role: Role; manager_id: string | null; active: boolean }
 
 export const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+export const moneyK = (n: number) => (Math.abs(n) >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M` : `$${Math.round(n / 1000)}K`);
 export const QUESTION_LABELS: Record<string, string> = {
   why_change: "Why change?", worth: "What is it worth?", decider: "Who decides and pays?", champion: "Who is fighting for us?",
   process: "How do they buy?", criteria: "What will they judge us on?", competition: "Who else are we up against?", why_now: "Why now?",

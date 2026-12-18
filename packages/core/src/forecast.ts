@@ -76,3 +76,20 @@ export function checkSubmission(
   }
   return { ok: problems.length === 0, problems };
 }
+
+export type ForecastCategory = "closed" | "commit" | "best_case" | "pipeline" | "omit";
+
+/** How the CRM sees a deal: closed, worst-case stages count as commit, 50%+ stages as best case. */
+export function crmCategory(d: ForecastDeal, stages: StageConfig[]): ForecastCategory {
+  if (d.isClosed) return d.isWon ? "closed" : "omit";
+  const st = stages.find((s) => s.key === d.stage);
+  if (st?.worstCase) return "commit";
+  return (st?.probability ?? 0) >= 0.5 ? "best_case" : "pipeline";
+}
+
+/** How the evidence sees a deal: a buyer-verified close plan is commit, a truth score of 50+ is best case. */
+export function evidenceCategory(d: ForecastDeal, bestFloor = 50): ForecastCategory {
+  if (d.isClosed) return d.isWon ? "closed" : "omit";
+  if (d.closePlanVerified) return "commit";
+  return d.truthScore >= bestFloor ? "best_case" : "pipeline";
+}

@@ -166,3 +166,17 @@ describe("development sign-in", () => {
     await dev.close();
   });
 });
+
+describe("forecast history and categories", () => {
+  it("shows the rep's submitted checkpoints and per-deal categories from three sources", async () => {
+    const headers = await as("rep2");
+    const subs = (await app.inject({ url: "/forecast/submissions", headers })).json();
+    expect(subs.map((x: { checkpoint_week: number }) => x.checkpoint_week)).toEqual([1]);
+    expect((await app.inject({ method: "PUT", url: `/deals/${s.deals.rep2}/category`, headers, payload: { category: "commit" } })).statusCode).toBe(200);
+    const deal = (await app.inject({ url: "/forecast/current", headers })).json().deals[0];
+    expect(deal).toMatchObject({ repCategory: "commit", crmCategory: "best_case", evidenceCategory: "pipeline" });
+  });
+  it("a manager can't change a rep's category", async () => {
+    expect((await app.inject({ method: "PUT", url: `/deals/${s.deals.rep2}/category`, headers: await as("mgr1"), payload: { category: "omit" } })).statusCode).toBe(404);
+  });
+});

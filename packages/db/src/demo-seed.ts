@@ -72,6 +72,18 @@ export async function seedDemo(adminUrl: string, now = new Date()): Promise<{ cr
     }
     await ev(copperleaf, "why_change", "claimed", "rep_entry", `user:${sam}`, "Need to cut claim processing time", 30);
     await ev(copperleaf, "champion", "claimed", "rep_entry", `user:${sam}`, "Ana is our champion", 30);
+    // Earlier forecast checkpoints this quarter for Jordan, so the week 1 / 4 / 8 history has data.
+    const fy = now.getUTCFullYear();
+    const fq = Math.floor(now.getUTCMonth() / 3) + 1;
+    for (const [week, w, c, b, ev] of [[1, 400000, 560000, 720000, 430000], [4, 410000, 560000, 700000, 450000]] as const) {
+      await db.query(
+        `INSERT INTO forecast_submissions (tenant_id, user_id, scope, fiscal_year, fiscal_quarter, checkpoint_week, worst_case, commit_amount, best_case,
+           crm_numbers, evidence_numbers, deal_snapshot, submitted_at)
+         VALUES ($1,$2,'self',$3,$4,$5,$6,$7,$8,$9,$10,'[]',$11)`,
+        [tenantId, jordan, fy, fq, week, w, c, b, JSON.stringify({ worst: 356000, commit: 600000, best: 780000 }),
+         JSON.stringify({ worst: 340000, commit: ev, best: 610000 }), new Date(Date.UTC(fy, (fq - 1) * 3, 1 + (week - 1) * 7 + 2))],
+      );
+    }
     return { created: true, tenantId };
   } finally {
     await db.end();

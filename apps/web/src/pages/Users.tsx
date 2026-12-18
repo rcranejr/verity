@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AdminUser, type Me, type Role } from "../api";
+import { Avatar, Pill } from "../components/ui";
 
 const ROLES: Role[] = ["rep", "manager", "vp", "revops", "admin"];
 
@@ -25,14 +26,14 @@ export function Users({ me }: { me: Me }) {
     <>
       <div><div className="crumb">Admin</div><h1>Users</h1></div>
       <div className="note">With single sign-on connected, new hires, role changes and leavers sync here automatically.</div>
-      <section className="card" style={{ overflowX: "auto" }}>
+      <section className="card" style={{ padding: 8, overflowX: "auto" }}>
         <table style={{ minWidth: 640 }}>
           <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Manager</th><th>Status</th><th></th></tr></thead>
           <tbody>{users.data?.map((u) => (
             <tr key={u.id}>
-              <td><b>{u.name}</b></td><td>{u.email}</td><td style={{ textTransform: "capitalize" }}>{u.role}</td>
+              <td><span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Avatar name={u.name} /><b>{u.name}</b></span></td><td>{u.email}</td><td style={{ textTransform: "capitalize" }}>{u.role}</td>
               <td>{u.manager_id ? byId.get(u.manager_id) : "—"}</td>
-              <td><span className={`pill ${u.active ? "verified" : "missing"}`}>{u.active ? "Active" : "Deactivated"}</span></td>
+              <td><Pill kind={u.active ? "verified" : "missing"}>{u.active ? "Active" : "Deactivated"}</Pill></td>
               <td>{u.id !== me.id && <button className="btn" style={{ padding: "6px 10px", fontSize: 13 }} onClick={() => toggle.mutate(u)}>{u.active ? "Deactivate" : "Reactivate"}</button>}</td>
             </tr>
           ))}</tbody>

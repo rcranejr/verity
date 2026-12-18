@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
+import { Avatar, Icon } from "../components/ui";
 
-const DEMO: [string, string][] = [
-  ["jordan@demo.verity", "Jordan Reyes · rep"], ["alex@demo.verity", "Alex Kim · manager"],
-  ["chris@demo.verity", "Chris Hale · VP"], ["admin@demo.verity", "Demo Admin · admin"],
+const DEMO: [string, string, string][] = [
+  ["jordan@demo.verity", "Jordan Reyes", "Rep"], ["alex@demo.verity", "Alex Kim", "Manager"],
+  ["chris@demo.verity", "Chris Hale", "VP"], ["admin@demo.verity", "Demo Admin", "Admin"],
 ];
 
 /**
@@ -14,33 +15,55 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
   const [email, setEmail] = useState("jordan@demo.verity");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const signIn = async (address: string) => {
     setBusy(true); setError(null);
     try {
-      const { token } = await api<{ token: string }>("/dev/sign-in", { method: "POST", body: JSON.stringify({ email }) });
+      const { token } = await api<{ token: string }>("/dev/sign-in", { method: "POST", body: JSON.stringify({ email: address }) });
       onSignedIn(token);
     } catch (err) {
       setError(err instanceof ApiError && err.status === 404 ? "Development sign-in is turned off on this server." : (err as Error).message);
     } finally { setBusy(false); }
   };
+  const submit = (e: FormEvent) => { e.preventDefault(); signIn(email); };
   return (
-    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20 }}>
-      <form onSubmit={submit} className="card" style={{ width: "min(420px, 100%)", display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ fontFamily: "var(--display)", fontSize: 28, fontWeight: 700 }}>verity<span style={{ color: "var(--accent-2)" }}>.</span></div>
-        <div className="note">Development sign-in for the demo company. Production uses your company's single sign-on.</div>
-        <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 14, fontWeight: 600 }}>
-          Email
-          <input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
-        </label>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          {DEMO.map(([e, label]) => (
-            <button type="button" key={e} className="btn" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => setEmail(e)}>{label}</button>
-          ))}
+    <div style={{ minHeight: "100vh", display: "flex", flexWrap: "wrap" }}>
+      <section style={{ flex: "1 1 420px", background: "linear-gradient(160deg, #1b1f2b 0%, #15171c 60%, #232a52 100%)", color: "#fff", padding: "56px 56px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 32 }}>
+        <div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>verity<span style={{ color: "var(--accent-2)" }}>.</span></div>
+        <div style={{ maxWidth: 480 }}>
+          <div style={{ fontFamily: "var(--display)", fontSize: 40, fontWeight: 600, lineHeight: 1.1 }}>Evidence over opinion.</div>
+          <p style={{ color: "#c4c7d0", fontSize: 17, lineHeight: 1.6 }}>Every deal answer, forecast and coaching tip backed by what the buyer actually said.</p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 24 }}>
+            {["Truth score across every methodology", "Forecasts built on buyer evidence", "Truth check on every rep entry"].map((t) => (
+              <div key={t} style={{ display: "flex", gap: 10, alignItems: "center", color: "#e4e6ee" }}><span style={{ color: "var(--accent-2)" }}><Icon name="check" /></span>{t}</div>
+            ))}
+          </div>
         </div>
-        {error && <div className="error" role="alert">{error}</div>}
-        <button className="btn primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-      </form>
+        <div style={{ color: "#6f7480", fontSize: 13 }}>Development build · demo data only</div>
+      </section>
+      <section style={{ flex: "1 1 420px", display: "grid", placeItems: "center", padding: 32 }}>
+        <form onSubmit={submit} style={{ width: "min(400px, 100%)", display: "flex", flexDirection: "column", gap: 16 }}>
+          <h1 style={{ fontSize: 26 }}>Sign in</h1>
+          <div className="note">Production sign-in uses your company's single sign-on. This development build signs in to the demo company.</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {DEMO.map(([e, name, role]) => (
+              <button type="button" key={e} disabled={busy} onClick={() => signIn(e)} className="card"
+                style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", textAlign: "left", cursor: "pointer" }}>
+                <Avatar name={name} size={34} />
+                <span style={{ flex: 1 }}><b style={{ display: "block", fontSize: 14 }}>{name}</b><span className="note">{role} · {e}</span></span>
+                <span style={{ color: "var(--muted)" }}>→</span>
+              </button>
+            ))}
+          </div>
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>
+            Or enter an email
+            <div style={{ display: "flex", gap: 8 }}>
+              <input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" style={{ flex: 1 }} />
+              <button className="btn primary" disabled={busy}>Sign in</button>
+            </div>
+          </label>
+          {error && <div className="error" role="alert">{error}</div>}
+        </form>
+      </section>
     </div>
   );
 }
