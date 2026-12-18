@@ -62,4 +62,10 @@ Save. Render redeploys by itself (2 to 4 minutes). **Never paste the client secr
 | Update deals | Write back close date, stage, amount and next step, **only** after the deal owner approves in Verity |
 | Read products (optional) | Quoting, later |
 
+## Fill my test CRM (staging only)
+
+On staging, in the sandbox company, the HubSpot card has a **Fill my test CRM** button. It creates 6 made-up companies with buying teams
+and about 8 deals across your stages, owned by you, then syncs. It needs two extra permissions (create companies and contacts) that
+Verity only asks for on staging, from the sandbox company: real customers are never asked for them.
+
 To revoke: **Disconnect** in Verity (deletes the stored tokens), and uninstall the app in HubSpot.

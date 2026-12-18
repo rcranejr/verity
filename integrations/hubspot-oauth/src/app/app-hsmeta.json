@@ -23,7 +23,10 @@
         "sales-email-read",
         "e-commerce"
       ],
-      "conditionallyRequiredScopes": []
+      "conditionallyRequiredScopes": [
+        "crm.objects.companies.write",
+        "crm.objects.contacts.write"
+      ]
     },
     "permittedUrls": {
       "fetch": [

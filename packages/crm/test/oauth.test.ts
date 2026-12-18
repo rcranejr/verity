@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decryptTokens, encryptTokens, HubSpotAdapter, hubspotOAuth, pkcePair, salesforceOAuth, suggestStageMapping } from "../src/index.js";
+import { buildTestPlan, decryptTokens, encryptTokens, HubSpotAdapter, hubspotOAuth, pkcePair, salesforceOAuth, suggestStageMapping } from "../src/index.js";
 
 const key = Buffer.alloc(32, 7).toString("base64");
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -84,5 +84,40 @@ describe("HubSpot adapter", () => {
       { key: "negotiation", probability: 0.8 }, { key: "closed_won", probability: 1 }];
     expect(suggestStageMapping(stages, verity)).toEqual({
       appointmentscheduled: "qualification", contractsent: "negotiation", closedwon: "closed_won", closedlost: "closed_lost" });
+  });
+});
+
+describe("test data for a test CRM", () => {
+  const stages = [
+    { id: "appointmentscheduled", label: "Appointment", pipeline: null, pipelineId: "default", probability: 0.2, isClosed: false, isWon: false },
+    { id: "qualifiedtobuy", label: "Qualified", pipeline: null, pipelineId: "default", probability: 0.4, isClosed: false, isWon: false },
+    { id: "contractsent", label: "Contract", pipeline: null, pipelineId: "default", probability: 0.9, isClosed: false, isWon: false },
+    { id: "closedwon", label: "Won", pipeline: null, pipelineId: "default", probability: 1, isClosed: true, isWon: true },
+    { id: "closedlost", label: "Lost", pipeline: null, pipelineId: "default", probability: 0, isClosed: true, isWon: false },
+  ];
+  it("builds the same companies, buying teams and deals every time, across open, won and lost stages", () => {
+    const now = new Date("2026-12-18T12:00:00Z");
+    const a = buildTestPlan(stages, now);
+    expect(buildTestPlan(stages, now)).toEqual(a);
+    const deals = a.companies.flatMap((c) => c.deals);
+    expect(a.companies).toHaveLength(6);
+    expect(a.companies.every((c) => c.contacts.length === 3 && c.contacts.every((p) => p.email.endsWith(".example")))).toBe(true);
+    expect(new Set(deals.map((d) => d.stageId))).toEqual(new Set(stages.map((s) => s.id)));
+    expect(deals.every((d) => d.closeDate >= "2026-10-01" && d.closeDate < "2027-04-01")).toBe(true);
+  });
+
+  it("creates each company, its contacts and deals in HubSpot, linked together and owned by the admin", async () => {
+    const calls: string[] = [];
+    let id = 0;
+    const f = (async (url: string, init: RequestInit) => { calls.push(`${init.method} ${url.replace("https://api.hubapi.com", "")}`); return json({ id: String(++id) }); }) as typeof fetch;
+    const plan = { companies: [{ company: { name: "Northwind", domain: "northwind.example", industry: "Logistics" },
+      contacts: [{ firstName: "Dana", lastName: "Ortiz", email: "dana@northwind.example", jobTitle: "VP Ops" }],
+      deals: [{ name: "Northwind · Platform", amount: 90000, closeDate: "2027-02-10", stageId: "contractsent", pipelineId: "default" }] }] };
+    const r = await new HubSpotAdapter(async () => "t", f).writeTestPlan(plan, "owner-7");
+    expect(r).toEqual({ companies: 1, contacts: 1, deals: 1 });
+    expect(calls).toEqual([
+      "POST /crm/v3/objects/companies", "POST /crm/v3/objects/contacts", "PUT /crm/v4/objects/contacts/2/associations/default/companies/1",
+      "POST /crm/v3/objects/deals", "PUT /crm/v4/objects/deals/4/associations/default/companies/1", "PUT /crm/v4/objects/deals/4/associations/default/contacts/2",
+    ]);
   });
 });

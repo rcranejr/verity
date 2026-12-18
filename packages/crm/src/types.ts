@@ -36,7 +36,7 @@ export interface ChangedActivitiesPage {
 }
 
 export interface CrmOwner { crmOwnerId: string; email: string | null; name: string | null; active: boolean }
-export interface CrmStage { id: string; label: string; pipeline: string | null; probability: number | null; isClosed: boolean; isWon: boolean }
+export interface CrmStage { id: string; label: string; pipeline: string | null; pipelineId?: string | null; probability: number | null; isClosed: boolean; isWon: boolean }
 
 /** Returns an access token. `forceRefresh` is passed after the CRM rejects a token, so it is refreshed even if not yet expired. */
 export type TokenGetter = (forceRefresh?: boolean) => Promise<string>;

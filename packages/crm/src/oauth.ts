@@ -59,6 +59,8 @@ export const HUBSPOT_SCOPES = [
   "crm.objects.contacts.read", "crm.objects.owners.read",
 ];
 export const HUBSPOT_OPTIONAL_SCOPES = ["sales-email-read", "e-commerce"];
+/** Staging only: lets "Fill my test CRM" create companies and contacts. Never requested from customers. */
+export const HUBSPOT_TEST_DATA_SCOPES = ["crm.objects.companies.write", "crm.objects.contacts.write"];
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 
@@ -73,9 +75,9 @@ async function postForm(f: Fetch, url: string, fields: Record<string, string>) {
 }
 
 export const hubspotOAuth = {
-  authorizeUrl(cfg: ProviderConfig, redirectUri: string, state: string): string {
+  authorizeUrl(cfg: ProviderConfig, redirectUri: string, state: string, extraScopes: string[] = []): string {
     const q = new URLSearchParams({
-      client_id: cfg.clientId, redirect_uri: redirectUri, scope: HUBSPOT_SCOPES.join(" "),
+      client_id: cfg.clientId, redirect_uri: redirectUri, scope: [...HUBSPOT_SCOPES, ...extraScopes].join(" "),
       optional_scope: HUBSPOT_OPTIONAL_SCOPES.join(" "), state,
     });
     return `https://app.hubspot.com/oauth/authorize?${q}`;

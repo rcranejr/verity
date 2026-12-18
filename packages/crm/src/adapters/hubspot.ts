@@ -1,3 +1,4 @@
+import type { TestPlan } from "../testData.js";
 import { CrmHttpError, type CrmOwner, type CrmStage, type TokenGetter, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
 
 const BASE = "https://api.hubapi.com";
@@ -159,7 +160,41 @@ export class HubSpotAdapter implements CrmAdapter {
     return r.results.flatMap((p) => p.stages.map((st) => {
       const probability = st.metadata?.probability !== undefined ? Number(st.metadata.probability) : null;
       const isClosed = st.metadata?.isClosed === "true";
-      return { id: st.id, label: st.label, pipeline: r.results.length > 1 ? p.label : null, probability, isClosed, isWon: isClosed && probability === 1 };
+      return { id: st.id, label: st.label, pipeline: r.results.length > 1 ? p.label : null, pipelineId: p.id, probability, isClosed, isWon: isClosed && probability === 1 };
     }));
+  }
+
+  /**
+   * Writes a test plan into the connected HubSpot account: companies, their contacts, and deals linked to both,
+   * owned by `ownerId`. Only used for test accounts (the API route enforces staging and the sandbox company).
+   */
+  async writeTestPlan(plan: TestPlan, ownerId: string): Promise<{ companies: number; contacts: number; deals: number }> {
+    const created = { companies: 0, contacts: 0, deals: 0 };
+    const link = (from: string, fromId: string, to: string, toId: string) =>
+      this.call(`/crm/v4/objects/${from}/${fromId}/associations/default/${to}/${toId}`, { method: "PUT" });
+    for (const c of plan.companies) {
+      const company = await this.call<{ id: string }>("/crm/v3/objects/companies", { method: "POST", body: JSON.stringify({
+        properties: { name: c.company.name, domain: c.company.domain, description: `Made-up company created by Verity test data (${c.company.industry}).`, hubspot_owner_id: ownerId },
+      }) });
+      created.companies++;
+      const contactIds: string[] = [];
+      for (const p of c.contacts) {
+        const contact = await this.call<{ id: string }>("/crm/v3/objects/contacts", { method: "POST", body: JSON.stringify({
+          properties: { firstname: p.firstName, lastname: p.lastName, email: p.email, jobtitle: p.jobTitle, hubspot_owner_id: ownerId },
+        }) });
+        await link("contacts", contact.id, "companies", company.id);
+        contactIds.push(contact.id);
+        created.contacts++;
+      }
+      for (const d of c.deals) {
+        const deal = await this.call<{ id: string }>("/crm/v3/objects/deals", { method: "POST", body: JSON.stringify({
+          properties: { dealname: d.name, amount: String(d.amount), closedate: d.closeDate, dealstage: d.stageId, ...(d.pipelineId ? { pipeline: d.pipelineId } : {}), hubspot_owner_id: ownerId },
+        }) });
+        await link("deals", deal.id, "companies", company.id);
+        for (const id of contactIds) await link("deals", deal.id, "contacts", id);
+        created.deals++;
+      }
+    }
+    return created;
   }
 }

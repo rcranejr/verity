@@ -4,14 +4,19 @@ import type pg from "pg";
 import { z } from "zod";
 import { audit, withContext, type Db } from "@verity/db";
 import {
-  adapterFor, encryptTokens, hubspotOAuth, pkcePair, runSync, salesforceOAuth, suggestStageMapping,
-  type ConnectionDeps, type Provider,
+  adapterFor, buildTestPlan, encryptTokens, HUBSPOT_TEST_DATA_SCOPES, hubspotOAuth, pkcePair, runSync, salesforceOAuth, suggestStageMapping,
+  type ConnectionDeps, type Provider, type TestPlan,
 } from "@verity/crm";
 import type { InContext } from "../app.js";
 
 export interface CrmConfig {
   deps: ConnectionDeps;
   publicUrl: string;        // where people open Verity, e.g. https://verity-staging.onrender.com
+  testData?: boolean;       // staging only: allow "Fill my test CRM" for the sandbox company
+}
+
+async function isSandbox(db: Db): Promise<boolean> {
+  return (await db.query<{ sso_org_id: string | null }>("SELECT sso_org_id FROM tenants WHERE id = app_tenant_id()")).rows[0]?.sso_org_id === "sandbox";
 }
 
 const PROVIDERS: Provider[] = ["hubspot", "salesforce"];
@@ -109,7 +114,14 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
         `SELECT c.provider, c.status, c.external_account_id, c.external_account_name, c.scopes, c.connected_at, u.name AS connected_by,
            c.last_synced_at, c.last_error FROM crm_connections c LEFT JOIN users u ON u.id = c.connected_by`)).rows.map((r) => [r.provider, r]));
       const runs = (await db.query("SELECT id, provider, trigger, started_at, finished_at, status, summary, error FROM crm_sync_runs ORDER BY started_at DESC LIMIT 20")).rows;
+      const sandbox = await isSandbox(db);
+      const hs = conns.get("hubspot");
+      const lastFill = (await db.query("SELECT created_at, details FROM audit_log WHERE action = 'crm.test_data' ORDER BY created_at DESC LIMIT 1")).rows[0] ?? null;
       return {
+        testData: crm?.testData && sandbox ? {
+          granted: !!hs?.scopes && HUBSPOT_TEST_DATA_SCOPES.every((sc) => (hs.scopes as string[]).includes(sc)),
+          lastFill,
+        } : null,
         tokenKeyConfigured: !!crm?.deps.tokenKey,
         providers: PROVIDERS.map((p) => ({
           provider: p, name: NAMES[p], configured: !!crm?.deps.providers[p], redirectUri: crm ? redirectUri(crm, p) : null,
@@ -132,8 +144,9 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       await db.query("DELETE FROM oauth_states WHERE created_at < now() - interval '10 minutes'");
       await db.query("INSERT INTO oauth_states (state, tenant_id, user_id, provider, code_verifier) VALUES ($1,$2,app_user_id(),$3,$4)",
         [state, req.ctx.tenantId, provider, pkce?.verifier ?? null]);
+      const extra = provider === "hubspot" && crm.testData && (await isSandbox(db)) ? HUBSPOT_TEST_DATA_SCOPES : [];
       const authorizeUrl = provider === "hubspot"
-        ? hubspotOAuth.authorizeUrl(cfg, redirectUri(crm, provider), state)
+        ? hubspotOAuth.authorizeUrl(cfg, redirectUri(crm, provider), state, extra)
         : salesforceOAuth.authorizeUrl(cfg, redirectUri(crm, provider), state, pkce!.challenge);
       return { authorizeUrl };
     }),
@@ -232,4 +245,42 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       return { ok: true };
     }),
   );
+
+  /**
+   * Staging only: fills the connected HubSpot test account with made-up companies, contacts and deals, then syncs.
+   * Refused outside staging, outside the sandbox company, and for anyone but an admin.
+   */
+  app.post("/integrations/hubspot/test-data", async (req, reply) => {
+    if (!crm?.testData) return reply.code(404).send({ error: "Not available on this server" });
+    const prep = await inContext(req, async (db) => {
+      if (!(await adminOnly(db, reply))) return null;
+      if (!(await isSandbox(db))) { reply.code(403).send({ error: "Test data can only be added from the sandbox company" }); return null; }
+      const conn = (await db.query<{ status: string; scopes: string[] | null }>("SELECT status, scopes FROM crm_connections WHERE provider = 'hubspot'")).rows[0];
+      if (!conn || conn.status === "disconnected") { reply.code(409).send({ error: "Connect HubSpot first" }); return null; }
+      if (!HUBSPOT_TEST_DATA_SCOPES.every((sc) => (conn.scopes ?? []).includes(sc))) {
+        reply.code(409).send({ error: "HubSpot hasn't given Verity permission to create companies and contacts yet. Upload the updated app, then click Disconnect and Connect HubSpot again." });
+        return null;
+      }
+      const me = (await db.query<{ email: string }>("SELECT lower(email) AS email FROM users WHERE id = app_user_id()")).rows[0]!;
+      const owner = (await db.query<{ crm_owner_id: string }>(
+        "SELECT crm_owner_id FROM crm_owners WHERE provider = 'hubspot' AND active ORDER BY (email = $1) DESC, crm_owner_id LIMIT 1", [me.email])).rows[0];
+      if (!owner) { reply.code(409).send({ error: "Run a sync first so Verity knows who owns deals in HubSpot" }); return null; }
+      const runs = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM audit_log WHERE action = 'crm.test_data'")).rows[0]!.n;
+      const adapter = await adapterFor(db, "hubspot", crm.deps);
+      const plan = buildTestPlan(await adapter.listStages(), new Date(), 42 + runs * 7919);
+      return { adapter, plan, ownerId: owner.crm_owner_id, systemUserId: await systemUser(db) };
+    });
+    if (!prep) return;
+    const writer = prep.adapter as unknown as { writeTestPlan?: (plan: TestPlan, ownerId: string) => Promise<{ companies: number; contacts: number; deals: number }> };
+    if (!writer.writeTestPlan) return reply.code(409).send({ error: "This CRM can't create test data" });
+    let created;
+    try {
+      created = await writer.writeTestPlan(prep.plan, prep.ownerId);
+    } catch (err) {
+      return reply.code(502).send({ error: `HubSpot refused part of the test data: ${(err as Error).message}` });
+    }
+    await inContext(req, (db) => audit(db, req.ctx, { actorType: "user", action: "crm.test_data", entityType: "tenant", entityId: req.ctx.tenantId, details: created }));
+    const sync = await runSync(pool, { tenantId: req.ctx.tenantId, provider: "hubspot", systemUserId: prep.systemUserId }, crm.deps, "manual");
+    return { created, sync };
+  });
 };

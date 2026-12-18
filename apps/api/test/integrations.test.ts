@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { SignJWT } from "jose";
 import { createPool } from "@verity/db";
-import type { CrmAdapter, CrmDeal } from "@verity/crm";
+import { encryptTokens, type CrmAdapter, type CrmDeal, type TestPlan } from "@verity/crm";
 import { buildApp } from "../src/app.js";
 import { createAuthenticator } from "../src/auth.js";
 import { ADMIN_URL, APP_URL } from "../../../packages/db/test/env.js";
@@ -15,6 +15,7 @@ let s: Seed;
 let pool: pg.Pool;
 let app: ReturnType<typeof buildApp>;
 let rep1Email = "";
+const written: { plan: TestPlan; ownerId: string }[] = [];
 const as = async (user: keyof Seed["users"]) => ({
   authorization: `Bearer ${await new SignJWT({ org_id: `org_${s.tenantA}` }).setProtectedHeader({ alg: "HS256" }).setSubject(`sso-${s.users[user]}`)
     .setAudience("verity-api").setExpirationTime("5m").sign(new TextEncoder().encode(SECRET))}`,
@@ -23,7 +24,7 @@ const as = async (user: keyof Seed["users"]) => ({
 // A fake HubSpot: token endpoints, plus a CRM with one deal for rep1 and an owner who isn't a Verity user yet.
 const fakeFetch = (async (url: string) => url.endsWith("/introspect") ? json({ hub_id: 4242, hub_domain: "rick-test.hubspot.com" })
   : json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 1800, hub_id: 4242, scopes: ["oauth", "crm.objects.deals.read"] })) as typeof fetch;
-const fakeCrm = (): CrmAdapter => ({
+const fakeCrm = (): CrmAdapter & { writeTestPlan: (plan: TestPlan, ownerId: string) => Promise<unknown> } => ({
   provider: "hubspot",
   async listChangedDeals() {
     const d: CrmDeal = { crmId: "hs-1", name: "HubSpot Test Deal", ownerEmail: rep1Email, amount: 75000, stage: "proposal", closeDate: "2027-03-20",
@@ -35,6 +36,7 @@ const fakeCrm = (): CrmAdapter => ({
   async updateDealAmount() {},
   async updateDealFields() {},
   async listOwners() { return [{ crmOwnerId: "o1", email: rep1Email, name: "Rep One", active: true }, { crmOwnerId: "o2", email: "new.person@example.com", name: "New Person", active: true }]; },
+  async writeTestPlan(plan: TestPlan, ownerId: string) { written.push({ plan, ownerId }); return { companies: plan.companies.length, contacts: 18, deals: 8 }; },
   async listStages() { return [{ id: "presentationscheduled", label: "Presentation scheduled", pipeline: null, probability: 0.6, isClosed: false, isWon: false },
     { id: "closedwon", label: "Closed won", pipeline: null, probability: 1, isClosed: true, isWon: true }]; },
 });
@@ -51,7 +53,7 @@ beforeAll(async () => {
   pool = createPool(APP_URL);
   app = buildApp({
     pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-06T15:00:00Z"),
-    crm: { publicUrl: "https://verity.example", deps: { tokenKey, providers: { hubspot: { clientId: "cid", clientSecret: "secret" } }, fetch: fakeFetch, adapterFor: () => fakeCrm() } },
+    crm: { publicUrl: "https://verity.example", testData: true, deps: { tokenKey, providers: { hubspot: { clientId: "cid", clientSecret: "secret" } }, fetch: fakeFetch, adapterFor: () => fakeCrm() } },
   });
 });
 afterAll(async () => { await app.close(); await pool.end(); });
@@ -129,5 +131,54 @@ describe("connecting HubSpot", () => {
     await admin.connect();
     expect((await admin.query("SELECT encrypted_tokens FROM crm_connections WHERE tenant_id = $1", [s.tenantA])).rows[0].encrypted_tokens).toBeNull();
     await admin.end();
+  });
+});
+
+describe("Fill my test CRM", () => {
+  const sandboxAs = async (user: keyof Seed["users"]) => ({
+    authorization: `Bearer ${await new SignJWT({ org_id: "sandbox" }).setProtectedHeader({ alg: "HS256" }).setSubject(`sso-${s.users[user]}`)
+      .setAudience("verity-api").setExpirationTime("5m").sign(new TextEncoder().encode(SECRET))}`,
+  });
+  const reconnect = async (scopes: string[]) => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query(`UPDATE crm_connections SET status = 'connected', scopes = $2, encrypted_tokens = $3 WHERE tenant_id = $1`,
+      [s.tenantA, scopes, encryptTokens({ accessToken: "a", refreshToken: "r", expiresAt: new Date(Date.now() + 3_600_000).toISOString() }, tokenKey)]);
+    await admin.end();
+  };
+
+  it("is refused outside the sandbox company", async () => {
+    await reconnect(["oauth", "crm.objects.companies.write", "crm.objects.contacts.write"]);
+    expect((await app.inject({ method: "POST", url: "/integrations/hubspot/test-data", headers: await as("admin") })).statusCode).toBe(403);
+    expect((await app.inject({ url: "/integrations", headers: await as("admin") })).json().testData).toBeNull();
+  });
+
+  it("in the sandbox, needs the extra HubSpot permissions, then fills the CRM as the admin's owner and syncs", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query("UPDATE tenants SET sso_org_id = 'sandbox' WHERE id = $1", [s.tenantA]);
+    await admin.query("UPDATE users SET email = $2 WHERE id = $1", [s.users.admin, rep1Email.replace("rep1", "boss")]);
+    await admin.query("UPDATE crm_owners SET email = $2 WHERE tenant_id = $1 AND crm_owner_id = 'o2'", [s.tenantA, rep1Email.replace("rep1", "boss")]);
+    await admin.end();
+    try {
+      await reconnect(["oauth"]);
+      expect((await app.inject({ url: "/integrations", headers: await sandboxAs("admin") })).json().testData).toMatchObject({ granted: false });
+      expect((await app.inject({ method: "POST", url: "/integrations/hubspot/test-data", headers: await sandboxAs("admin") })).statusCode).toBe(409);
+      expect((await app.inject({ method: "POST", url: "/integrations/hubspot/test-data", headers: await sandboxAs("rep1") })).statusCode).toBe(403);
+      const connect = (await app.inject({ method: "POST", url: "/integrations/hubspot/connect", headers: await sandboxAs("admin") })).json();
+      expect(new URL(connect.authorizeUrl).searchParams.get("scope")).toContain("crm.objects.companies.write");
+
+      await reconnect(["oauth", "crm.objects.companies.write", "crm.objects.contacts.write"]);
+      const r = (await app.inject({ method: "POST", url: "/integrations/hubspot/test-data", headers: await sandboxAs("admin") })).json();
+      expect(r.created).toEqual({ companies: 6, contacts: 18, deals: 8 });
+      expect(r.sync.status).toBe("ok");
+      expect(written[0]!.ownerId).toBe("o2");
+      expect((await app.inject({ url: "/integrations", headers: await sandboxAs("admin") })).json().testData.lastFill).not.toBeNull();
+    } finally {
+      const back = new pg.Client({ connectionString: ADMIN_URL });
+      await back.connect();
+      await back.query("UPDATE tenants SET sso_org_id = 'org_' || id::text WHERE id = $1", [s.tenantA]);
+      await back.end();
+    }
   });
 });

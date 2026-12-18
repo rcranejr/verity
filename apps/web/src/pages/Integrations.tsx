@@ -24,7 +24,7 @@ export function Integrations({ me }: { me: Me }) {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const q = useQuery({
-    queryKey: ["integrations"], queryFn: () => api<{ tokenKeyConfigured: boolean; providers: ProviderStatus[] }>("/integrations"),
+    queryKey: ["integrations"], queryFn: () => api<{ tokenKeyConfigured: boolean; providers: ProviderStatus[]; testData: null | { granted: boolean; lastFill: { created_at: string; details: { companies: number; deals: number } } | null } }>("/integrations"),
     refetchInterval: (query) => (query.state.data?.providers.some((p) => p.runs[0]?.status === "running") ? 2000 : false),
   });
   const connect = useMutation({
@@ -33,6 +33,10 @@ export function Integrations({ me }: { me: Me }) {
   });
   const sync = useMutation({
     mutationFn: (p: Provider) => api(`/integrations/${p}/sync`, { method: "POST" }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["integrations"] }); qc.invalidateQueries({ queryKey: ["owners"] }); },
+  });
+  const fill = useMutation({
+    mutationFn: () => api<{ created: { companies: number; contacts: number; deals: number }; sync: { status: string } }>("/integrations/hubspot/test-data", { method: "POST" }),
     onSettled: () => { qc.invalidateQueries({ queryKey: ["integrations"] }); qc.invalidateQueries({ queryKey: ["owners"] }); },
   });
   const disconnect = useMutation({
@@ -44,7 +48,7 @@ export function Integrations({ me }: { me: Me }) {
   if (q.isLoading || !q.data) return <><Skeleton height={80} /><Skeleton height={240} /></>;
   const connectedParam = params.get("connected");
   const errorParam = params.get("error");
-  const err = (connect.error ?? sync.error ?? disconnect.error) as ApiError | null;
+  const err = (connect.error ?? sync.error ?? disconnect.error ?? fill.error) as ApiError | null;
 
   return (
     <>
@@ -122,6 +126,27 @@ export function Integrations({ me }: { me: Me }) {
               </div>
             )}
 
+            {c && p.provider === "hubspot" && q.data.testData && (
+              <div style={{ border: "1px dashed var(--line)", borderRadius: 12, padding: 14, display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+                <div style={{ flex: "1 1 380px" }}>
+                  <div style={{ fontWeight: 600 }}>Fill my test CRM <Pill kind="missing">Staging only</Pill></div>
+                  <div className="note">
+                    Creates 6 made-up companies with buying teams and about 8 deals across your stages, owned by you, in the connected HubSpot test account, then syncs.
+                    {q.data.testData.lastFill && <> Last filled {when(q.data.testData.lastFill.created_at)}; running it again adds another set.</>}
+                  </div>
+                  {!q.data.testData.granted && (
+                    <div className="note" style={{ color: "var(--amber)", marginTop: 4 }}>
+                      Needs two more HubSpot permissions (create companies and contacts). Upload the updated Verity app in HubSpot, then click Disconnect and Connect HubSpot again.
+                    </div>
+                  )}
+                </div>
+                <button className="btn" disabled={!q.data.testData.granted || fill.isPending || me.role !== "admin"}
+                  onClick={() => { if (confirm("Create made-up companies, contacts and deals in the connected HubSpot account? Only do this in a test account.")) fill.mutate(); }}>
+                  {fill.isPending ? "Filling…" : "Fill my test CRM"}
+                </button>
+                {fill.isSuccess && <div className="success" style={{ flexBasis: "100%" }}>Created {fill.data.created.companies} companies, {fill.data.created.contacts} contacts and {fill.data.created.deals} deals in HubSpot, and synced them. Open Deals to see them.</div>}
+              </div>
+            )}
             {c && <Owners provider={p.provider} canEdit={me.role === "admin"} />}
             {c && <StageMapping provider={p.provider} canEdit={me.role === "admin"} />}
           </section>

@@ -96,7 +96,7 @@ const app = buildApp({
   accessCode: process.env.STAGING_ACCESS_CODE || undefined,
   resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); } : undefined,
   prefix: serveWeb ? "/api" : "", webDist: serveWeb ? webDist : undefined,
-  crm: crmDeps ? { deps: crmDeps, publicUrl } : undefined,
+  crm: crmDeps ? { deps: crmDeps, publicUrl, testData: staging } : undefined,
   orgs: process.env.SANDBOX_ADMIN_EMAIL
     ? [{ id: "demo", name: "Demo Co" }, { id: "sandbox", name: process.env.SANDBOX_COMPANY_NAME ?? "Sandbox" }] : undefined,
 });
