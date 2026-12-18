@@ -35,6 +35,12 @@ export interface ChangedActivitiesPage {
   nextCursor: string | null;
 }
 
+export interface CrmOwner { crmOwnerId: string; email: string | null; name: string | null; active: boolean }
+export interface CrmStage { id: string; label: string; pipeline: string | null; probability: number | null; isClosed: boolean; isWon: boolean }
+
+/** Returns an access token. `forceRefresh` is passed after the CRM rejects a token, so it is refreshed even if not yet expired. */
+export type TokenGetter = (forceRefresh?: boolean) => Promise<string>;
+
 export interface ChangedDealsPage {
   deals: CrmDeal[];
   nextCursor: string | null; // null when there are no more pages
@@ -62,6 +68,8 @@ export interface CrmAdapter {
   listChangedDeals(since: Date | null, cursor: string | null, mapping: FieldMapping): Promise<ChangedDealsPage>;
   listChangedActivities(since: Date | null, cursor: string | null): Promise<ChangedActivitiesPage>;
   getPriceBook(): Promise<CrmPriceBookEntry[]>;
+  listOwners(): Promise<CrmOwner[]>;
+  listStages(): Promise<CrmStage[]>;
   updateDealAmount(crmId: string, amount: number): Promise<void>;
   /** Writes approved changes back. `stage` is the CRM's own stage value (already mapped back from Verity's key). */
   updateDealFields(crmId: string, fields: DealFieldUpdate, mapping: FieldMapping): Promise<void>;

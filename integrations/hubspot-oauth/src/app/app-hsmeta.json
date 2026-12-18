@@ -1,0 +1,29 @@
+{
+  "uid": "verity_crm_connection",
+  "type": "app",
+  "config": {
+    "name": "Verity",
+    "description": "Connects a HubSpot account to Verity: syncs deals, companies, owners and activity, and writes back updates the deal owner approves.",
+    "distribution": "private",
+    "auth": {
+      "type": "oauth",
+      "redirectUrls": [
+        "https://verity-staging.onrender.com/api/integrations/hubspot/callback",
+        "http://localhost:5173/api/integrations/hubspot/callback"
+      ],
+      "requiredScopes": [
+        "oauth",
+        "crm.objects.deals.read",
+        "crm.objects.deals.write",
+        "crm.objects.companies.read",
+        "crm.objects.contacts.read",
+        "crm.objects.owners.read"
+      ],
+      "optionalScopes": ["sales-email-read", "e-commerce"],
+      "conditionallyRequiredScopes": []
+    },
+    "permittedUrls": {
+      "fetch": ["https://api.hubapi.com"]
+    }
+  }
+}

@@ -13,6 +13,7 @@ import { callRoutes } from "./routes/calls.js";
 import { adminRoutes } from "./routes/admin.js";
 import { accountRoutes, type Researcher } from "./routes/accounts.js";
 import { moduleRoutes } from "./routes/modules.js";
+import { integrationCallbackRoutes, integrationRoutes, type CrmConfig } from "./routes/integrations.js";
 import type { AiGateway } from "@verity/ai";
 
 declare module "fastify" {
@@ -32,6 +33,8 @@ export interface AppDeps {
   resetDemo?: () => Promise<void>; // staging: rebuild the demo company
   prefix?: string;       // "/api" when the web app is served from the same server
   webDist?: string;      // folder with the built web app
+  crm?: CrmConfig;       // CRM connections (OAuth app credentials and the token encryption key)
+  orgs?: { id: string; name: string }[]; // companies the demo sign-in can open (staging)
 }
 
 /** Runs a handler inside the signed-in user's tenant and permission context. */
@@ -51,12 +54,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.register(async (api) => {
     api.get("/health", async () => ({ ok: true }));
+    api.register(integrationCallbackRoutes, { pool: deps.pool, crm: deps.crm });
 
     if (deps.devSignIn) {
       const devSignIn = deps.devSignIn;
       const gate = deps.accessCode ? createAccessGate(deps.accessCode) : null;
       /** Tells the sign-in page whether this server needs the staging access code. */
-      api.get("/dev/config", async () => ({ accessCodeRequired: !!gate, canResetDemo: !!deps.resetDemo }));
+      api.get("/dev/config", async () => ({ accessCodeRequired: !!gate, canResetDemo: !!deps.resetDemo, orgs: deps.orgs ?? [{ id: "demo", name: "Demo Co" }] }));
       api.post<{ Body: { email?: string; org?: string; accessCode?: string } }>("/dev/sign-in", async (req, reply) => {
         if (gate) {
           const lockedOut = gate.blocked(req.ip);
@@ -66,7 +70,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         }
         const email = req.body?.email?.trim();
         if (!email) return reply.code(400).send({ error: "Email is required" });
-        const token = await devSignIn(email, req.body?.org ?? "demo");
+        const org = req.body?.org ?? "demo";
+        if (deps.orgs && !deps.orgs.some((o) => o.id === org)) return reply.code(400).send({ error: "Unknown company" });
+        const token = await devSignIn(email, org);
         try {
           await deps.authenticate(`Bearer ${token}`);
         } catch {
@@ -110,6 +116,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(adminRoutes, { inContext });
       secured.register(moduleRoutes, { inContext });
       secured.register(accountRoutes, { inContext, gateway: deps.gateway, research: deps.research });
+      secured.register(integrationRoutes, { inContext, pool: deps.pool, crm: deps.crm });
     });
   }, { prefix });
 

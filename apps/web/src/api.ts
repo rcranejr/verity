@@ -15,7 +15,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const token = session.get();
   const res = await fetch(`/api${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) },
+    // Only say the body is JSON when there is one: the server rejects an empty body labelled as JSON.
+    headers: { ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) },
   });
   const body = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {

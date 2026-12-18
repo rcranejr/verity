@@ -31,6 +31,8 @@ const fakeAdapter = (pages: CrmDeal[][], failFirst = 0): CrmAdapter => {
     },
     async listChangedActivities() { return { activities: [], nextCursor: null }; },
     async getPriceBook() { return []; },
+    async listOwners() { return []; },
+    async listStages() { return []; },
     async updateDealAmount() {},
     async updateDealFields() {},
   };

@@ -28,6 +28,16 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY       # optional: leave empty for demo-only; add later for research, recaps and CRM updates
         sync: false
+      - key: CRM_TOKEN_KEY           # encrypts stored CRM access tokens
+        generateValue: true
+      - key: HUBSPOT_CLIENT_ID       # from the Verity app in your HubSpot developer account
+        sync: false
+      - key: HUBSPOT_CLIENT_SECRET
+        sync: false
+      - key: SANDBOX_ADMIN_EMAIL     # creates a second, empty company for connecting your test CRM; you're its admin
+        sync: false
+      - key: SANDBOX_COMPANY_NAME
+        sync: false
 databases:
   - name: verity-staging-db
     postgresMajorVersion: "16"

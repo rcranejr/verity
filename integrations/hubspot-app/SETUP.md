@@ -1,6 +1,6 @@
 # Connect Verity to your HubSpot test account
 
-This creates a private HubSpot app that gives Verity an access token for **one test account only**.
+**Replaced by `../hubspot-oauth/SETUP.md`.** This older single-token app is no longer used; you can delete it in HubSpot.
 It never touches any other HubSpot account. Takes about 15 minutes, once.
 
 This is for building and testing. Real customers will connect with a "Connect HubSpot" button (OAuth), built later.

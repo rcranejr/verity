@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createPool, migrate, seedDemo } from "@verity/db";
+import { createPool, migrate, provisionTenant, seedDemo } from "@verity/db";
+import { startScheduler, type ConnectionDeps } from "@verity/crm";
 import { AiGateway, researchCompany, type ResearchClient } from "@verity/ai";
 import { buildApp } from "./app.js";
 import { createAuthenticator, createDevSignIn } from "./auth.js";
@@ -19,6 +20,23 @@ if (adminUrl && process.env.AUTO_MIGRATE === "true") {
   const applied = await migrate(adminUrl, appPassword);
   console.log(applied.length ? `Applied migrations: ${applied.join(", ")}` : "Database is up to date");
   if (process.env.SEED_DEMO === "true") await seedDemo(adminUrl);
+  // A second, empty company for connecting a real (test) CRM, separate from the demo company.
+  if (process.env.SANDBOX_ADMIN_EMAIL) await ensureSandbox(adminUrl, process.env.SANDBOX_ADMIN_EMAIL, process.env.SANDBOX_COMPANY_NAME ?? "Sandbox");
+}
+
+async function ensureSandbox(url: string, email: string, name: string) {
+  const { default: pg } = await import("pg");
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    const exists = (await c.query("SELECT 1 FROM tenants WHERE sso_org_id = 'sandbox'")).rowCount;
+    if (!exists) {
+      await provisionTenant(url, { name, ssoOrgId: "sandbox", admin: { email: email.toLowerCase(), name: email.split("@")[0]!, ssoSubject: email.toLowerCase() } });
+      console.log(`Created the sandbox company "${name}" with admin ${email}`);
+    }
+  } finally {
+    await c.end();
+  }
 }
 /** The app connects as the low-privilege verity_app role. On a host that gives one admin URL, derive it from that. */
 function appDatabaseUrl(): string {
@@ -54,6 +72,20 @@ const research = anthropic
   ? (db: Parameters<typeof researchCompany>[2], ctx: Parameters<typeof researchCompany>[3], company: { name: string; website: string | null }) =>
       researchCompany(anthropic as unknown as ResearchClient, aiConfig, db, ctx, company)
   : undefined;
+// CRM connections: OAuth app credentials per CRM, and the key that encrypts stored tokens.
+const publicUrl = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:5173").replace(/\/$/, "");
+const tokenKey = process.env.CRM_TOKEN_KEY;
+const crmDeps: ConnectionDeps | undefined = tokenKey ? {
+  tokenKey,
+  providers: {
+    ...(process.env.HUBSPOT_CLIENT_ID && process.env.HUBSPOT_CLIENT_SECRET
+      ? { hubspot: { clientId: process.env.HUBSPOT_CLIENT_ID, clientSecret: process.env.HUBSPOT_CLIENT_SECRET } } : {}),
+    ...(process.env.SALESFORCE_CLIENT_ID && process.env.SALESFORCE_CLIENT_SECRET
+      ? { salesforce: { clientId: process.env.SALESFORCE_CLIENT_ID, clientSecret: process.env.SALESFORCE_CLIENT_SECRET, loginUrl: process.env.SALESFORCE_LOGIN_URL } } : {}),
+  },
+} : undefined;
+if (crmDeps) startScheduler(pool, crmDeps, Number(process.env.SYNC_INTERVAL_MINUTES ?? 15));
+
 const webDist = process.env.WEB_DIST ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
 // Deployed (staging or production), one server hosts both the web app and the API under /api.
 // In local development Vite serves the web app, so the API stays at the root.
@@ -64,5 +96,8 @@ const app = buildApp({
   accessCode: process.env.STAGING_ACCESS_CODE || undefined,
   resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); } : undefined,
   prefix: serveWeb ? "/api" : "", webDist: serveWeb ? webDist : undefined,
+  crm: crmDeps ? { deps: crmDeps, publicUrl } : undefined,
+  orgs: process.env.SANDBOX_ADMIN_EMAIL
+    ? [{ id: "demo", name: "Demo Co" }, { id: "sandbox", name: process.env.SANDBOX_COMPANY_NAME ?? "Sandbox" }] : undefined,
 });
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: "0.0.0.0" });

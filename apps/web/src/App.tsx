@@ -9,6 +9,7 @@ import { DealRoom } from "./pages/DealRoom";
 import { Forecast } from "./pages/Forecast";
 import { TeamForecast } from "./pages/TeamForecast";
 import { Today } from "./pages/Today";
+import { Integrations } from "./pages/Integrations";
 import { MeetingBrief } from "./pages/MeetingBrief";
 import { FollowUp } from "./pages/FollowUp";
 import { Users } from "./pages/Users";
@@ -42,6 +43,7 @@ export function App() {
         <Route path="/forecast" element={<Forecast />} />
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
+        <Route path="/admin/integrations" element={<Integrations me={me.data} />} />
         <Route path="/today" element={<Today />} />
         <Route path="/meetings/:id" element={<MeetingBrief />} />
         <Route path="/follow-ups/:id" element={<FollowUp />} />

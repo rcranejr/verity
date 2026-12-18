@@ -33,6 +33,11 @@ Use your personal accounts only. Never connect your employer's CRM, email or dat
 | `VERITY_APP_PASSWORD` | Random. The app connects as a separate low-privilege user that can never see across companies |
 | `AUTH_DEV_SECRET` | Random. Signs demo sign-in tokens |
 
+## Connecting a CRM
+
+Follow `integrations/hubspot-oauth/SETUP.md`. It adds a second, empty company (the sandbox) for your test CRM, so the demo company stays clean.
+Salesforce uses the same screen once its app credentials are added (an External Client App in a free Developer Edition org).
+
 ## Moving to AWS later
 
 The same Docker image runs on AWS (ECS/Fargate with RDS Postgres). Only the environment variables change, plus real single sign-on

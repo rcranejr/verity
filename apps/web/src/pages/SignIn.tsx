@@ -17,8 +17,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [accessCode, setAccessCode] = useState("");
+  const [org, setOrg] = useState("demo");
+  const pickOrg = (id: string) => { setOrg(id); if (id !== "demo") setEmail(""); else setEmail("jordan@demo.verity"); };
   const [resetDone, setResetDone] = useState(false);
-  const config = useQuery({ queryKey: ["dev-config"], queryFn: () => api<{ accessCodeRequired: boolean; canResetDemo: boolean }>("/dev/config"), retry: false });
+  const config = useQuery({ queryKey: ["dev-config"], queryFn: () => api<{ accessCodeRequired: boolean; canResetDemo: boolean; orgs: { id: string; name: string }[] }>("/dev/config"), retry: false });
   const needsCode = !!config.data?.accessCodeRequired;
   const resetDemo = async () => {
     setBusy(true); setError(null);
@@ -29,7 +31,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
     if (needsCode && !accessCode.trim()) { setError("Enter the access code first."); return; }
     setBusy(true); setError(null);
     try {
-      const { token } = await api<{ token: string }>("/dev/sign-in", { method: "POST", body: JSON.stringify({ email: address, accessCode: accessCode || undefined }) });
+      const { token } = await api<{ token: string }>("/dev/sign-in", { method: "POST", body: JSON.stringify({ email: address, org, accessCode: accessCode || undefined }) });
       onSignedIn(token);
     } catch (err) {
       setError(err instanceof ApiError && err.status === 404 ? "Development sign-in is turned off on this server." : (err as Error).message);
@@ -55,12 +57,17 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
         <form onSubmit={submit} style={{ width: "min(400px, 100%)", display: "flex", flexDirection: "column", gap: 16 }}>
           <h1 style={{ fontSize: 26 }}>Sign in</h1>
           <div className="note">Production sign-in uses your company's single sign-on. This {needsCode ? "staging site" : "development build"} signs in to the demo company.</div>
+          {(config.data?.orgs.length ?? 0) > 1 && (
+            <div className="seg" role="tablist" aria-label="Company">
+              {config.data!.orgs.map((o) => <button type="button" key={o.id} role="tab" aria-selected={org === o.id} onClick={() => pickOrg(o.id)}>{o.name}</button>)}
+            </div>
+          )}
           {needsCode && (
             <label className="field">Access code
               <input type="password" autoComplete="current-password" value={accessCode} onChange={(e) => setAccessCode(e.target.value)} placeholder="From your Render settings" />
             </label>
           )}
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {org === "demo" && <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {DEMO.map(([e, name, role]) => (
               <button type="button" key={e} disabled={busy} onClick={() => signIn(e)} className="card"
                 style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", textAlign: "left", cursor: "pointer" }}>
@@ -69,16 +76,16 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
                 <span style={{ color: "var(--muted)" }}>→</span>
               </button>
             ))}
-          </div>
+          </div>}
           <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>
-            Or enter an email
+            {org === "demo" ? "Or enter an email" : "Your email"}
             <div style={{ display: "flex", gap: 8 }}>
               <input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" style={{ flex: 1 }} />
               <button className="btn primary" disabled={busy}>Sign in</button>
             </div>
           </label>
           {error && <div className="error" role="alert">{error}</div>}
-          {config.data?.canResetDemo && (
+          {config.data?.canResetDemo && org === "demo" && (
             <div className="note">
               Demo dates are set when the demo is built. {resetDone ? <b style={{ color: "var(--green)" }}>Demo rebuilt for today.</b> :
                 <button type="button" className="btn" style={{ marginTop: 6 }} disabled={busy} onClick={resetDemo}>Rebuild demo for today</button>}

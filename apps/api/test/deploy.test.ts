@@ -31,7 +31,7 @@ describe("one deployable unit", () => {
 
 describe("staging access code", () => {
   it("tells the sign-in page a code is needed, and rejects sign-in without it", async () => {
-    expect((await app.inject({ url: "/api/dev/config" })).json()).toEqual({ accessCodeRequired: true, canResetDemo: false });
+    expect((await app.inject({ url: "/api/dev/config" })).json()).toEqual({ accessCodeRequired: true, canResetDemo: false, orgs: [{ id: "demo", name: "Demo Co" }] });
     const r = await app.inject({ method: "POST", url: "/api/dev/sign-in", payload: { email: "jordan@demo.verity", accessCode: "wrong" }, remoteAddress: "10.0.0.1" });
     expect(r.statusCode).toBe(403);
     // The right code gets past the gate (this test server has no users, so sign-in then fails normally).

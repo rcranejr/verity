@@ -1,4 +1,4 @@
-import { CrmHttpError, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
+import { CrmHttpError, type CrmOwner, type CrmStage, type TokenGetter, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
 
 const BASE = "https://api.hubapi.com";
 
@@ -6,15 +6,20 @@ const BASE = "https://api.hubapi.com";
 export class HubSpotAdapter implements CrmAdapter {
   readonly provider = "hubspot" as const;
   private owners = new Map<string, string>();
-  constructor(private getToken: () => Promise<string>) {}
+  constructor(private getToken: TokenGetter, private f: typeof fetch = fetch) {}
 
-  private async call<T>(path: string, init?: RequestInit): Promise<T> {
-    const res = await fetch(`${BASE}${path}`, {
+  /** One HubSpot request. A rejected token is refreshed and the request retried once. */
+  private async call<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
+    const res = await this.f(`${BASE}${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${await this.getToken()}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
+      headers: { Authorization: `Bearer ${await this.getToken(retried)}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
     });
-    if (!res.ok) throw new CrmHttpError(res.status, `HubSpot ${res.status}`, Number(res.headers.get("retry-after")) || undefined);
-    return (await res.json()) as T;
+    if (res.status === 401 && !retried) return this.call<T>(path, init, true);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({})) as { message?: string; category?: string };
+      throw new CrmHttpError(res.status, `HubSpot ${res.status}${body.category ? ` ${body.category}` : ""}${body.message ? `: ${body.message}` : ""}`, Number(res.headers.get("retry-after")) || undefined);
+    }
+    return (res.status === 204 ? null : await res.json()) as T;
   }
 
   private async ownerEmail(id: string | undefined): Promise<string> {
@@ -37,14 +42,33 @@ export class HubSpotAdapter implements CrmAdapter {
     };
     type R = { results: { id: string; properties: Record<string, string | null> }[]; paging?: { next?: { after: string } } };
     const page = await this.call<R>("/crm/v3/objects/deals/search", { method: "POST", body: JSON.stringify(body) });
+    // Each deal's company becomes its Verity account.
+    const companyOf = new Map<string, string>();
+    const companyName = new Map<string, string>();
+    if (page.results.length) {
+      type A = { results: { from: { id: string }; to: { toObjectId: number | string }[] }[] };
+      const assoc = await this.call<A>("/crm/v4/associations/deals/companies/batch/read", {
+        method: "POST", body: JSON.stringify({ inputs: page.results.map((r) => ({ id: r.id })) }),
+      });
+      for (const a of assoc.results) if (a.to[0]) companyOf.set(a.from.id, String(a.to[0].toObjectId));
+      const ids = [...new Set(companyOf.values())];
+      if (ids.length) {
+        type C = { results: { id: string; properties: { name?: string | null } }[] };
+        const companies = await this.call<C>("/crm/v3/objects/companies/batch/read", {
+          method: "POST", body: JSON.stringify({ properties: ["name"], inputs: ids.map((id) => ({ id })) }),
+        });
+        for (const c of companies.results) companyName.set(c.id, c.properties.name ?? "Unnamed company");
+      }
+    }
     const deals = [];
     for (const r of page.results) {
       const p = r.properties;
+      const companyId = companyOf.get(r.id) ?? null;
       deals.push({
         crmId: r.id, name: p.dealname ?? "", ownerEmail: await this.ownerEmail(p.hubspot_owner_id ?? undefined),
         amount: Number(p[amountField] ?? 0), stage: mapping.stages?.[p.dealstage ?? ""] ?? p.dealstage ?? "",
         closeDate: p.closedate?.slice(0, 10) ?? null, isClosed: p.hs_is_closed === "true", isWon: p.hs_is_closed_won === "true",
-        accountCrmId: null, accountName: null,
+        accountCrmId: companyId ? `company:${companyId}` : null, accountName: companyId ? companyName.get(companyId) ?? null : null,
       });
     }
     return { deals, nextCursor: page.paging?.next?.after ?? null };
@@ -112,5 +136,30 @@ export class HubSpotAdapter implements CrmAdapter {
     if (f.amount !== undefined) properties[mapping.amountField ?? "amount"] = String(f.amount);
     if (f.nextStep !== undefined) properties.hs_next_step = f.nextStep;
     await this.call(`/crm/v3/objects/deals/${crmId}`, { method: "PATCH", body: JSON.stringify({ properties }) });
+  }
+
+  async listOwners(): Promise<CrmOwner[]> {
+    type R = { results: { id: string; email?: string; firstName?: string; lastName?: string; archived?: boolean }[]; paging?: { next?: { after: string } } };
+    const out: CrmOwner[] = [];
+    let after: string | undefined;
+    do {
+      const r = await this.call<R>(`/crm/v3/owners?limit=100${after ? `&after=${after}` : ""}`);
+      for (const o of r.results) {
+        out.push({ crmOwnerId: o.id, email: o.email ?? null, name: [o.firstName, o.lastName].filter(Boolean).join(" ") || null, active: !o.archived });
+        if (o.email) this.owners.set(o.id, o.email);
+      }
+      after = r.paging?.next?.after;
+    } while (after);
+    return out;
+  }
+
+  async listStages(): Promise<CrmStage[]> {
+    type R = { results: { id: string; label: string; stages: { id: string; label: string; metadata?: { probability?: string; isClosed?: string } }[] }[] };
+    const r = await this.call<R>("/crm/v3/pipelines/deals");
+    return r.results.flatMap((p) => p.stages.map((st) => {
+      const probability = st.metadata?.probability !== undefined ? Number(st.metadata.probability) : null;
+      const isClosed = st.metadata?.isClosed === "true";
+      return { id: st.id, label: st.label, pipeline: r.results.length > 1 ? p.label : null, probability, isClosed, isWon: isClosed && probability === 1 };
+    }));
   }
 }
