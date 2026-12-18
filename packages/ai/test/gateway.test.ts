@@ -59,7 +59,7 @@ describe("AI gateway", () => {
     const row = await withContext(pool, ctx, async (db) =>
       (await db.query("SELECT e.source_ref, e.speaker, e.created_by, a.cost_usd, a.prompt_version FROM evidence e JOIN ai_calls a ON a.id = e.ai_call_id WHERE e.deal_id = $1 AND e.created_by = 'ai'", [s.deals.rep1])).rows[0],
     );
-    expect(row).toMatchObject({ source_ref: "call:discovery-1@12:41", speaker: "Dana Ortiz", created_by: "ai", prompt_version: 1 });
+    expect(row).toMatchObject({ source_ref: "call:discovery-1@12:41", speaker: "Dana Ortiz", created_by: "ai", prompt_version: 2 });
     expect(Number(row.cost_usd)).toBeCloseTo(0.0135, 6); // 2000 in at $3/M + 500 out at $15/M
   });
 

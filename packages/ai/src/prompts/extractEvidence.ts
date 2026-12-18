@@ -24,13 +24,13 @@ const item = z.object({
   at: z.string(),
   summary: z.string().min(1),
 });
-const output = z.object({ evidence: z.array(item) });
+const output = z.object({ evidence: z.preprocess((v) => v ?? [], z.array(item)) });
 export type ExtractEvidenceOutput = z.infer<typeof output>;
 
 /** v1: finds buyer statements that answer (or contradict) each Deal Truth question. */
 export const extractEvidenceV1: PromptDef<ExtractEvidenceInput, ExtractEvidenceOutput> = {
   id: "extract_evidence",
-  version: 1,
+  version: 2,
   maxTokens: 4000,
   system: [
     "You extract sales deal evidence from a conversation transcript.",
@@ -39,7 +39,10 @@ export const extractEvidenceV1: PromptDef<ExtractEvidenceInput, ExtractEvidenceO
     "Mark an item 'contradicted' when a buyer says something that conflicts with what the rep entered in the CRM.",
     "Every quote must be copied exactly from a single transcript line, with that line's speaker and timestamp.",
     "If nothing in the transcript answers a question, leave it out. Never infer, guess or paraphrase into a quote.",
-    'Reply with JSON only: {"evidence":[{"questionKey","status","quote","speaker","at","summary"}]}.',
+    "If nothing in the transcript is evidence, return an empty list.",
+    "Reply with one JSON object only, no other text, in exactly this shape:",
+    JSON.stringify({ evidence: [{ questionKey: "why_now", status: "verified", quote: "exact words from one buyer line", speaker: "Dana Ortiz", at: "12:41", summary: "..." }] }),
+    `questionKey is one of ${QUESTION_KEYS.join(", ")}. status is verified or contradicted.`,
   ].join("\n"),
   render(input) {
     const questions = QUESTIONS.map((q) => `- ${q.key}: ${q.label}`).join("\n");

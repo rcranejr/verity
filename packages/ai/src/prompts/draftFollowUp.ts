@@ -12,6 +12,7 @@ export interface DraftFollowUpInput {
   lines: TranscriptLine[];
 }
 
+const optStr = z.preprocess((v) => (v === undefined || v === "" ? null : v), z.string().nullable());
 const update = z.object({
   field: z.enum(["close_date", "stage", "amount", "next_step"]),
   value: z.string().min(1),
@@ -24,16 +25,22 @@ const output = z.object({
   recap: z.object({
     subject: z.string().min(1).max(200),
     body: z.string().min(1),
-    nextSteps: z.array(z.object({ text: z.string().min(1), owner: z.string(), due: z.string().nullable() })),
+    nextSteps: z.preprocess((v) => v ?? [], z.array(z.preprocess(
+      (x) => (typeof x === "string" ? { text: x } : x),
+      z.object({ text: z.string().min(1), owner: z.preprocess((v) => v ?? "", z.string()), due: optStr }),
+    ))),
   }),
-  crmUpdates: z.array(update),
+  crmUpdates: z.preprocess((v) => v ?? [], z.array(z.preprocess(
+    (x) => (x && typeof x === "object" && "value" in x && typeof (x as { value: unknown }).value === "number" ? { ...x, value: String((x as { value: number }).value) } : x),
+    update,
+  ))),
 });
 export type DraftFollowUpOutput = z.infer<typeof output>;
 
 /** v1: drafts the recap email a rep sends after a meeting, and proposes CRM field updates backed by quotes. */
 export const draftFollowUpV1: PromptDef<DraftFollowUpInput, DraftFollowUpOutput> = {
   id: "draft_follow_up",
-  version: 1,
+  version: 2,
   maxTokens: 3000,
   system: [
     "You write the follow-up recap email a salesperson sends after a meeting, and propose CRM updates.",
@@ -42,7 +49,13 @@ export const draftFollowUpV1: PromptDef<DraftFollowUpInput, DraftFollowUpOutput>
     "CRM updates: only when the transcript clearly supports a change to the close date, stage, amount or next step.",
     "Each update must quote, word for word, one transcript line that supports it, with that line's speaker and timestamp.",
     "Close dates are YYYY-MM-DD. Amounts are plain numbers. Stages must be one of the stage keys given.",
-    'Reply with JSON only: {"recap":{"subject","body","nextSteps":[{"text","owner","due"}]},"crmUpdates":[{"field","value","reason","quote","speaker","at"}]}.',
+    "If nothing supports a CRM update, return an empty crmUpdates list.",
+    "Reply with one JSON object only, no other text, in exactly this shape:",
+    JSON.stringify({
+      recap: { subject: "...", body: "Hi Tom,\n\n...", nextSteps: [{ text: "Send pricing for 40 stores", owner: "Jordan Reyes", due: "2027-01-08 or null" }] },
+      crmUpdates: [{ field: "close_date", value: "2027-01-15", reason: "...", quote: "exact words from one line", speaker: "Tom Reed", at: "33:40" }],
+    }),
+    "field is one of close_date, stage, amount or next_step.",
   ].join("\n"),
   render(input) {
     const stages = input.stages.map((s) => `${s.key} (${s.label})`).join(", ");
