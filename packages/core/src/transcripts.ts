@@ -57,6 +57,7 @@ export function parseVtt(vtt: string): ParsedLine[] {
 
 /** Seller-side if the speaker matches one of our own people; everyone else on the call is the buyer side. */
 export function assignSides(lines: ParsedLine[], sellerNames: string[]): (ParsedLine & { side: "buyer" | "seller" })[] {
-  const sellers = new Set(sellerNames.map((n) => n.trim().toLowerCase()));
-  return lines.map((l) => ({ ...l, side: sellers.has(l.speaker.toLowerCase()) ? "seller" : "buyer" }));
+  const norm = (n: string) => n.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+  const sellers = new Set(sellerNames.map(norm));
+  return lines.map((l) => ({ ...l, side: sellers.has(norm(l.speaker)) ? "seller" : "buyer" }));
 }

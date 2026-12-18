@@ -56,6 +56,13 @@ export async function syncOwners(db: Db, ctx: RequestContext, adapter: CrmAdapte
       `INSERT INTO crm_owners (tenant_id, provider, crm_owner_id, email, name, active, synced_at) VALUES ($1,$2,$3,$4,$5,$6,now())
        ON CONFLICT (tenant_id, provider, crm_owner_id) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, active = EXCLUDED.active, synced_at = now()`,
       [ctx.tenantId, adapter.provider, o.crmOwnerId, o.email?.toLowerCase() ?? null, o.name, o.active]);
+    // A user created with only an email gets the name from their email ("rcranejr"). Use the CRM's real name instead,
+    // so call transcripts ("Rick Crane") are matched to the right side.
+    if (o.email && o.name?.trim()) {
+      await db.query(
+        "UPDATE users SET name = $2 WHERE lower(email) = lower($1) AND NOT is_system AND name = split_part(email, '@', 1)",
+        [o.email, o.name.trim()]);
+    }
   }
   return owners.length;
 }

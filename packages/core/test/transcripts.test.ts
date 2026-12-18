@@ -47,3 +47,10 @@ describe("transcript import", () => {
     expect(parseVtt("WEBVTT\n\nNOTE nothing here")).toEqual([]);
   });
 });
+
+describe("seller matching", () => {
+  it("ignores case, punctuation and extra spaces in speaker names", () => {
+    const lines = assignSides([{ seq: 0, atSeconds: 1, atLabel: "0:01", speaker: "RIck  Crane", text: "Hi" }, { seq: 1, atSeconds: 2, atLabel: "0:02", speaker: "Dana Ortiz", text: "Hello" }], ["Rick Crane."]);
+    expect(lines.map((l) => l.side)).toEqual(["seller", "buyer"]);
+  });
+});

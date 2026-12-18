@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { createPool, withContext } from "@verity/db";
-import { CrmHttpError, pushApprovedUpdates, syncActivities, syncDeals, type CrmAdapter, type CrmDeal } from "../src/index.js";
+import { CrmHttpError, pushApprovedUpdates, syncOwners, syncActivities, syncDeals, type CrmAdapter, type CrmDeal } from "../src/index.js";
 import { ADMIN_URL, APP_URL } from "../../db/test/env.js";
 import { seed, type Seed } from "../../db/test/seed.js";
 
@@ -124,5 +124,18 @@ describe("CRM sync", () => {
     const adapter: CrmAdapter = { ...fakeAdapter([[]]), async listChangedDeals(since) { asked = since; return { deals: [], nextCursor: null }; } };
     await withContext(pool, ctx, (db) => syncDeals(db, ctx, adapter, async () => {}));
     expect(asked!.toISOString()).toBe("2027-01-06T14:30:00.000Z");
+  });
+
+  it("gives a user created from an email their real name from the CRM, so transcripts match them", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const sys = (await admin.query("SELECT id FROM users WHERE tenant_id = $1 AND is_system", [s.tenantA])).rows[0].id;
+    await admin.query("INSERT INTO users (tenant_id, email, name, role) VALUES ($1, 'rcranejr@example.com', 'rcranejr', 'admin')", [s.tenantA]);
+    await admin.end();
+    const ctx = { tenantId: s.tenantA, userId: sys };
+    const adapter: CrmAdapter = { ...fakeAdapter([[]]), async listOwners() { return [{ crmOwnerId: "9", email: "RCraneJr@example.com", name: "Rick Crane", active: true }]; } };
+    await withContext(pool, ctx, (db) => syncOwners(db, ctx, adapter));
+    const name = await withContext(pool, ctx, async (db) => (await db.query("SELECT name FROM users WHERE email = 'rcranejr@example.com'")).rows[0].name);
+    expect(name).toBe("Rick Crane");
   });
 });
