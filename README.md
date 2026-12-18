@@ -33,7 +33,7 @@ This repository holds the **Foundation** (weeks 1–3 of the build plan): the en
 
 ## Tests
 
-114 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
+109 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
 
 ## Running locally (for engineers)
 
