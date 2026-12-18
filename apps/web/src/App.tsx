@@ -1,0 +1,47 @@
+import { useEffect, useState } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, session, type Me } from "./api";
+import { Shell } from "./components/Shell";
+import { SignIn } from "./pages/SignIn";
+import { Deals } from "./pages/Deals";
+import { DealRoom } from "./pages/DealRoom";
+import { Forecast } from "./pages/Forecast";
+import { Users } from "./pages/Users";
+import { ComingSoon } from "./pages/ComingSoon";
+
+export function App() {
+  const [token, setToken] = useState(session.get());
+  const qc = useQueryClient();
+  useEffect(() => {
+    const out = () => { setToken(null); qc.clear(); };
+    window.addEventListener("verity:signed-out", out);
+    return () => window.removeEventListener("verity:signed-out", out);
+  }, [qc]);
+
+  const me = useQuery({ queryKey: ["me", token], queryFn: () => api<Me>("/me"), enabled: !!token });
+
+  if (!token) return <SignIn onSignedIn={(t) => { session.set(t); setToken(t); }} />;
+  if (me.isLoading) return <div style={{ padding: 40 }}>Loading…</div>;
+  if (!me.data) return <SignIn onSignedIn={(t) => { session.set(t); setToken(t); }} />;
+
+  const signOut = () => { session.clear(); setToken(null); qc.clear(); };
+  return (
+    <Shell me={me.data} onSignOut={signOut}>
+      <Routes>
+        <Route path="/" element={<Navigate to="/deals" replace />} />
+        <Route path="/deals" element={<Deals />} />
+        <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
+        <Route path="/forecast" element={<Forecast />} />
+        <Route path="/admin/users" element={<Users me={me.data} />} />
+        <Route path="/today" element={<ComingSoon title="Today" week="10" />} />
+        <Route path="/accounts" element={<ComingSoon title="Account Planning" week="4–5" />} />
+        <Route path="/team-forecast" element={<ComingSoon title="Team forecast" week="8–9" />} />
+        <Route path="/proposals" element={<ComingSoon title="Proposal builder" week="12–13" />} />
+        <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
+        <Route path="/coaching" element={<ComingSoon title="Manager Hub" week="11" />} />
+        <Route path="*" element={<ComingSoon title="Page not found" />} />
+      </Routes>
+    </Shell>
+  );
+}

@@ -153,3 +153,16 @@ describe("admin user management", () => {
     expect((await app.inject({ url: "/me", headers })).statusCode).toBe(401);
   });
 });
+
+describe("development sign-in", () => {
+  it("doesn't exist unless explicitly enabled", async () => {
+    expect((await app.inject({ method: "POST", url: "/dev/sign-in", payload: { email: "x@y.z" } })).statusCode).toBe(404);
+  });
+  it("when enabled, only signs in real active users", async () => {
+    const { createDevSignIn } = await import("../src/auth.js");
+    const cfg = { audience: "verity-api", devSecret: SECRET };
+    const dev = buildApp({ pool, authenticate: createAuthenticator(cfg, pool), devSignIn: createDevSignIn(cfg) });
+    expect((await dev.inject({ method: "POST", url: "/dev/sign-in", payload: { email: "nobody@example.com" } })).statusCode).toBe(401);
+    await dev.close();
+  });
+});

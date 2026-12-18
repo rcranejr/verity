@@ -9,7 +9,8 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (a
   /** Deals the user may see, each with its truth score. */
   app.get("/deals", (req) =>
     inContext(req, async (db) => {
-      const deals = (await db.query("SELECT id, name, owner_id, amount, stage, close_date, is_closed, is_won FROM deals ORDER BY amount DESC")).rows;
+      const deals = (await db.query(`SELECT d.id, d.name, d.owner_id, u.name AS owner_name, d.amount, d.stage, d.close_date, d.is_closed, d.is_won
+        FROM deals d JOIN users u ON u.id = d.owner_id ORDER BY d.is_closed, d.amount DESC`)).rows;
       const truth = await truthForDeals(db, deals.map((d) => d.id), await loadWeights(db));
       return deals.map((d) => ({ ...d, amount: Number(d.amount), truthScore: truth.get(d.id)!.score }));
     }),
@@ -20,15 +21,16 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (a
     inContext(req, async (db) => {
       const id = z.string().uuid().safeParse(req.params.id);
       if (!id.success) return reply.code(400).send({ error: "Invalid deal ID" });
-      const deal = (await db.query("SELECT * FROM deals WHERE id = $1", [id.data])).rows[0];
+      const deal = (await db.query("SELECT d.*, u.name AS owner_name FROM deals d JOIN users u ON u.id = d.owner_id WHERE d.id = $1", [id.data])).rows[0];
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
       const truth = (await truthForDeals(db, [deal.id], await loadWeights(db))).get(deal.id)!;
       const evidence = (await db.query(
         `SELECT id, question_key, status, source_type, source_ref, source_url, speaker, quote, summary, occurred_at, created_by
          FROM evidence WHERE deal_id = $1 ORDER BY occurred_at DESC`, [deal.id],
       )).rows;
+      const calls = (await db.query("SELECT id, source, title, occurred_at FROM calls WHERE deal_id = $1 ORDER BY occurred_at DESC", [deal.id])).rows;
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
-      return { deal: { ...deal, amount: Number(deal.amount) }, truth, evidence };
+      return { deal: { ...deal, amount: Number(deal.amount) }, truth, evidence, calls };
     }),
   );
 

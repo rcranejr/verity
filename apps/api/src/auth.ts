@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { SignJWT, createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import type pg from "pg";
 import type { RequestContext } from "@verity/db";
 
@@ -35,4 +35,17 @@ export function createAuthenticator(cfg: AuthConfig, pool: pg.Pool) {
     if (!rows[0]) throw new AuthError("No active Verity user for this sign-in");
     return { tenantId: rows[0].tenant_id, userId: rows[0].user_id };
   };
+}
+
+/**
+ * Development only: issues a short-lived token so you can sign in to a demo company by email.
+ * Never available in production or without AUTH_DEV_SECRET. In production, sign-in goes through the SSO provider.
+ */
+export function createDevSignIn(cfg: AuthConfig) {
+  if (!cfg.devSecret || process.env.NODE_ENV === "production") return undefined;
+  const key = new TextEncoder().encode(cfg.devSecret);
+  return (email: string, org: string) =>
+    new SignJWT({ org_id: org }).setProtectedHeader({ alg: "HS256" }).setSubject(email.toLowerCase())
+      .setAudience(cfg.audience).setIssuedAt().setExpirationTime("8h")
+      .setIssuer(cfg.issuer ?? "verity-dev").sign(key);
 }

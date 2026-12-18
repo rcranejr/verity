@@ -36,6 +36,16 @@ describe("truth score", () => {
     expect(q.value).toBeLessThan(0.5);
   });
 
+  it("a rep's later claim can't clear a buyer's contradiction; only a buyer can", () => {
+    const ev: EvidenceItem[] = [
+      { questionKey: "process", status: "contradicted", occurredAt: daysAgo(10) },
+      { questionKey: "process", status: "claimed", occurredAt: daysAgo(4) },
+    ];
+    expect(computeTruthScore(ev, undefined, now).questions.find((x) => x.key === "process")!.status).toBe("at_risk");
+    ev.push({ questionKey: "process", status: "verified", occurredAt: daysAgo(1) });
+    expect(computeTruthScore(ev, undefined, now).questions.find((x) => x.key === "process")!.status).toBe("verified");
+  });
+
   it("gives old evidence less weight, but never below the floor", () => {
     const fresh = computeTruthScore([{ questionKey: "worth", status: "verified", occurredAt: now }], undefined, now);
     const old = computeTruthScore([{ questionKey: "worth", status: "verified", occurredAt: daysAgo(400) }], undefined, now);

@@ -8,7 +8,9 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "migrate": "pnpm --filter @verity/db migrate",
-    "dev": "pnpm --filter @verity/api dev"
+    "dev": "pnpm --filter @verity/api dev",
+    "seed:demo": "pnpm --filter @verity/db seed:demo",
+    "dev:web": "pnpm --filter @verity/web dev"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

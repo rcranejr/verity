@@ -20,6 +20,7 @@ export interface AppDeps {
   authenticate: (authorization: string | undefined) => Promise<RequestContext>;
   now?: () => Date;
   gateway?: AiGateway; // when absent, transcripts are stored without AI extraction
+  devSignIn?: (email: string, org: string) => Promise<string>; // development only
 }
 
 /** Runs a handler inside the signed-in user's tenant and permission context. */
@@ -31,6 +32,21 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const now = deps.now ?? (() => new Date());
 
   app.get("/health", async () => ({ ok: true }));
+
+  if (deps.devSignIn) {
+    const devSignIn = deps.devSignIn;
+    app.post<{ Body: { email?: string; org?: string } }>("/dev/sign-in", async (req, reply) => {
+      const email = req.body?.email?.trim();
+      if (!email) return reply.code(400).send({ error: "Email is required" });
+      const token = await devSignIn(email, req.body?.org ?? "demo");
+      try {
+        await deps.authenticate(`Bearer ${token}`);
+      } catch {
+        return reply.code(401).send({ error: "No active user with that email in this company" });
+      }
+      return { token };
+    });
+  }
 
   app.register(async (secured) => {
     secured.addHook("onRequest", async (req, reply) => {

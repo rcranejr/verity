@@ -41,8 +41,9 @@ function recency(w: ScoreWeights, occurredAt: Date, now: Date): number {
 }
 
 /**
- * One question's value: the strongest supporting evidence (recency-weighted),
- * minus the strongest contradiction. A contradiction newer than the best support marks it "at risk".
+ * One question's value: the strongest supporting evidence (recency-weighted), minus the strongest contradiction.
+ * A buyer contradiction marks the question "at risk" until a buyer verifies it again: a rep's own claim
+ * can never clear what a buyer said.
  */
 function scoreQuestion(key: QuestionKey, items: EvidenceItem[], w: ScoreWeights, now: Date): QuestionResult {
   const mine = items.filter((e) => e.questionKey === key);
@@ -50,7 +51,7 @@ function scoreQuestion(key: QuestionKey, items: EvidenceItem[], w: ScoreWeights,
 
   let bestSupport = 0;
   let bestSupportStatus: "verified" | "claimed" | null = null;
-  let bestSupportAt = 0;
+  let latestVerifiedAt = 0;
   let worstContra = 0;
   let latestContraAt = 0;
   for (const e of mine) {
@@ -63,13 +64,13 @@ function scoreQuestion(key: QuestionKey, items: EvidenceItem[], w: ScoreWeights,
       if (v > bestSupport) {
         bestSupport = v;
         bestSupportStatus = e.status;
-        bestSupportAt = e.occurredAt.getTime();
       }
+      if (e.status === "verified") latestVerifiedAt = Math.max(latestVerifiedAt, e.occurredAt.getTime());
     }
   }
   const value = Math.max(-1, Math.min(1, bestSupport + worstContra));
   let status: QuestionStatus;
-  if (latestContraAt && latestContraAt >= bestSupportAt) status = "at_risk";
+  if (latestContraAt && latestContraAt >= latestVerifiedAt) status = "at_risk";
   else status = bestSupportStatus ?? "missing";
   return { key, status, value };
 }

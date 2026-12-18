@@ -20,11 +20,12 @@ This repository holds the **Foundation** (weeks 1–3 of the build plan): the en
 | Customer setup | One command creates a customer: settings, a system user for sync, and the first admin. | `packages/db/src/provision.ts` |
 | User management | Admin-only add, change and deactivate (enforced in the database). Ready to receive SSO directory sync events. Deactivated users can't sign in. | `apps/api/src/routes/admin.ts` |
 | Call transcripts | Import Zoom or Teams transcript files; buyer vs. seller worked out automatically; Claude extracts evidence with exact quotes and timestamps; transcript stored for the call player. | `packages/core/src/transcripts.ts`, `apps/api/src/routes/calls.ts` |
+| Web app | React app with the design's look: sign-in, Deals, Deal Room (truth by question, methodology lenses, truth check, rep entries, transcript upload), Forecast submission, user admin. | `apps/web` |
 | HubSpot test app | Project files and plain-English steps to connect a HubSpot developer test account. | `integrations/hubspot-app` |
 
 ## Tests
 
-50 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
+53 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
 
 ## Running locally (for engineers)
 
@@ -34,13 +35,18 @@ docker compose up -d            # local Postgres
 pnpm install
 DATABASE_ADMIN_URL=postgres://verity_admin:devpass@localhost:5432/verity VERITY_APP_PASSWORD=devpass pnpm migrate
 pnpm test
-pnpm dev                        # API on http://localhost:3000
+pnpm seed:demo                  # optional: "Demo Co" with the sample team and deals
+AUTH_DEV_SECRET=<any 32+ chars> pnpm dev   # API on http://localhost:3000
+pnpm dev:web                    # web app on http://localhost:5173
 ```
+
+Sign in to the demo as jordan@demo.verity (rep), alex@demo.verity (manager), chris@demo.verity (VP) or admin@demo.verity.
+Development sign-in only exists when AUTH_DEV_SECRET is set and NODE_ENV is not production.
 
 The app connects as `verity_app`, a database role that cannot bypass row-level security. Migrations run with a separate admin connection.
 
 ## Next in the build plan
 
 1. Choose the SSO provider (WorkOS or Auth0) and connect its directory sync to the admin user routes.
-2. Web app shell (screens from the design canvas), then Account Planning.
+2. Account Planning (back end and screen), then the remaining modules in priority order.
 3. Cloud setup (AWS, infrastructure as code), secrets vault, monitoring, and the SOC 2 tool.
