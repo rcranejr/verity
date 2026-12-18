@@ -9,9 +9,22 @@ import { ADMIN_URL, APP_URL } from "../../../packages/db/test/env.js";
 import { seed, type Seed } from "../../../packages/db/test/seed.js";
 
 const SECRET = "test-secret-at-least-32-characters-long";
+let draftEvidenceId = "";
 const fakeModel = {
   messages: {
-    create: async () => ({
+    create: async (req: { system: string }) => req.system.includes("account plan") ? ({
+      content: [{ type: "text", text: JSON.stringify({
+        snapshot: [{ label: "Fleet", value: "2,300 trucks", source: "research_notes" }], annualRevenue: 1400000000,
+        stakeholders: [{ name: "Marcus Lee", title: "CFO", suggestedRole: "economic_buyer", source: "evidence" }],
+        priority: { text: "Cut re-routing time", evidenceId: draftEvidenceId },
+        currentState: { text: "Manual routing", evidenceId: "made-up-id" },
+        futureState: { text: "Routes plan themselves", evidenceId: draftEvidenceId },
+        capabilities: [{ text: "Oracle TMS integration", evidenceId: null }],
+        valueItems: [{ kind: "annual", label: "Dispatcher time", amount: 114400, calculation: "40 x 52 x $55", evidenceId: draftEvidenceId }],
+        steps: [{ text: "Meet the CIO", ownerName: "Dana" }],
+      }) }],
+      usage: { input_tokens: 100, output_tokens: 50 },
+    }) : ({
       content: [{ type: "text", text: JSON.stringify({ evidence: [
         { questionKey: "decider", status: "verified", quote: "If the numbers hold, I sign it.", speaker: "Marcus Lee", at: "0:03", summary: "CFO will sign" },
       ] }) }],
@@ -178,5 +191,60 @@ describe("forecast history and categories", () => {
   });
   it("a manager can't change a rep's category", async () => {
     expect((await app.inject({ method: "PUT", url: `/deals/${s.deals.rep2}/category`, headers: await as("mgr1"), payload: { category: "omit" } })).statusCode).toBe(404);
+  });
+});
+
+describe("account planning", () => {
+  let accountId = "";
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    accountId = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id) VALUES ($1, 'Ridgeline', $2) RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    await admin.query("UPDATE deals SET account_id = $1 WHERE id = $2", [accountId, s.deals.rep1]);
+    draftEvidenceId = (await admin.query("SELECT id FROM evidence WHERE deal_id = $1 AND speaker = 'Marcus Lee' LIMIT 1", [s.deals.rep1])).rows[0].id;
+    await admin.end();
+  });
+
+  it("lets Claude draft the plan, keeps only real sources, and never marks anything buyer-confirmed", async () => {
+    const r = await app.inject({ method: "POST", url: `/accounts/${accountId}/plan/draft`, headers: await as("rep1"), payload: { researchNotes: "Ridgeline runs 2,300 trucks." } });
+    expect(r.statusCode).toBe(200);
+    const p = r.json();
+    expect(p.plan).toMatchObject({ priority_source: "call", future_state_source: "call", current_state: "Manual routing", annual_revenue: "1400000000.00" });
+    expect(p.plan.priority_source_ref).toBe(`evidence:${draftEvidenceId}`);
+    expect(p.valueItems[0]).toMatchObject({ amount: 114400, buyer_confirmed: false });
+    expect(p.stakeholders[0]).toMatchObject({ name: "Marcus Lee", suggested_role: "economic_buyer", confirmed_role: null, contacted: true });
+  });
+
+  it("blocks 'ready' until every gap is closed, then accepts it", async () => {
+    const headers = await as("rep1");
+    const url = `/accounts/${accountId}/plan`;
+    expect((await app.inject({ method: "POST", url: `${url}/ready`, headers })).statusCode).toBe(422);
+    await app.inject({ method: "PATCH", url, headers, payload: { relationshipHistory: "Pilot ran Jan-Feb", ttvDays: 60, ttvMilestone: "2 depots live", ttvBuyerConfirmed: true } });
+    await app.inject({ method: "PUT", url: `${url}/stakeholders`, headers, payload: [
+      { name: "Marcus Lee", title: "CFO", confirmedRole: "economic_buyer", visionConfirmed: true },
+      { name: "Kevin Wu", title: "CIO", confirmedRole: "champion" },
+    ] });
+    const blocked = await app.inject({ method: "POST", url: `${url}/ready`, headers });
+    expect(blocked.json().problems).toEqual(expect.arrayContaining([expect.stringContaining("Kevin Wu marked as champion")]));
+    await app.inject({ method: "PUT", url: `${url}/stakeholders`, headers, payload: [
+      { name: "Marcus Lee", title: "CFO", confirmedRole: "economic_buyer", visionConfirmed: true }, { name: "Kevin Wu", title: "CIO", confirmedRole: "unknown" },
+    ] });
+    await app.inject({ method: "PUT", url: `${url}/steps`, headers, payload: [{ text: "a", committed: true }, { text: "b", committed: true }, { text: "c", committed: true }] });
+    const ok = await app.inject({ method: "POST", url: `${url}/ready`, headers });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().plan.status).toBe("ready");
+    const edited = await app.inject({ method: "PATCH", url, headers, payload: { currentState: "Spreadsheets in 11 depots" } });
+    expect(edited.json().plan.status).toBe("draft");
+  });
+
+  it("other reps can't see the plan", async () => {
+    expect((await app.inject({ url: `/accounts/${accountId}/plan`, headers: await as("rep2") })).statusCode).toBe(404);
+  });
+
+  it("the Deal Room shows Value and Vision from the plan, and Velocity from stage history", async () => {
+    const room = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json();
+    expect(room.fourVs.value.score).toBeGreaterThan(0);
+    expect(room.fourVs.vision.score).toBeGreaterThan(0);
+    expect(room.fourVs.velocity).toMatchObject({ score: null, daysInStage: 0 });
   });
 });

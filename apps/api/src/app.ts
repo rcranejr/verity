@@ -7,6 +7,7 @@ import { forecastRoutes } from "./routes/forecast.js";
 import { auditRoutes } from "./routes/audit.js";
 import { callRoutes } from "./routes/calls.js";
 import { adminRoutes } from "./routes/admin.js";
+import { accountRoutes } from "./routes/accounts.js";
 import type { AiGateway } from "@verity/ai";
 
 declare module "fastify" {
@@ -66,6 +67,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     secured.register(auditRoutes, { inContext });
     secured.register(callRoutes, { inContext, gateway: deps.gateway });
     secured.register(adminRoutes, { inContext });
+    secured.register(accountRoutes, { inContext, gateway: deps.gateway });
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {

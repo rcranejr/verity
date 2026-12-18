@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { QUESTION_KEYS } from "@verity/core";
+import { QUESTION_KEYS, computeVelocity } from "@verity/core";
+import { loadPlan } from "./accounts.js";
 import { audit } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
@@ -29,8 +30,23 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (a
          FROM evidence WHERE deal_id = $1 ORDER BY occurred_at DESC`, [deal.id],
       )).rows;
       const calls = (await db.query("SELECT id, source, title, occurred_at FROM calls WHERE deal_id = $1 ORDER BY occurred_at DESC", [deal.id])).rows;
+
+      // 4Vs for this deal: Value and Vision from the account plan, Velocity from stage history.
+      const plan = deal.account_id ? await loadPlan(db, deal.account_id) : null;
+      const entered = (await db.query<{ entered_at: Date }>(
+        "SELECT entered_at FROM deal_stage_history WHERE deal_id = $1 AND stage = $2 ORDER BY entered_at DESC LIMIT 1", [deal.id, deal.stage],
+      )).rows[0]?.entered_at ?? null;
+      const bench = new Map((await db.query<{ stage: string; median_days: string; sample: number }>("SELECT * FROM stage_benchmarks()")).rows
+        .map((b) => [b.stage, { medianDays: Number(b.median_days), sample: b.sample }]));
+      const fourVs = {
+        accountId: deal.account_id,
+        planStatus: plan?.plan ? plan.plan.status : "none",
+        value: plan?.value ? { score: plan.value.score, reasons: plan.value.reasons } : null,
+        vision: plan?.vision ? { score: plan.vision.score, reasons: plan.vision.reasons } : null,
+        velocity: deal.is_closed ? null : computeVelocity(deal.stage, entered, bench),
+      };
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
-      return { deal: { ...deal, amount: Number(deal.amount) }, truth, evidence, calls };
+      return { deal: { ...deal, amount: Number(deal.amount) }, truth, evidence, calls, fourVs };
     }),
   );
 
