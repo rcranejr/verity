@@ -8,6 +8,7 @@
     "auth": {
       "type": "oauth",
       "redirectUrls": [
+        "https://verity-staging-y3xo.onrender.com/api/integrations/hubspot/callback",
         "http://localhost:5173/api/integrations/hubspot/callback"
       ],
       "requiredScopes": [
