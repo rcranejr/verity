@@ -66,7 +66,11 @@ const aiConfig = {
   // Anthropic web search pricing at time of writing: $10 per 1,000 searches. Override if it changes.
   webSearchUsdPerSearch: Number(process.env.ANTHROPIC_WEB_SEARCH_USD ?? 0.01),
 };
-const anthropic = process.env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }) : undefined;
+const anthropic = process.env.ANTHROPIC_API_KEY ? new Anthropic({
+  apiKey: process.env.ANTHROPIC_API_KEY,
+  // Keys linked to a person or service account and not scoped to one workspace must name the workspace on every request.
+  ...(process.env.ANTHROPIC_WORKSPACE_ID ? { defaultHeaders: { "anthropic-workspace-id": process.env.ANTHROPIC_WORKSPACE_ID } } : {}),
+}) : undefined;
 const gateway = anthropic ? new AiGateway(anthropic, aiConfig, pool) : undefined;
 const research = anthropic
   ? (db: Parameters<typeof researchCompany>[2], ctx: Parameters<typeof researchCompany>[3], company: { name: string; website: string | null }) =>
