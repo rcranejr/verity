@@ -21,11 +21,13 @@ This repository holds the **Foundation** (weeks 1–3 of the build plan): the en
 | User management | Admin-only add, change and deactivate (enforced in the database). Ready to receive SSO directory sync events. Deactivated users can't sign in. | `apps/api/src/routes/admin.ts` |
 | Call transcripts | Import Zoom or Teams transcript files; buyer vs. seller worked out automatically; Claude extracts evidence with exact quotes and timestamps; transcript stored for the call player. | `packages/core/src/transcripts.ts`, `apps/api/src/routes/calls.ts` |
 | Web app | React app with the design's look: sign-in, Deals, Deal Room (truth by question, methodology lenses, truth check, rep entries, transcript upload), Forecast submission, user admin. | `apps/web` |
+| Account Planning | Five-step plan (snapshot, buying team, vision, value, plan of attack); Claude drafts it from deal evidence and research notes, keeping only real sources; readiness gate blocks unsourced, contradictory or unrealistic plans. | `apps/api/src/routes/accounts.ts`, `apps/web/src/pages/AccountPlan.tsx` |
+| 4Vs | Value (value engineering, time to value, ongoing value), Vision (future state, gap, capability coverage, team alignment), Velocity (days in stage vs. won deals, from stage history). Volume comes with the Team forecast. | `packages/core/src/fourVs.ts` |
 | HubSpot test app | Project files and plain-English steps to connect a HubSpot developer test account. | `integrations/hubspot-app` |
 
 ## Tests
 
-53 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
+70 automated tests cover customer setup, user management, transcript import, customer isolation, hierarchy visibility, audit immutability, forecast locking and rules, the truth score, the AI permission checks, CRM sync and the API. They run on every push (GitHub Actions).
 
 ## Running locally (for engineers)
 
@@ -48,5 +50,5 @@ The app connects as `verity_app`, a database role that cannot bypass row-level s
 ## Next in the build plan
 
 1. Choose the SSO provider (WorkOS or Auth0) and connect its directory sync to the admin user routes.
-2. Account Planning (back end and screen), then the remaining modules in priority order.
+2. Team forecast with Volume, then Today and the remaining modules in priority order.
 3. Cloud setup (AWS, infrastructure as code), secrets vault, monitoring, and the SOC 2 tool.

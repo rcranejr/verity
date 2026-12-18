@@ -5,7 +5,7 @@ import { METHODOLOGIES, QUESTIONS } from "@verity/core";
 import { api, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type Truth } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 
-const LENSES = ["Deal Truth", "MEDDPICC", "SPICED", "BANT", "4Vs"] as const;
+const LENSES = ["Deal Truth", "MEDDPICC", "SPICED", "BANT", "Command of the Message"] as const;
 
 /** Default playbook: the question to ask when a Deal Truth answer is missing or at risk. Editable later in Playbook Studio. */
 const ASK: Record<string, string> = {
@@ -53,7 +53,6 @@ export function DealRoom({ me }: { me: Me }) {
   const labels = lensLabels(lens);
   const count = (s: string) => truth.questions.filter((q) => q.status === s).length;
   const isOwner = deal.owner_id === me.id;
-  const fourVs = elementScores(truth, "4Vs");
   const methods = Object.keys(truth.byMethodology).map((m) => {
     const els = elementScores(truth, m);
     const gap = els.reduce((a, b) => (b.score < a.score ? b : a), els[0]!);
@@ -99,12 +98,20 @@ export function DealRoom({ me }: { me: Me }) {
           </div>
         </section>
         <div className="grid3" style={{ flex: "2 1 520px" }}>
-          {fourVs.map((v) => (
-            <div key={v.element} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="lbl">{v.element}</div>
-              <div className="big" style={{ color: scoreColor(v.score) }}>{v.score}</div>
-              <Bar value={v.score} />
-              <div className="note">{v.element === "Value" ? "Worth agreed by the buyer" : v.element === "Vision" ? "Pain and criteria in their words" : "A reason to act now, and a clear path to sign"}</div>
+          {([
+            ["Value", room.data.fourVs.value?.score ?? null, room.data.fourVs.value?.reasons[0]],
+            ["Vision", room.data.fourVs.vision?.score ?? null, room.data.fourVs.vision?.reasons.find((r) => r.startsWith("Vision confirmed")) ?? room.data.fourVs.vision?.reasons[0]],
+            ["Velocity", room.data.fourVs.velocity?.score ?? null, room.data.fourVs.velocity?.reason],
+          ] as const).map(([name, score, reason]) => (
+            <div key={name} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="lbl">{name}</div>
+              {score === null ? <div className="big" style={{ color: "var(--muted)" }}>—</div> : <div className="big" style={{ color: scoreColor(score) }}>{score}</div>}
+              {score !== null && <Bar value={score} />}
+              <div className="note">
+                {name !== "Velocity" && room.data.fourVs.planStatus === "none"
+                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}`}>Build the account plan to measure {name}</Link> : "Link this deal to an account to measure it")
+                  : reason ?? "—"}
+              </div>
             </div>
           ))}
         </div>

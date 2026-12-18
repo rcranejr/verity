@@ -31,7 +31,31 @@ export interface DealSummary { id: string; name: string; owner_name: string; amo
 export type QuestionStatus = "verified" | "claimed" | "missing" | "at_risk";
 export interface Truth { score: number; questions: { key: string; status: QuestionStatus; value: number }[]; byMethodology: Record<string, number> }
 export interface Evidence { id: string; question_key: string; status: "verified" | "claimed" | "contradicted"; source_type: string; source_ref: string; speaker: string | null; quote: string | null; summary: string; occurred_at: string; created_by: string }
-export interface DealRoom { deal: DealSummary & { owner_id: string }; truth: Truth; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[] }
+export interface VScoreLite { score: number; reasons: string[] }
+export interface FourVs { accountId: string | null; planStatus: "none" | "draft" | "ready"; value: VScoreLite | null; vision: VScoreLite | null; velocity: { score: number | null; daysInStage: number | null; benchmarkDays: number | null; reason: string } | null }
+export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs }
+
+export type PlanRole = "champion" | "economic_buyer" | "influencer" | "blocker" | "unknown";
+export type PlanSource = "call" | "meeting" | "email" | "document" | "guess";
+export interface AccountSummary { id: string; name: string; ownerName: string | null; openAmount: number; openDeals: number; planStatus: "none" | "draft" | "ready"; value: number | null; vision: number | null; readiness: number | null }
+export interface Stakeholder { id?: string; name: string; title: string | null; source: string; suggested_role: PlanRole | null; confirmed_role: PlanRole | null; vision_confirmed: boolean; contacted?: boolean }
+export interface ValueItem { id?: string; kind: "annual" | "ongoing"; label: string; amount: number; calculation: string | null; source_ref: string | null; buyer_confirmed: boolean }
+export interface Capability { id?: string; capability: string; coverage: "full" | "partial" | "none" | "unknown"; source_ref: string | null }
+export interface PlanStep { id?: string; text: string; owner_name: string | null; due_date: string | null; committed: boolean }
+export interface PlanRow {
+  id: string; status: "draft" | "ready"; snapshot: { label: string; value: string; source: string }[]; annual_revenue: string | null; relationship_history: string | null;
+  priority_text: string | null; priority_source: PlanSource | null; priority_source_ref: string | null; current_state: string | null; future_state: string | null;
+  future_state_source: PlanSource | null; future_state_source_ref: string | null; ttv_days: number | null; ttv_milestone: string | null; ttv_buyer_confirmed: boolean; updated_at: string;
+}
+export interface VScore { score: number; parts: Record<string, number>; reasons: string[] }
+export interface AccountPlan {
+  account: { id: string; name: string; owner_id: string | null }; deals: { id: string; name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean }[];
+  plan: PlanRow | null; stakeholders: Stakeholder[]; valueItems: ValueItem[]; capabilities: Capability[]; steps: PlanStep[];
+  value: (VScore & { annualValue: number; confirmedAnnualValue: number }) | null; vision: (VScore & { coveragePct: number | null; aligned: number; alignTotal: number }) | null;
+  readiness: { gaps: string[]; pct: number } | null;
+}
+export const ROLE_LABELS: Record<PlanRole, string> = { champion: "Champion", economic_buyer: "Economic buyer", influencer: "Influencer", blocker: "Blocker", unknown: "Unknown" };
+export const SOURCE_LABELS: Record<PlanSource, string> = { call: "On a call", meeting: "In a meeting", email: "In an email", document: "In a document", guess: "I'm inferring it (saved as a guess)" };
 export interface Numbers { worst: number; commit: number; best: number }
 export type Category = "closed" | "commit" | "best_case" | "pipeline" | "omit";
 export interface ForecastDeal { id: string; name: string; amount: number; stage: string; truthScore: number; isClosed: boolean; isWon: boolean; repCategory: Category | null; crmCategory: Category; evidenceCategory: Category }

@@ -6,7 +6,7 @@ import { Avatar, Icon } from "./ui";
 type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][] };
 const SELL: Item[] = [
   { to: "/today", label: "Today", icon: "today", soon: true },
-  { to: "/accounts", label: "Accounts", icon: "accounts", soon: true },
+  { to: "/accounts", label: "Accounts", icon: "accounts" },
   { to: "/deals", label: "Deals", icon: "deals" },
   { to: "/forecast", label: "Forecast", icon: "forecast" },
   { to: "/proposals", label: "Proposals", icon: "proposals", soon: true },

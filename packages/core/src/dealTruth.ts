@@ -36,7 +36,4 @@ export const METHODOLOGIES: Record<string, Record<string, QuestionKey[]>> = {
     "Before scenarios": ["why_change"], "Negative consequences": ["why_change", "why_now"], "Positive business outcomes": ["worth"],
     "Required capabilities": ["criteria"], Metrics: ["worth"], "How we do it better": ["competition"],
   },
-  // Interim 4Vs proxies from Deal Truth evidence. Being replaced by the full 4Vs model (value engineering,
-  // future-state gap, CRM stage velocity) described in the product outline.
-  "4Vs": { Value: ["worth"], Vision: ["why_change", "criteria"], Velocity: ["why_now", "process"] },
 };

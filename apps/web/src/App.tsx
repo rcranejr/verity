@@ -9,6 +9,8 @@ import { DealRoom } from "./pages/DealRoom";
 import { Forecast } from "./pages/Forecast";
 import { Users } from "./pages/Users";
 import { ComingSoon } from "./pages/ComingSoon";
+import { Accounts } from "./pages/Accounts";
+import { AccountPlanPage } from "./pages/AccountPlan";
 
 export function App() {
   const [token, setToken] = useState(session.get());
@@ -35,7 +37,8 @@ export function App() {
         <Route path="/forecast" element={<Forecast />} />
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/today" element={<ComingSoon title="Today" week="10" />} />
-        <Route path="/accounts" element={<ComingSoon title="Account Planning" week="4–5" />} />
+        <Route path="/accounts" element={<Accounts />} />
+        <Route path="/accounts/:id" element={<AccountPlanPage />} />
         <Route path="/team-forecast" element={<ComingSoon title="Team forecast" week="8–9" />} />
         <Route path="/proposals" element={<ComingSoon title="Proposal builder" week="12–13" />} />
         <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />

@@ -72,6 +72,77 @@ export async function seedDemo(adminUrl: string, now = new Date()): Promise<{ cr
     }
     await ev(copperleaf, "why_change", "claimed", "rep_entry", `user:${sam}`, "Need to cut claim processing time", 30);
     await ev(copperleaf, "champion", "claimed", "rep_entry", `user:${sam}`, "Ana is our champion", 30);
+    // Accounts: one per deal, owned by the deal owner.
+    const deals = (await db.query<{ id: string; name: string; owner_id: string }>("SELECT id, name, owner_id FROM deals WHERE tenant_id = $1", [tenantId])).rows;
+    const accountOf = new Map<string, string>();
+    for (const d of deals) {
+      const acc = (await db.query<{ id: string }>("INSERT INTO accounts (tenant_id, name, owner_id, crm_id) VALUES ($1,$2,$3,$4) RETURNING id",
+        [tenantId, d.name, d.owner_id, `demo-acc-${d.id}`])).rows[0]!.id;
+      await db.query("UPDATE deals SET account_id = $1 WHERE id = $2", [acc, d.id]);
+      accountOf.set(d.name, acc);
+    }
+
+    // Stage history. Past won deals set the Velocity benchmark; open deals get realistic time in their current stage.
+    const setHistory = async (dealId: string, path: [string, number][]) => {
+      await db.query("DELETE FROM deal_stage_history WHERE deal_id = $1", [dealId]);
+      for (const [stage, ago] of path) {
+        await db.query("INSERT INTO deal_stage_history (tenant_id, deal_id, stage, entered_at) VALUES ($1,$2,$3,$4)", [tenantId, dealId, stage, daysAgo(ago)]);
+      }
+    };
+    const won = [[12, 18, 9, 14], [10, 16, 8, 12], [14, 20, 11, 15], [11, 15, 9, 16], [13, 19, 10, 13]];
+    for (const [i, [disc, qual, prop, neg]] of won.entries()) {
+      const id = await deal(i % 2 ? lena : jordan, `Past win ${i + 1}`, 60000 + i * 15000, "closed_won", inQuarter(-2, 10 + i), true);
+      const end = 100 + i * 7;
+      await setHistory(id, [["discovery", end + disc! + qual! + prop! + neg!], ["qualification", end + qual! + prop! + neg!], ["proposal", end + prop! + neg!], ["negotiation", end + neg!], ["closed_won", end]]);
+    }
+    const byName = new Map(deals.map((d) => [d.name, d.id]));
+    const open: [string, [string, number][]][] = [
+      ["Ridgeline Logistics", [["discovery", 70], ["qualification", 52], ["proposal", 21]]],
+      ["Halcyon Parts", [["discovery", 50], ["qualification", 38], ["proposal", 26], ["negotiation", 6]]],
+      ["Kestrel Retail", [["discovery", 30], ["qualification", 17], ["proposal", 5]]],
+      ["Summit Grocers", [["discovery", 9]]],
+      ["Copperleaf Health", [["discovery", 90], ["qualification", 70], ["proposal", 55], ["negotiation", 34]]],
+      ["Vantage Freight", [["discovery", 45], ["qualification", 30], ["proposal", 19], ["negotiation", 8]]],
+      ["Brightwater Foods", [["discovery", 40], ["qualification", 25], ["proposal", 12]]],
+      ["Orchard Supply", [["discovery", 22], ["qualification", 15]]],
+    ];
+    for (const [name, path] of open) await setHistory(byName.get(name)!, path);
+
+    // Ridgeline account plan, as a draft in progress (matches the design canvas).
+    const planId = (await db.query<{ id: string }>(
+      `INSERT INTO account_plans (tenant_id, account_id, snapshot, annual_revenue, relationship_history, priority_text, priority_source, priority_source_ref,
+         current_state, future_state, future_state_source, future_state_source_ref, ttv_days, ttv_milestone, ttv_buyer_confirmed)
+       VALUES ($1,$2,$3,1400000000,$4,$5,'call','call:discovery@12:41',$6,$7,'call','call:business-case@29:40',60,'2 depots live and routing automatically',false) RETURNING id`,
+      [tenantId, accountOf.get("Ridgeline Logistics"), JSON.stringify([
+        { label: "Revenue", value: "$1.4B, up 9% year over year", source: "research_notes" },
+        { label: "Fleet", value: "2,300 trucks across 11 depots", source: "research_notes" },
+        { label: "Stated goal", value: "\"Cut empty miles 15% by 2027\" (CEO, Q3 earnings call)", source: "research_notes" },
+        { label: "Recent change", value: "New CIO hired in October; hiring 4 data engineers", source: "research_notes" },
+        { label: "Current tools", value: "Oracle TMS; routing done in spreadsheets", source: "crm" },
+       ]),
+       "Pilot ran Jan to Feb with the Ops team at 2 depots.",
+       "Stop losing 40 hours a week re-routing trucks by hand.",
+       "Dispatchers re-route 2,300 trucks by hand in spreadsheets. Each depot plans alone, so trucks run empty between depots.",
+       "Routes plan themselves across all 11 depots inside Oracle TMS; dispatchers only handle exceptions; empty miles down 15% by 2027."],
+    )).rows[0]!.id;
+    const ins = (table: string, cols: string[], vals: unknown[]) =>
+      db.query(`INSERT INTO ${table} (tenant_id, plan_id, ${cols.join(", ")}) VALUES ($1, $2, ${cols.map((_, j) => `$${j + 3}`).join(", ")})`, [tenantId, planId, ...vals]);
+    for (const [name, title, suggested, confirmed, vision] of [
+      ["Dana Ortiz", "VP Operations", "champion", "champion", true], ["Marcus Lee", "CFO", "economic_buyer", "economic_buyer", true],
+      ["Priya Shah", "Director of IT", "influencer", "influencer", false], ["Kevin Wu", "CIO, joined Oct 2026", "unknown", null, false],
+    ] as const) await ins("plan_stakeholders", ["name", "title", "source", "suggested_role", "confirmed_role", "vision_confirmed"], [name, title, "evidence", suggested, confirmed, vision]);
+    for (const [cap, cov] of [["Cross-depot route optimization", "full"], ["Native Oracle TMS integration", "full"], ["Live before the April peak season", "partial"], ["Driver mobile app", "none"]] as const)
+      await ins("plan_capabilities", ["capability", "coverage"], [cap, cov]);
+    for (const [kind, label, amount, calc, confirmed] of [
+      ["annual", "Dispatcher time back", 114400, "40 hrs/week × 52 weeks × $55/hr loaded cost", true],
+      ["annual", "Fewer empty miles (fuel and driver hours)", 1085600, "CFO's model: 11% fewer empty miles on 2,300 trucks", true],
+      ["ongoing", "Driver retention from steadier routes", 150000, "Turnover down 2 points × hiring cost", false],
+    ] as const) await ins("plan_value_items", ["kind", "label", "amount", "calculation", "buyer_confirmed"], [kind, label, amount, calc, confirmed]);
+    for (const [i, [text, owner, committed]] of ([
+      ["Dana introduces us to Kevin Wu (CIO)", "Dana Ortiz", true], ["Security review with Priya and Tom", "Priya Shah", true],
+      ["CFO signs off on the value case in writing", "Marcus Lee", false], ["Agree the go-live date before peak season", "Dana Ortiz", false],
+    ] as const).entries()) await ins("plan_steps", ["position", "text", "owner_name", "committed"], [i, text, owner, committed]);
+
     // Earlier forecast checkpoints this quarter for Jordan, so the week 1 / 4 / 8 history has data.
     const fy = now.getUTCFullYear();
     const fq = Math.floor(now.getUTCMonth() / 3) + 1;

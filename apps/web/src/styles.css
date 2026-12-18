@@ -12,7 +12,7 @@
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 a { color: var(--accent); text-decoration: none; } a:hover { color: var(--accent-ink); text-decoration: underline; }
 button { font: inherit; cursor: pointer; }
-input, select, textarea { font: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid #d9dad3; border-radius: 9px; background: #fff; color: var(--ink); }
+input, select, textarea { font: inherit; font-size: 14px; font-weight: 400; padding: 9px 11px; border: 1px solid #d9dad3; border-radius: 9px; background: #fff; color: var(--ink); }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-2); outline-offset: 0; border-color: var(--accent); }
 
 /* Frame */
