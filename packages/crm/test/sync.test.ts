@@ -1,0 +1,62 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import pg from "pg";
+import { createPool, withContext } from "@verity/db";
+import { CrmHttpError, syncDeals, type CrmAdapter, type CrmDeal } from "../src/index.js";
+import { ADMIN_URL, APP_URL } from "../../db/test/env.js";
+import { seed, type Seed } from "../../db/test/seed.js";
+
+let pool: pg.Pool;
+let s: Seed;
+let rep1Email: string;
+beforeAll(async () => {
+  s = await seed();
+  pool = createPool(APP_URL);
+  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  await admin.connect();
+  await admin.query("INSERT INTO crm_connections (tenant_id, provider, secret_ref) VALUES ($1, 'salesforce', 'vault://test')", [s.tenantA]);
+  await admin.query(`UPDATE tenant_settings SET crm_field_mapping = '{"stages":{"Proposal/Price Quote":"proposal"}}' WHERE tenant_id = $1`, [s.tenantA]);
+  rep1Email = (await admin.query("SELECT email FROM users WHERE id = $1", [s.users.rep1])).rows[0].email;
+  await admin.end();
+});
+afterAll(async () => pool.end());
+
+const fakeAdapter = (pages: CrmDeal[][], failFirst = 0): CrmAdapter => {
+  let failures = failFirst;
+  return {
+    provider: "salesforce",
+    async listChangedDeals(_since, cursor) {
+      if (failures-- > 0) throw new CrmHttpError(429, "rate limited");
+      const i = cursor ? Number(cursor) : 0;
+      return { deals: pages[i]!, nextCursor: i + 1 < pages.length ? String(i + 1) : null };
+    },
+    async getPriceBook() { return []; },
+    async updateDealAmount() {},
+  };
+};
+
+const deal = (crmId: string, ownerEmail: string, amount: number): CrmDeal => ({
+  crmId, name: `CRM ${crmId}`, ownerEmail, amount, stage: "proposal", closeDate: "2027-03-27",
+  isClosed: false, isWon: false, accountCrmId: "acc-1", accountName: "Ridgeline Logistics",
+});
+
+describe("CRM sync", () => {
+  it("pages through results, retries rate limits, and assigns deals to owners by email", async () => {
+    const ctx = { tenantId: s.tenantA, userId: s.users.vp }; // tenant system user in production
+    const adapter = fakeAdapter([[deal("006A", rep1Email, 184000)], [deal("006B", "nobody@example.com", 5000)]], 2);
+    const r = await withContext(pool, ctx, (db) => syncDeals(db, ctx, adapter, async () => {}));
+    expect(r).toEqual({ upserted: 1, skippedUnknownOwner: 1 });
+
+    const rep1Sees = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) =>
+      (await db.query("SELECT amount FROM deals WHERE crm_id = '006A'")).rows,
+    );
+    expect(Number(rep1Sees[0].amount)).toBe(184000);
+  });
+
+  it("updates existing deals instead of duplicating them", async () => {
+    const ctx = { tenantId: s.tenantA, userId: s.users.vp };
+    await withContext(pool, ctx, (db) => syncDeals(db, ctx, fakeAdapter([[deal("006A", rep1Email, 190000)]]), async () => {}));
+    const rows = await withContext(pool, ctx, async (db) => (await db.query("SELECT amount FROM deals WHERE crm_id = '006A'")).rows);
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].amount)).toBe(190000);
+  });
+});

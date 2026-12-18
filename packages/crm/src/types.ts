@@ -1,0 +1,50 @@
+/** A deal as every CRM adapter must return it, after field mapping. */
+export interface CrmDeal {
+  crmId: string;
+  name: string;
+  ownerEmail: string;
+  amount: number;
+  stage: string;          // Verity stage key, after mapping
+  closeDate: string | null;
+  isClosed: boolean;
+  isWon: boolean;
+  accountCrmId: string | null;
+  accountName: string | null;
+}
+
+export interface CrmPriceBookEntry {
+  sku: string;
+  name: string;
+  unitPrice: number;
+  recurring: boolean;
+  currency: string;
+}
+
+export interface ChangedDealsPage {
+  deals: CrmDeal[];
+  nextCursor: string | null; // null when there are no more pages
+}
+
+/** Per-customer mapping from CRM values to Verity values. Stored in tenant_settings.crm_field_mapping. */
+export interface FieldMapping {
+  stages?: Record<string, string>;  // CRM stage name -> Verity stage key
+  amountField?: string;             // e.g. a custom ARR field instead of Amount
+}
+
+/**
+ * Every CRM is reached through this one interface. Adding Dynamics or Pipedrive later means
+ * writing one new adapter, with no changes to the rest of Verity.
+ */
+export interface CrmAdapter {
+  readonly provider: "salesforce" | "hubspot";
+  listChangedDeals(since: Date | null, cursor: string | null, mapping: FieldMapping): Promise<ChangedDealsPage>;
+  getPriceBook(): Promise<CrmPriceBookEntry[]>;
+  updateDealAmount(crmId: string, amount: number): Promise<void>;
+}
+
+/** Thrown by adapters for HTTP errors so the sync engine can decide whether to retry. */
+export class CrmHttpError extends Error {
+  constructor(public status: number, message: string, public retryAfterSeconds?: number) {
+    super(message);
+  }
+}

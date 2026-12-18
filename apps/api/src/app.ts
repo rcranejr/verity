@@ -1,0 +1,55 @@
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import type pg from "pg";
+import { withContext, type Db, type RequestContext } from "@verity/db";
+import { AuthError } from "./auth.js";
+import { dealRoutes } from "./routes/deals.js";
+import { forecastRoutes } from "./routes/forecast.js";
+import { auditRoutes } from "./routes/audit.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    ctx: RequestContext;
+  }
+}
+
+export interface AppDeps {
+  pool: pg.Pool;
+  authenticate: (authorization: string | undefined) => Promise<RequestContext>;
+  now?: () => Date;
+}
+
+/** Runs a handler inside the signed-in user's tenant and permission context. */
+export type InContext = <T>(req: FastifyRequest, fn: (db: Db) => Promise<T>) => Promise<T>;
+
+export function buildApp(deps: AppDeps): FastifyInstance {
+  const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
+  const inContext: InContext = (req, fn) => withContext(deps.pool, req.ctx, fn);
+  const now = deps.now ?? (() => new Date());
+
+  app.get("/health", async () => ({ ok: true }));
+
+  app.register(async (secured) => {
+    secured.addHook("onRequest", async (req, reply) => {
+      try {
+        req.ctx = await deps.authenticate(req.headers.authorization);
+      } catch (err) {
+        if (err instanceof AuthError) return reply.code(401).send({ error: err.message });
+        throw err;
+      }
+    });
+
+    secured.get("/me", (req) =>
+      inContext(req, async (db) => (await db.query("SELECT id, name, email, role, manager_id FROM users WHERE id = app_user_id()")).rows[0]),
+    );
+    secured.register(dealRoutes, { inContext });
+    secured.register(forecastRoutes, { inContext, now });
+    secured.register(auditRoutes, { inContext });
+  });
+
+  app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
+    if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
+    app.log.error(err);
+    return reply.code(500).send({ error: "Something went wrong" });
+  });
+  return app;
+}
