@@ -265,9 +265,8 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       const owner = (await db.query<{ crm_owner_id: string }>(
         "SELECT crm_owner_id FROM crm_owners WHERE provider = 'hubspot' AND active ORDER BY (email = $1) DESC, crm_owner_id LIMIT 1", [me.email])).rows[0];
       if (!owner) { reply.code(409).send({ error: "Run a sync first so Verity knows who owns deals in HubSpot" }); return null; }
-      const runs = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM audit_log WHERE action = 'crm.test_data'")).rows[0]!.n;
       const adapter = await adapterFor(db, "hubspot", crm.deps);
-      const plan = buildTestPlan(await adapter.listStages(), new Date(), 42 + runs * 7919);
+      const plan = buildTestPlan(await adapter.listStages(), new Date());
       return { adapter, plan, ownerId: owner.crm_owner_id, systemUserId: await systemUser(db) };
     });
     if (!prep) return;

@@ -172,29 +172,42 @@ export class HubSpotAdapter implements CrmAdapter {
     const created = { companies: 0, contacts: 0, deals: 0 };
     const link = (from: string, fromId: string, to: string, toId: string) =>
       this.call(`/crm/v4/objects/${from}/${fromId}/associations/default/${to}/${toId}`, { method: "PUT" });
+    // Re-running fills in what's missing instead of duplicating: each record is looked up first by its unique field.
+    const find = async (object: string, property: string, value: string) => {
+      const r = await this.call<{ results: { id: string }[] }>(`/crm/v3/objects/${object}/search`, { method: "POST", body: JSON.stringify({
+        filterGroups: [{ filters: [{ propertyName: property, operator: "EQ", value }] }], limit: 1 }) });
+      return r.results[0]?.id ?? null;
+    };
+    const create = async (object: string, properties: Record<string, string>) =>
+      (await this.call<{ id: string }>(`/crm/v3/objects/${object}`, { method: "POST", body: JSON.stringify({ properties }) })).id;
+
     for (const c of plan.companies) {
-      const company = await this.call<{ id: string }>("/crm/v3/objects/companies", { method: "POST", body: JSON.stringify({
-        properties: { name: c.company.name, domain: c.company.domain, description: `Made-up company created by Verity test data (${c.company.industry}).`, hubspot_owner_id: ownerId },
-      }) });
-      created.companies++;
+      let companyId = await find("companies", "domain", c.company.domain);
+      if (!companyId) {
+        companyId = await create("companies", { name: c.company.name, domain: c.company.domain,
+          description: `Made-up company created by Verity test data (${c.company.industry}).`, hubspot_owner_id: ownerId });
+        created.companies++;
+      }
       const contactIds: string[] = [];
       for (const p of c.contacts) {
-        const contact = await this.call<{ id: string }>("/crm/v3/objects/contacts", { method: "POST", body: JSON.stringify({
-          properties: { firstname: p.firstName, lastname: p.lastName, email: p.email, jobtitle: p.jobTitle, hubspot_owner_id: ownerId },
-        }) });
-        await link("contacts", contact.id, "companies", company.id);
-        contactIds.push(contact.id);
-        created.contacts++;
+        let contactId = await find("contacts", "email", p.email);
+        if (!contactId) {
+          contactId = await create("contacts", { firstname: p.firstName, lastname: p.lastName, email: p.email, jobtitle: p.jobTitle, hubspot_owner_id: ownerId });
+          created.contacts++;
+        }
+        await link("contacts", contactId, "companies", companyId);
+        contactIds.push(contactId);
       }
       for (const d of c.deals) {
-        const deal = await this.call<{ id: string }>("/crm/v3/objects/deals", { method: "POST", body: JSON.stringify({
-          properties: { dealname: d.name, amount: String(d.amount), closedate: d.closeDate, dealstage: d.stageId, ...(d.pipelineId ? { pipeline: d.pipelineId } : {}), hubspot_owner_id: ownerId },
-        }) });
-        await link("deals", deal.id, "companies", company.id);
-        for (const id of contactIds) await link("deals", deal.id, "contacts", id);
+        if (await find("deals", "dealname", d.name)) continue;
+        const dealId = await create("deals", { dealname: d.name, amount: String(d.amount), closedate: d.closeDate, dealstage: d.stageId,
+          ...(d.pipelineId ? { pipeline: d.pipelineId } : {}), hubspot_owner_id: ownerId });
+        await link("deals", dealId, "companies", companyId);
+        for (const id of contactIds) await link("deals", dealId, "contacts", id);
         created.deals++;
       }
     }
     return created;
   }
+
 }

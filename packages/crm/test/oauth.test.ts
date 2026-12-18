@@ -101,23 +101,33 @@ describe("test data for a test CRM", () => {
     expect(buildTestPlan(stages, now)).toEqual(a);
     const deals = a.companies.flatMap((c) => c.deals);
     expect(a.companies).toHaveLength(6);
-    expect(a.companies.every((c) => c.contacts.length === 3 && c.contacts.every((p) => p.email.endsWith(".example")))).toBe(true);
+    expect(a.companies.every((c) => c.contacts.length === 3 && c.contacts.every((p) => p.email.endsWith(".example.com")))).toBe(true);
     expect(new Set(deals.map((d) => d.stageId))).toEqual(new Set(stages.map((s) => s.id)));
     expect(deals.every((d) => d.closeDate >= "2026-10-01" && d.closeDate < "2027-04-01")).toBe(true);
   });
 
-  it("creates each company, its contacts and deals in HubSpot, linked together and owned by the admin", async () => {
+  it("creates each company, its contacts and deals in HubSpot, linked together, and reuses records that already exist", async () => {
     const calls: string[] = [];
-    let id = 0;
-    const f = (async (url: string, init: RequestInit) => { calls.push(`${init.method} ${url.replace("https://api.hubapi.com", "")}`); return json({ id: String(++id) }); }) as typeof fetch;
-    const plan = { companies: [{ company: { name: "Northwind", domain: "northwind.example", industry: "Logistics" },
-      contacts: [{ firstName: "Dana", lastName: "Ortiz", email: "dana@northwind.example", jobTitle: "VP Ops" }],
+    let id = 100;
+    const existing: Record<string, string> = { "companies:northwind.example.com": "1" };   // left over from an earlier, partly failed run
+    const f = (async (url: string, init: RequestInit) => {
+      const path = url.replace("https://api.hubapi.com", "");
+      calls.push(`${init.method} ${path}`);
+      if (path.endsWith("/search")) {
+        const object = path.split("/")[4]!;
+        const value = JSON.parse(String(init.body)).filterGroups[0].filters[0].value;
+        return json({ results: existing[`${object}:${value}`] ? [{ id: existing[`${object}:${value}`] }] : [] });
+      }
+      return json({ id: String(++id) });
+    }) as typeof fetch;
+    const plan = { companies: [{ company: { name: "Northwind", domain: "northwind.example.com", industry: "Logistics" },
+      contacts: [{ firstName: "Dana", lastName: "Ortiz", email: "dana@northwind.example.com", jobTitle: "VP Ops" }],
       deals: [{ name: "Northwind · Platform", amount: 90000, closeDate: "2027-02-10", stageId: "contractsent", pipelineId: "default" }] }] };
     const r = await new HubSpotAdapter(async () => "t", f).writeTestPlan(plan, "owner-7");
-    expect(r).toEqual({ companies: 1, contacts: 1, deals: 1 });
-    expect(calls).toEqual([
-      "POST /crm/v3/objects/companies", "POST /crm/v3/objects/contacts", "PUT /crm/v4/objects/contacts/2/associations/default/companies/1",
-      "POST /crm/v3/objects/deals", "PUT /crm/v4/objects/deals/4/associations/default/companies/1", "PUT /crm/v4/objects/deals/4/associations/default/contacts/2",
+    expect(r).toEqual({ companies: 0, contacts: 1, deals: 1 });
+    expect(calls.filter((c) => !c.endsWith("/search"))).toEqual([
+      "POST /crm/v3/objects/contacts", "PUT /crm/v4/objects/contacts/101/associations/default/companies/1",
+      "POST /crm/v3/objects/deals", "PUT /crm/v4/objects/deals/103/associations/default/companies/1", "PUT /crm/v4/objects/deals/103/associations/default/contacts/101",
     ]);
   });
 });

@@ -132,7 +132,7 @@ export function Integrations({ me }: { me: Me }) {
                   <div style={{ fontWeight: 600 }}>Fill my test CRM <Pill kind="missing">Staging only</Pill></div>
                   <div className="note">
                     Creates 6 made-up companies with buying teams and about 8 deals across your stages, owned by you, in the connected HubSpot test account, then syncs.
-                    {q.data.testData.lastFill && <> Last filled {when(q.data.testData.lastFill.created_at)}; running it again adds another set.</>}
+                    {q.data.testData.lastFill && <> Last filled {when(q.data.testData.lastFill.created_at)}. Running it again only adds what's missing.</>}
                   </div>
                   {!q.data.testData.granted && (
                     <div className="note" style={{ color: "var(--amber)", marginTop: 4 }}>
@@ -144,7 +144,7 @@ export function Integrations({ me }: { me: Me }) {
                   onClick={() => { if (confirm("Create made-up companies, contacts and deals in the connected HubSpot account? Only do this in a test account.")) fill.mutate(); }}>
                   {fill.isPending ? "Filling…" : "Fill my test CRM"}
                 </button>
-                {fill.isSuccess && <div className="success" style={{ flexBasis: "100%" }}>Created {fill.data.created.companies} companies, {fill.data.created.contacts} contacts and {fill.data.created.deals} deals in HubSpot, and synced them. Open Deals to see them.</div>}
+                {fill.isSuccess && <div className="success" style={{ flexBasis: "100%" }}>Created {fill.data.created.companies} companies, {fill.data.created.contacts} contacts and {fill.data.created.deals} deals in HubSpot (skipping any that already existed), and synced them. Open Deals to see them.</div>}
               </div>
             )}
             {c && <Owners provider={p.provider} canEdit={me.role === "admin"} />}

@@ -33,7 +33,8 @@ export function buildTestPlan(stages: CrmStage[], now: Date, seed = 42, companyC
   const q0 = Math.floor(now.getUTCMonth() / 3) * 3;
   const date = (monthOffset: number, day: number) => new Date(Date.UTC(now.getUTCFullYear(), q0 + monthOffset, day)).toISOString().slice(0, 10);
   const companies = COMPANIES.slice(0, companyCount).map(([name, industry], i) => {
-    const domain = `${name.toLowerCase().replace(/[^a-z]+/g, "")}.example`;
+    // example.com is reserved for testing (never a real person's mailbox), and CRMs accept it as a valid email domain.
+    const domain = `${name.toLowerCase().replace(/[^a-z]+/g, "")}.example.com`;
     const contacts = TITLES[i % 2]!.map((jobTitle, j) => {
       const firstName = FIRST[(i * 3 + j) % FIRST.length]!;
       const lastName = LAST[(i * 5 + j * 2) % LAST.length]!;
