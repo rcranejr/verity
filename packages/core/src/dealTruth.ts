@@ -26,14 +26,5 @@ export const METHODOLOGIES: Record<string, Record<string, QuestionKey[]>> = {
     Metrics: ["worth"], "Economic buyer": ["decider"], "Decision criteria": ["criteria"], "Decision process": ["process"],
     "Paper process": ["process"], "Identify pain": ["why_change"], Champion: ["champion"], Competition: ["competition"],
   },
-  SPICED: {
-    Situation: ["why_change"], Pain: ["why_change"], Impact: ["worth"], "Critical event": ["why_now"], Decision: ["decider", "process"],
-  },
   BANT: { Budget: ["worth"], Authority: ["decider"], Need: ["why_change"], Timing: ["why_now"] },
-  Sandler: { Pain: ["why_change"], Budget: ["worth"], Decision: ["decider", "process"] },
-  "Value Selling": { Value: ["worth"], Pain: ["why_change"], Power: ["decider"], Plan: ["process"] },
-  "Command of the Message": {
-    "Before scenarios": ["why_change"], "Negative consequences": ["why_change", "why_now"], "Positive business outcomes": ["worth"],
-    "Required capabilities": ["criteria"], Metrics: ["worth"], "How we do it better": ["competition"],
-  },
 };

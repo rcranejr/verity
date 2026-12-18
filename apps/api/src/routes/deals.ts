@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { QUESTION_KEYS, computeVelocity } from "@verity/core";
+import { MODULES, QUESTION_KEYS, computeVelocity, isEnabled, planSignals, scoreModule, type PlanInput } from "@verity/core";
+import { loadModuleSettings } from "./modules.js";
 import { loadPlan } from "./accounts.js";
 import { audit } from "@verity/db";
 import type { InContext } from "../app.js";
@@ -38,6 +39,19 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (a
       )).rows[0]?.entered_at ?? null;
       const bench = new Map((await db.query<{ stage: string; median_days: string; sample: number }>("SELECT * FROM stage_benchmarks()")).rows
         .map((b) => [b.stage, { medianDays: Number(b.median_days), sample: b.sample }]));
+      // Methodologies this customer has turned on, scored from deal evidence and the account plan.
+      const settings = await loadModuleSettings(db);
+      const qv = new Map(truth.questions.map((q) => [q.key as string, q.value]));
+      const planInput: PlanInput | null = plan?.plan ? {
+        annualRevenue: null, relationshipHistory: null, priorityText: null, prioritySource: null,
+        currentState: plan.plan.current_state, futureState: plan.plan.future_state, futureStateSource: plan.plan.future_state_source,
+        ttvDays: plan.plan.ttv_days, ttvMilestone: plan.plan.ttv_milestone, ttvBuyerConfirmed: plan.plan.ttv_buyer_confirmed,
+        stakeholders: [], valueItems: plan.valueItems.map((v) => ({ kind: v.kind, amount: v.amount, buyerConfirmed: v.buyer_confirmed })),
+        capabilities: plan.capabilities.map((c) => ({ coverage: c.coverage })), steps: [],
+      } : null;
+      const signals = planSignals(planInput);
+      const methodologies = MODULES.filter((m) => m.elements && isEnabled(m, settings.get(m.key)))
+        .map((m) => scoreModule(m, qv, signals)!).sort((a, b) => b.score - a.score);
       const fourVs = {
         accountId: deal.account_id,
         planStatus: plan?.plan ? plan.plan.status : "none",
@@ -46,7 +60,7 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (a
         velocity: deal.is_closed ? null : computeVelocity(deal.stage, entered, bench),
       };
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
-      return { deal: { ...deal, amount: Number(deal.amount) }, truth, evidence, calls, fourVs };
+      return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs };
     }),
   );
 

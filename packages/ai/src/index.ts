@@ -3,3 +3,4 @@ export { AiGateway, PermissionError, OutputError, extractJson } from "./gateway.
 export * from "./prompts/extractEvidence.js";
 export { extractAndStoreEvidence } from "./evidenceService.js";
 export * from "./prompts/draftAccountPlan.js";
+export { researchCompany, type CompanyResearch, type ResearchClient } from "./research.js";

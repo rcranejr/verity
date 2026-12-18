@@ -1,8 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { computeValue, computeVision, planReadiness, type PlanInput } from "@verity/core";
+import { buildProposalContent, computeValue, computeVision, planReadiness, type PlanInput } from "@verity/core";
 import { audit, type Db } from "@verity/db";
-import { draftAccountPlanV1, keepOnlyRealSources, type AiGateway } from "@verity/ai";
+import { draftAccountPlanV1, keepOnlyRealSources, type AiGateway, type CompanyResearch } from "@verity/ai";
+import type { RequestContext } from "@verity/db";
 import type { InContext } from "../app.js";
 
 const SOURCE = z.enum(["call", "meeting", "email", "document", "guess"]);
@@ -13,7 +14,7 @@ const scalars = z.object({
   relationshipHistory: z.string().max(4000).nullable(),
   annualRevenue: z.number().nonnegative().nullable(),
   priorityText: z.string().max(2000).nullable(), prioritySource: SOURCE.nullable(), prioritySourceRef: z.string().max(500).nullable(),
-  currentState: z.string().max(4000).nullable(), futureState: z.string().max(4000).nullable(),
+  currentState: z.string().max(4000).nullable(), currentStateSource: SOURCE.nullable(), futureState: z.string().max(4000).nullable(),
   futureStateSource: SOURCE.nullable(), futureStateSourceRef: z.string().max(500).nullable(),
   ttvDays: z.number().int().positive().nullable(), ttvMilestone: z.string().max(500).nullable(), ttvBuyerConfirmed: z.boolean(),
 }).partial();
@@ -21,7 +22,7 @@ const scalars = z.object({
 const COLUMNS: Record<string, string> = {
   relationshipHistory: "relationship_history", annualRevenue: "annual_revenue", priorityText: "priority_text", prioritySource: "priority_source",
   prioritySourceRef: "priority_source_ref", currentState: "current_state", futureState: "future_state", futureStateSource: "future_state_source",
-  futureStateSourceRef: "future_state_source_ref", ttvDays: "ttv_days", ttvMilestone: "ttv_milestone", ttvBuyerConfirmed: "ttv_buyer_confirmed",
+  futureStateSourceRef: "future_state_source_ref", currentStateSource: "current_state_source", ttvDays: "ttv_days", ttvMilestone: "ttv_milestone", ttvBuyerConfirmed: "ttv_buyer_confirmed",
 };
 
 const lists = {
@@ -37,7 +38,7 @@ const lists = {
 
 /** Everything about one account's plan, plus live Value and Vision scores and the readiness gate. */
 export async function loadPlan(db: Db, accountId: string) {
-  const account = (await db.query("SELECT id, name, owner_id FROM accounts WHERE id = $1", [accountId])).rows[0];
+  const account = (await db.query("SELECT id, name, owner_id, website FROM accounts WHERE id = $1", [accountId])).rows[0];
   if (!account) return null;
   const plan = (await db.query("SELECT * FROM account_plans WHERE account_id = $1", [accountId])).rows[0];
   const deals = (await db.query("SELECT id, name, amount, stage, close_date, is_closed FROM deals WHERE account_id = $1 ORDER BY amount DESC", [accountId])).rows
@@ -82,7 +83,41 @@ async function planId(db: Db, accountId: string): Promise<string | null> {
 /** Any edit to a ready plan sends it back to draft, so "ready" always means "checked as it stands". */
 const touch = (db: Db, id: string) => db.query("UPDATE account_plans SET updated_at = now(), status = 'draft', ready_at = NULL WHERE id = $1", [id]);
 
-export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway }> = async (app, { inContext, gateway }) => {
+export type Researcher = (db: Db, ctx: RequestContext, company: { name: string; website: string | null }) => Promise<CompanyResearch>;
+
+const newAccount = z.object({ name: z.string().min(2).max(200), website: z.string().max(300).nullable().optional() });
+
+export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway; research?: Researcher }> = async (app, { inContext, gateway, research }) => {
+  /** A rep adds a prospect account (not yet in the CRM) by company name and website. */
+  app.post("/accounts", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = newAccount.safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "Company name is required", details: b.error.issues });
+      const website = b.data.website?.trim().replace(/^https?:\/\//, "").replace(/\/$/, "") || null;
+      const id = (await db.query<{ id: string }>("INSERT INTO accounts (tenant_id, name, owner_id, website) VALUES ($1, $2, app_user_id(), $3) RETURNING id",
+        [req.ctx.tenantId, b.data.name.trim(), website])).rows[0]!.id;
+      await db.query("INSERT INTO account_plans (tenant_id, account_id) VALUES ($1, $2)", [req.ctx.tenantId, id]);
+      await audit(db, req.ctx, { actorType: "user", action: "account.create", entityType: "account", entityId: id, details: { name: b.data.name, website } });
+      return reply.code(201).send({ id });
+    }),
+  );
+
+  /** Researches the company on the web (with cited sources), then drafts the plan from that research plus deal evidence. */
+  app.post<{ Params: { id: string } }>("/accounts/:id/plan/research", (req, reply) =>
+    inContext(req, async (db) => {
+      if (!gateway || !research) return reply.code(503).send({ error: "AI research is turned off on this server" });
+      const acct = (await db.query<{ id: string; name: string; website: string | null }>("SELECT id, name, website FROM accounts WHERE id = $1", [req.params.id])).rows[0];
+      if (!acct) return reply.code(404).send({ error: "Account not found" });
+      const r = await research(db, req.ctx, { name: acct.name, website: acct.website });
+      await db.query(
+        `INSERT INTO account_plans (tenant_id, account_id, research_sources, researched_at) VALUES ($1, $2, $3, now())
+         ON CONFLICT (tenant_id, account_id) DO UPDATE SET research_sources = EXCLUDED.research_sources, researched_at = now()`,
+        [req.ctx.tenantId, acct.id, JSON.stringify(r.sources)],
+      );
+      return runDraft(db, req.ctx, gateway, acct.id, r.notes, r.sources);
+    }),
+  );
+
   app.get("/accounts", (req) =>
     inContext(req, async (db) => {
       const accounts = (await db.query(
@@ -167,6 +202,31 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
   listRoute("capabilities", "capabilities", "plan_capabilities", (c) => [["capability", "coverage", "source_ref"], [c.capability, c.coverage, c.sourceRef ?? null]]);
   listRoute("steps", "steps", "plan_steps", (s, i) => [["position", "text", "owner_name", "due_date", "committed"], [i, s.text, s.ownerName ?? null, s.dueDate ?? null, s.committed]]);
 
+  /**
+   * Proposal content built from the account plan. The proposal builder reads this, so proposals always use the plan's
+   * current state, future state, value model, capabilities, time to value and action plan, with sourcing shown per section.
+   * Price is the largest open deal's amount until quoting (module 6) sets a primary quote.
+   */
+  app.get<{ Params: { id: string } }>("/accounts/:id/proposal-content", (req, reply) =>
+    inContext(req, async (db) => {
+      const p = await loadPlan(db, req.params.id);
+      if (!p) return reply.code(404).send({ error: "Account not found" });
+      if (!p.plan) return reply.code(409).send({ error: "Build the account plan first. Proposals are drafted from it." });
+      const open = p.deals.filter((d) => !d.is_closed);
+      const content = buildProposalContent({
+        accountName: p.account.name, priorityText: p.plan.priority_text, prioritySource: p.plan.priority_source,
+        currentState: p.plan.current_state, currentStateSource: p.plan.current_state_source, futureState: p.plan.future_state, futureStateSource: p.plan.future_state_source,
+        ttvDays: p.plan.ttv_days, ttvMilestone: p.plan.ttv_milestone, ttvBuyerConfirmed: p.plan.ttv_buyer_confirmed,
+        stakeholders: p.stakeholders.map((s) => ({ name: s.name, title: s.title, confirmedRole: s.confirmed_role })),
+        valueItems: p.valueItems.map((v) => ({ kind: v.kind, label: v.label, amount: v.amount, calculation: v.calculation, buyerConfirmed: v.buyer_confirmed })),
+        capabilities: p.capabilities.map((c) => ({ capability: c.capability, coverage: c.coverage })),
+        steps: p.steps.map((s) => ({ text: s.text, ownerName: s.owner_name, dueDate: s.due_date, committed: s.committed })),
+        price: open.length ? Math.max(...open.map((d) => d.amount)) : null,
+      });
+      return { planStatus: p.plan.status, readiness: p.readiness, researchSources: p.plan.research_sources, ...content };
+    }),
+  );
+
   /** The readiness gate: a plan can only be marked ready when every gap is closed. */
   app.post<{ Params: { id: string } }>("/accounts/:id/plan/ready", (req, reply) =>
     inContext(req, async (db) => {
@@ -186,48 +246,56 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
   app.post<{ Params: { id: string }; Body: { researchNotes?: string } }>("/accounts/:id/plan/draft", (req, reply) =>
     inContext(req, async (db) => {
       if (!gateway) return reply.code(503).send({ error: "AI drafting is turned off on this server" });
-      const p = await loadPlan(db, req.params.id);
-      if (!p) return reply.code(404).send({ error: "Account not found" });
-      if (!p.plan) await db.query("INSERT INTO account_plans (tenant_id, account_id) VALUES ($1, $2)", [req.ctx.tenantId, req.params.id]);
-      const plan = (await loadPlan(db, req.params.id))!;
-      if (!plan.plan) throw new Error("plan missing");
-      const evidence = (await db.query(
-        `SELECT id, question_key, speaker, COALESCE(quote, summary) AS text FROM evidence
-         WHERE deal_id IN (SELECT id FROM deals WHERE account_id = $1) AND source_type <> 'rep_entry' ORDER BY occurred_at DESC LIMIT 80`, [req.params.id],
-      )).rows;
-      const input = {
-        accountName: plan.account.name, deals: plan.deals.map((d) => ({ name: d.name, amount: d.amount, stage: d.stage })),
-        evidence: evidence.map((e) => ({ id: e.id, question: e.question_key, speaker: e.speaker, text: e.text })),
-        researchNotes: (req.body?.researchNotes ?? "").slice(0, 30000),
-      };
-      const dealIds = plan.deals.map((d) => d.id);
-      const { output, aiCallId } = await gateway.run(db, req.ctx, draftAccountPlanV1, input,
-        dealIds.length ? dealIds.map((id) => ({ dealId: id, ref: `account:${req.params.id}` })) : []);
-      const d = keepOnlyRealSources(input, output);
-      const pl = plan.plan;
-      const ref = (id: string | null) => (id ? `evidence:${id}` : null);
-      const src = (id: string | null) => (id ? "call" : "guess");
-      await db.query(
-        `UPDATE account_plans SET
-           snapshot = CASE WHEN jsonb_array_length(snapshot) = 0 THEN $1::jsonb ELSE snapshot END,
-           annual_revenue = COALESCE(annual_revenue, $2),
-           priority_text = COALESCE(priority_text, $3), priority_source = COALESCE(priority_source, $4), priority_source_ref = COALESCE(priority_source_ref, $5),
-           current_state = COALESCE(current_state, $6),
-           future_state = COALESCE(future_state, $7), future_state_source = COALESCE(future_state_source, $8), future_state_source_ref = COALESCE(future_state_source_ref, $9),
-           drafted_by_ai_call = $10, updated_at = now(), status = 'draft', ready_at = NULL
-         WHERE id = $11`,
-        [JSON.stringify(d.snapshot), d.annualRevenue, d.priority?.text ?? null, d.priority ? src(d.priority.evidenceId) : null, ref(d.priority?.evidenceId ?? null),
-         d.currentState?.text ?? null, d.futureState?.text ?? null, d.futureState ? src(d.futureState.evidenceId) : null, ref(d.futureState?.evidenceId ?? null), aiCallId, pl.id],
-      );
-      const empty = async (table: string) => Number((await db.query(`SELECT count(*) FROM ${table} WHERE plan_id = $1`, [pl.id])).rows[0].count) === 0;
-      const ins = (table: string, cols: string[], vals: unknown[]) =>
-        db.query(`INSERT INTO ${table} (tenant_id, plan_id, ${cols.join(", ")}) VALUES ($1, $2, ${cols.map((_, j) => `$${j + 3}`).join(", ")})`, [req.ctx.tenantId, pl.id, ...vals]);
-      if (await empty("plan_stakeholders")) for (const s of d.stakeholders) await ins("plan_stakeholders", ["name", "title", "source", "suggested_role"], [s.name, s.title, s.source, s.suggestedRole]);
-      if (await empty("plan_capabilities")) for (const c of d.capabilities) await ins("plan_capabilities", ["capability", "source_ref"], [c.text, ref(c.evidenceId)]);
-      if (await empty("plan_value_items")) for (const v of d.valueItems) await ins("plan_value_items", ["kind", "label", "amount", "calculation", "source_ref"], [v.kind, v.label, v.amount, v.calculation, ref(v.evidenceId)]);
-      if (await empty("plan_steps")) for (const [i, s] of d.steps.entries()) await ins("plan_steps", ["position", "text", "owner_name"], [i, s.text, s.ownerName]);
-      await audit(db, req.ctx, { actorType: "ai", action: "plan.draft", entityType: "account_plan", entityId: pl.id, details: { aiCallId } });
-      return loadPlan(db, req.params.id);
+      const acct = (await db.query("SELECT id FROM accounts WHERE id = $1", [req.params.id])).rows[0];
+      if (!acct) return reply.code(404).send({ error: "Account not found" });
+      return runDraft(db, req.ctx, gateway, req.params.id, (req.body?.researchNotes ?? "").slice(0, 30000), []);
     }),
   );
 };
+
+/**
+ * Claude drafts the plan from this account's deal evidence and research notes. It only fills empty sections,
+ * never overwrites what the rep entered, never marks anything as buyer-confirmed, and only keeps sources that exist.
+ */
+async function runDraft(db: Db, ctx: RequestContext, gateway: AiGateway, accountId: string, researchNotes: string, researchSources: CompanyResearch["sources"]) {
+  if (!(await planId(db, accountId))) await db.query("INSERT INTO account_plans (tenant_id, account_id) VALUES ($1, $2)", [ctx.tenantId, accountId]);
+  const plan = (await loadPlan(db, accountId))!;
+  if (!plan.plan) throw new Error("plan missing");
+  const evidence = (await db.query(
+    `SELECT id, question_key, speaker, COALESCE(quote, summary) AS text FROM evidence
+     WHERE deal_id IN (SELECT id FROM deals WHERE account_id = $1) AND source_type <> 'rep_entry' ORDER BY occurred_at DESC LIMIT 80`, [accountId],
+  )).rows;
+  const input = {
+    accountName: plan.account.name, deals: plan.deals.map((d) => ({ name: d.name, amount: d.amount, stage: d.stage })),
+    evidence: evidence.map((e) => ({ id: e.id, question: e.question_key, speaker: e.speaker, text: e.text })), researchNotes,
+  };
+  const dealIds = plan.deals.map((d) => d.id);
+  const { output, aiCallId } = await gateway.run(db, ctx, draftAccountPlanV1, input, dealIds.map((id) => ({ dealId: id, ref: `account:${accountId}` })));
+  const d = keepOnlyRealSources(input, output);
+  const urlFor = (n: number | null | undefined) => researchSources.find((s) => s.n === n)?.url ?? null;
+  const snapshot = d.snapshot.map((f) => ({ label: f.label, value: f.value, source: f.source, url: f.source === "research_notes" ? urlFor(f.sourceN) : null }));
+  const pl = plan.plan;
+  const ref = (id: string | null) => (id ? `evidence:${id}` : null);
+  const src = (id: string | null) => (id ? "call" : "guess");
+  await db.query(
+    `UPDATE account_plans SET
+       snapshot = CASE WHEN jsonb_array_length(snapshot) = 0 THEN $1::jsonb ELSE snapshot END,
+       annual_revenue = COALESCE(annual_revenue, $2),
+       priority_text = COALESCE(priority_text, $3), priority_source = COALESCE(priority_source, $4), priority_source_ref = COALESCE(priority_source_ref, $5),
+       current_state = COALESCE(current_state, $6),
+       future_state = COALESCE(future_state, $7), future_state_source = COALESCE(future_state_source, $8), future_state_source_ref = COALESCE(future_state_source_ref, $9),
+       drafted_by_ai_call = $10, updated_at = now(), status = 'draft', ready_at = NULL
+     WHERE id = $11`,
+    [JSON.stringify(snapshot), d.annualRevenue, d.priority?.text ?? null, d.priority ? src(d.priority.evidenceId) : null, ref(d.priority?.evidenceId ?? null),
+     d.currentState?.text ?? null, d.futureState?.text ?? null, d.futureState ? src(d.futureState.evidenceId) : null, ref(d.futureState?.evidenceId ?? null), aiCallId, pl.id],
+  );
+  const empty = async (table: string) => Number((await db.query(`SELECT count(*) FROM ${table} WHERE plan_id = $1`, [pl.id])).rows[0].count) === 0;
+  const ins = (table: string, cols: string[], vals: unknown[]) =>
+    db.query(`INSERT INTO ${table} (tenant_id, plan_id, ${cols.join(", ")}) VALUES ($1, $2, ${cols.map((_, j) => `$${j + 3}`).join(", ")})`, [ctx.tenantId, pl.id, ...vals]);
+  if (await empty("plan_stakeholders")) for (const s of d.stakeholders) await ins("plan_stakeholders", ["name", "title", "source", "suggested_role"], [s.name, s.title, s.source, s.suggestedRole]);
+  if (await empty("plan_capabilities")) for (const c of d.capabilities) await ins("plan_capabilities", ["capability", "source_ref"], [c.text, ref(c.evidenceId)]);
+  if (await empty("plan_value_items")) for (const v of d.valueItems) await ins("plan_value_items", ["kind", "label", "amount", "calculation", "source_ref"], [v.kind, v.label, v.amount, v.calculation, ref(v.evidenceId)]);
+  if (await empty("plan_steps")) for (const [i, s] of d.steps.entries()) await ins("plan_steps", ["position", "text", "owner_name"], [i, s.text, s.ownerName]);
+  await audit(db, ctx, { actorType: "ai", action: "plan.draft", entityType: "account_plan", entityId: pl.id, details: { aiCallId, researched: researchSources.length > 0 } });
+  return loadPlan(db, accountId);
+}

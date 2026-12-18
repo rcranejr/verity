@@ -14,7 +14,7 @@ const fakeModel = {
   messages: {
     create: async (req: { system: string }) => req.system.includes("account plan") ? ({
       content: [{ type: "text", text: JSON.stringify({
-        snapshot: [{ label: "Fleet", value: "2,300 trucks", source: "research_notes" }], annualRevenue: 1400000000,
+        snapshot: [{ label: "Fleet", value: "2,300 trucks", source: "research_notes", sourceN: 1 }], annualRevenue: 1400000000,
         stakeholders: [{ name: "Marcus Lee", title: "CFO", suggestedRole: "economic_buyer", source: "evidence" }],
         priority: { text: "Cut re-routing time", evidenceId: draftEvidenceId },
         currentState: { text: "Manual routing", evidenceId: "made-up-id" },
@@ -57,6 +57,7 @@ beforeAll(async () => {
     authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool),
     now: () => new Date("2027-01-06T15:00:00Z"),
     gateway: new AiGateway(fakeModel, { model: "test", inputUsdPerMTok: 0, outputUsdPerMTok: 0 }, pool),
+    research: async () => ({ notes: "Ridgeline runs 2,300 trucks. [1]", sources: [{ n: 1, url: "https://ridgeline.example/about", title: "About Ridgeline" }], aiCallId: "00000000-0000-0000-0000-000000000000" }),
   });
 });
 afterAll(async () => { await app.close(); await pool.end(); });
@@ -246,5 +247,55 @@ describe("account planning", () => {
     expect(room.fourVs.value.score).toBeGreaterThan(0);
     expect(room.fourVs.vision.score).toBeGreaterThan(0);
     expect(room.fourVs.velocity).toMatchObject({ score: null, daysInStage: 0 });
+  });
+});
+
+describe("prospect accounts and web research", () => {
+  it("a rep adds a company by name and website, and research drafts the plan with source links", async () => {
+    const headers = await as("rep2");
+    const created = await app.inject({ method: "POST", url: "/accounts", headers, payload: { name: "Northwind Freight", website: "https://northwind.example/" } });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().id;
+    const r = await app.inject({ method: "POST", url: `/accounts/${id}/plan/research`, headers });
+    expect(r.statusCode).toBe(200);
+    const p = r.json();
+    expect(p.account.website).toBe("northwind.example");
+    expect(p.plan.snapshot[0]).toMatchObject({ label: "Fleet", url: "https://ridgeline.example/about" });
+    expect(p.plan.research_sources).toHaveLength(1);
+    expect((await app.inject({ url: `/accounts/${id}/plan`, headers: await as("rep1") })).statusCode).toBe(404);
+  });
+});
+
+describe("methodology modules", () => {
+  it("licensed modules are off by default and need a license reference; only admins can change them", async () => {
+    const mods = (await app.inject({ url: "/modules", headers: await as("rep1") })).json();
+    expect(mods.find((m: { key: string }) => m.key === "gap_selling")).toMatchObject({ tier: "licensed", enabled: false, rightsHolder: "A Sales Growth Company" });
+    expect(mods.find((m: { key: string }) => m.key === "meddpicc").enabled).toBe(true);
+    const put = (user: keyof Seed["users"], payload: object) => as(user).then((headers) => app.inject({ method: "PUT", url: "/admin/modules/gap_selling", headers, payload }));
+    expect((await put("rep1", { enabled: true, licenseRef: "ASG-1" })).statusCode).toBe(403);
+    expect((await put("admin", { enabled: true })).statusCode).toBe(422);
+    expect((await put("admin", { enabled: true, licenseRef: "ASG-2027-001" })).statusCode).toBe(200);
+    const core = await as("admin").then((headers) => app.inject({ method: "PUT", url: "/admin/modules/deal_truth", headers, payload: { enabled: false } }));
+    expect(core.statusCode).toBe(400);
+  });
+
+  it("the Deal Room scores only enabled methodologies, including Gap Selling from the account plan once licensed", async () => {
+    const room = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json();
+    const keys = room.methodologies.map((m: { key: string }) => m.key);
+    expect(keys).toEqual(expect.arrayContaining(["gap_selling", "meddpicc", "bant", "problem_to_outcome"]));
+    expect(keys).not.toContain("spiced");
+    const gap = room.methodologies.find((m: { key: string }) => m.key === "gap_selling");
+    expect(gap.elements.find((e: { element: string }) => e.element === "Current state").score).toBe(100);
+  });
+});
+
+describe("proposal content from the account plan", () => {
+  it("builds every proposal section from the plan, with sourcing per section", async () => {
+    const accountId = (await app.inject({ url: "/accounts", headers: await as("rep1") })).json().find((a: { name: string }) => a.name === "Ridgeline").id;
+    const c = (await app.inject({ url: `/accounts/${accountId}/proposal-content`, headers: await as("rep1") })).json();
+    expect(c.preparedFor).toEqual([{ name: "Marcus Lee", title: "CFO" }]);
+    expect(c.currentState).toEqual({ status: "needs_buyer", content: "Spreadsheets in 11 depots" });
+    expect(c.financialImpact.content.price).toBe(100000);
+    expect(c.mutualActionPlan.content).toHaveLength(3);
   });
 });

@@ -10,7 +10,7 @@ export interface DraftPlanInput {
 
 const sourced = z.object({ text: z.string().min(1), evidenceId: z.string().nullable() });
 const output = z.object({
-  snapshot: z.array(z.object({ label: z.string(), value: z.string(), source: z.enum(["research_notes", "crm"]) })).max(10),
+  snapshot: z.array(z.object({ label: z.string(), value: z.string(), source: z.enum(["research_notes", "crm"]), sourceN: z.number().int().nullable().optional() })).max(12),
   annualRevenue: z.number().nullable(),
   stakeholders: z.array(z.object({
     name: z.string(), title: z.string().nullable(),
@@ -42,6 +42,7 @@ export const draftAccountPlanV1: PromptDef<DraftPlanInput, DraftPlanOutput> = {
     "Value items: only include amounts the evidence or notes actually support; show the arithmetic in 'calculation'. Do not invent numbers.",
     "Stakeholders: people named in the evidence, notes or CRM. Suggest a role only when the evidence supports it; otherwise 'unknown'.",
     "Steps: 3-6 concrete next actions that close the biggest gaps.",
+    "Research notes may mark cited facts with [n]. For each snapshot fact taken from the notes, set sourceN to that number.",
     "Reply with JSON only, matching: {snapshot, annualRevenue, stakeholders, priority, currentState, futureState, capabilities, valueItems, steps}.",
   ].join("\n"),
   render(i) {
