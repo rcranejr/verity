@@ -24,6 +24,7 @@ const LEAD: Item[] = [
   { to: "/coaching", label: "Manager Hub", icon: "coaching", soon: true, roles: ["manager", "vp", "revops", "admin"] },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
+  { to: "/admin/branding", label: "Proposal branding", icon: "proposals", roles: ["admin"] },
   { to: "/admin/integrations", label: "CRM connection", icon: "upload", roles: ["admin", "revops"] },
 ];
 

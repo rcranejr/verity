@@ -492,24 +492,28 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
         { words: "Each depot plans alone, so trucks run empty between them.", who: "Dana Ortiz", capability: "Cross-depot routing fills the return legs", proof: "Pilot: empty miles down 11%", moment: "Show the empty-mile map" },
         { words: "IT can't take on another integration this year.", who: "Priya Shah", capability: "We set up the native Oracle TMS connector ourselves", proof: "No IT tickets in the pilot", moment: "Connector status page" },
       ]), daysAgo(16)]);
+    // Northwind Routing is the seller in the demo: its brand and approved sections go on every proposal.
+    await db.query("INSERT INTO tenant_branding (tenant_id, company_name, main_color, heading_font, cover_style, footer) VALUES ($1,'Northwind Routing','#3442B8','space_grotesk','dark','Confidential · prepared for {buyer}')", [tenantId]);
+    for (const [kind, title, body, stat, required] of [
+      ["story", "Granite Freight", "1,900 trucks across 8 depots. Live in 9 weeks, with empty miles down 14% in the first quarter and no new IT headcount.", "−14%", false],
+      ["security", "Security and compliance", "SOC 2 Type II and ISO 27001 certified. Data stays in your region, encrypted at rest and in transit. Reports are available under NDA through our trust portal.", null, true],
+      ["team", "Your team", "A named implementation lead, a solutions engineer for the Oracle TMS connector, and a customer success manager from day one.", null, false],
+      ["terms", "Terms", "Annual subscription, billed yearly in advance. Prices hold for 3 years on a 3-year term.", null, false],
+    ] as const) await db.query("INSERT INTO proposal_library (tenant_id, kind, title, body, stat, required) VALUES ($1,$2,$3,$4,$5,$6)", [tenantId, kind, title, body, stat, required]);
+
+    // Jordan sent the one-pager first, with a starting number of $180K. The forecast runs on that until the full proposal is priced and sent.
     const proposal = (await db.query<{ id: string }>(
-      "INSERT INTO proposals (tenant_id, deal_id, created_by, pov_price, pov_days, pov_scope, created_at) VALUES ($1,$2,$3,36000,60,'Two depots live on Oracle TMS',$4) RETURNING id",
+      "INSERT INTO proposals (tenant_id, deal_id, created_by, pov_price, pov_days, pov_scope, initial_amount, forecast_basis, created_at) VALUES ($1,$2,$3,36000,60,'Two depots live on Oracle TMS',180000,'initial',$4) RETURNING id",
       [tenantId, ridgeId, jordan, daysAgo(9)])).rows[0]!.id;
+    await db.query("UPDATE deals SET amount = 180000 WHERE id = $1", [ridgeId]);
     for (const [i, [product, unit, qty, list, disc]] of ([
       ["Routing platform", "per depot, per year", 11, 12000, 0], ["Cross-depot AI routing", "per truck, per year", 2300, 20, 18], ["Premium support", "per year", 1, 14280, 0],
     ] as const).entries())
       await db.query("INSERT INTO proposal_lines (tenant_id, proposal_id, position, product, unit, qty, list_price, discount_pct, recurring) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)", [tenantId, proposal, i, product, unit, qty, list, disc]);
+    // The content is filled in by the API after seeding, exactly as a real send builds it.
     const v1 = (await db.query<{ id: string }>(
-      "INSERT INTO proposal_versions (tenant_id, proposal_id, version, content, truth, account_name, sent_by, sent_at) VALUES ($1,$2,1,$3,52,'Ridgeline Logistics',$4,$5) RETURNING id",
-      [tenantId, proposal, JSON.stringify({
-        title: "Routes plan themselves across all 11 depots inside Oracle TMS", preparedFor: "Marcus Lee, CFO, and Dana Ortiz, VP Operations",
-        sections: [
-          { key: "summary", title: "Summary", text: ["Ridgeline Logistics wants to stop losing 40 hours a week re-routing trucks by hand.", "The goal: routes plan themselves across all 11 depots inside Oracle TMS."] },
-          { key: "why_now", title: "Why now", text: ["Dispatchers re-route 2,300 trucks by hand in spreadsheets. Each depot plans alone, so trucks run empty between depots."] },
-          { key: "value", title: "The value", text: ["Fewer empty miles (fuel and driver hours): $1.1M a year.", "Dispatcher time back: $114K a year."], figures: [{ label: "Value a year", value: "$1.2M" }, { label: "Investment a year", value: "$184K" }, { label: "Pays back in", value: "1.8 months" }] },
-          { key: "investment", title: "Your investment", text: ["$184K a year for routing platform, cross-depot AI routing, premium support."] },
-        ],
-      }), jordan, daysAgo(7)])).rows[0]!.id;
+      "INSERT INTO proposal_versions (tenant_id, proposal_id, version, content, truth, account_name, sent_by, sent_at, format) VALUES ($1,$2,1,'{\"pending\": true}',61,'Ridgeline Logistics',$3,$4,'one') RETURNING id",
+      [tenantId, proposal, jordan, daysAgo(7)])).rows[0]!.id;
     const person = async (name: string, title: string, sharedBy: string | null, ago: number) => (await db.query<{ id: string }>(
       "INSERT INTO proposal_recipients (tenant_id, version_id, name, title, shared_by, created_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [tenantId, v1, name, title, sharedBy, daysAgo(ago)])).rows[0]!.id;
     const marcus = await person("Marcus Lee", "CFO", null, 7);
@@ -517,14 +521,15 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     const kevin = await person("Kevin Wu", "CIO", marcus, 1);
     const pev = (rid: string, kind: string, section: string | null, note: string | null, ago: number) =>
       db.query("INSERT INTO proposal_events (tenant_id, version_id, recipient_id, kind, section, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7)", [tenantId, v1, rid, kind, section, note, new Date(now.getTime() - ago * 3_600_000)]);
-    await pev(dana, "open", null, null, 160); await pev(dana, "section", "summary", null, 160); await pev(dana, "section", "why_now", null, 160);
+    await pev(dana, "open", null, null, 160); await pev(dana, "section", "waiting", null, 160); await pev(dana, "section", "today_after", null, 160);
     await pev(marcus, "open", null, null, 110);
     for (const h of [110, 96, 70]) await pev(marcus, "section", "value", null, h);
-    await pev(marcus, "section", "investment", null, 70);
+    await pev(marcus, "section", "next", null, 70);
     await pev(marcus, "question", null, "Where does the fuel number come from?", 96);
     await pev(marcus, "share", null, "Kevin Wu", 26);
-    await pev(kevin, "open", null, null, 20); await pev(kevin, "section", "investment", null, 20); await pev(kevin, "section", "investment", null, 4);
+    await pev(kevin, "open", null, null, 20); await pev(kevin, "section", "value", null, 20); await pev(kevin, "section", "value", null, 4);
 
+    await db.query("UPDATE account_initiatives SET created_at = $2 WHERE account_id = $1", [ridgeAcc, daysAgo(70)]);
     // Customers: Corvane (Jordan's, renewing in about 100 days) and Northgate (closed this quarter).
     const corvane = (await db.query<{ id: string }>("SELECT id FROM accounts WHERE tenant_id = $1 AND name = 'Corvane Systems'", [tenantId])).rows[0]!.id;
     const since = new Date(now.getTime() - 262 * 86_400_000).toISOString().slice(0, 10);

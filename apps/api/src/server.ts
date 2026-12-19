@@ -5,6 +5,7 @@ import { createPool, migrate, provisionTenant, seedDemo } from "@verity/db";
 import { startScheduler, type ConnectionDeps } from "@verity/crm";
 import { AiGateway, researchCompany, type ResearchClient } from "@verity/ai";
 import { buildApp } from "./app.js";
+import { materializeSeededVersions } from "./routes/proposals.js";
 import { createAuthenticator, createDevSignIn } from "./auth.js";
 
 const required = (name: string) => {
@@ -98,10 +99,18 @@ const serveWeb = existsSync(`${webDist}/index.html`) && (process.env.SERVE_WEB =
 const app = buildApp({
   pool, authenticate, gateway, research, devSignIn: createDevSignIn(authConfig),
   accessCode: process.env.STAGING_ACCESS_CODE || undefined,
-  resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); } : undefined,
+  resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); await fillSeededProposals(); } : undefined,
   prefix: serveWeb ? "/api" : "", webDist: serveWeb ? webDist : undefined,
   crm: crmDeps ? { deps: crmDeps, publicUrl, testData: staging } : undefined,
   orgs: process.env.SANDBOX_ADMIN_EMAIL
     ? [{ id: "demo", name: "Demo Co" }, { id: "sandbox", name: process.env.SANDBOX_COMPANY_NAME ?? "Sandbox" }] : undefined,
 });
+/** Demo proposal versions are written as the rep would have sent them, using the same code as a real send. */
+async function fillSeededProposals() {
+  if (!adminUrl) return;
+  const { default: pg } = await import("pg");
+  const admin = new pg.Pool({ connectionString: adminUrl, max: 1 });
+  try { await materializeSeededVersions(pool, admin); } finally { await admin.end(); }
+}
+await fillSeededProposals().catch((e) => console.error("Could not fill demo proposals", e));
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: "0.0.0.0" });

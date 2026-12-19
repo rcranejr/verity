@@ -6,3 +6,4 @@ export * from "./prompts/draftAccountPlan.js";
 export { researchCompany, type CompanyResearch, type ResearchClient } from "./research.js";
 export * from "./prompts/draftFollowUp.js";
 export { draftFollowUpAndUpdates } from "./followUpService.js";
+export * from "./prompts/rewriteProposalSection.js";

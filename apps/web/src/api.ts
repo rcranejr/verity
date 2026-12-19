@@ -1,3 +1,5 @@
+import type { ProposalFacts, ResolvedSection } from "@verity/core";
+import type { Brand } from "./components/ProposalPages";
 /** Typed client for the Verity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
 
@@ -225,19 +227,26 @@ export interface AccountOverview {
 
 export type SegKind = "said" | "ours" | "plain";
 export interface ProposalSectionView { key: string; title: string; segments: { text: string; kind: SegKind; source?: string }[]; figures?: { label: string; value: string; kind: SegKind }[]; note?: string; phases?: { step: string; price: string; body: string }[] }
+export interface ProposalFormatView { sections: ResolvedSection[]; facts: ProposalFacts; fill: number | null }
 export interface ProposalView {
   id: string; dealId: string; dealName: string; accountId: string | null; accountName: string | null; owner: string; canEdit: boolean; canApprove: boolean;
   draft: { title: string; preparedFor: string; sections: ProposalSectionView[]; claims: { said: number; ours: number; missing: number }; truth: number;
     fixes: { key: string; title: string; gain: number; action: "use_quote" | "ask"; to: string | null; ask: string; asked: string | null }[];
     totals: { annual: number; oneTime: number; value: number; confirmedValue: number; paybackMonths: number | null; maxDiscount: number } };
   sendLine: number; discountLimit: number;
+  brand: Brand & { discountLimit: number; sendLine: number };
+  library: { id: string; kind: string; title: string; required: boolean }[];
+  formats: Record<"one" | "full", ProposalFormatView>;
+  segs: Record<string, { text: string; kind: SegKind; source?: string }[]>;
+  sectionCatalog: { key: string; name: string }[];
+  forecastNumbers: { initial: number | null; actual: number; basis: "initial" | "actual" | null; dealAmount: number };
   settings: { title: string | null; phased: boolean; povPrice: number | null; povDays: number | null; povScope: string | null };
   lines: { id: string; product: string; unit: string | null; qty: number; list_price: number; discount_pct: number; recurring: boolean }[];
   forecast: { dealAmount: number; quoteAnnual: number; inSync: boolean };
   gates: { send: string | null; sendApprovedBy: string | null; discount: string | null; discountApprovedBy: { name: string | null; reason: string | null } | null };
   suggestedRecipients: { name: string; title: string | null }[];
   versions: { version: number; truth: number; sentAt: string | null }[];
-  activity: null | { version: number; sentAt: string | null; truth: number; opens: number; people: number;
+  activity: null | { version: number; format: "one" | "full"; sentAt: string | null; truth: number; opens: number; people: number;
     recipients: { name: string; title: string | null; token: string; sharedBy: string | null; opened: boolean }[];
     heat: { key: string; name: string; reads: number; who: string[] }[]; feed: { when: string | null; what: string; kind: string }[]; moves: { text: string; to: string | null; kind: string }[] };
 }
@@ -246,6 +255,8 @@ export interface ProposalList {
   startable: { id: string; name: string; amount: number }[];
 }
 export interface BuyerProposal {
-  content: { title: string; preparedFor: string; sections: { key: string; title: string; text: string[]; figures?: { label: string; value: string }[]; note?: string; phases?: { step: string; price: string; body: string }[] }[] };
-  version: number; accountName: string; sentAt: string; recipient: { name: string; title: string | null };
+  content: { format?: "one" | "full"; brand?: Brand; facts?: ProposalFacts; sections?: ResolvedSection[]; segs?: Record<string, { text: string }[]>;
+    title?: string; preparedFor?: string };
+  version: number; format: "one" | "full"; accountName: string; sentAt: string; recipient: { name: string; title: string | null };
 }
+export interface BrandingData extends Brand { discountLimit: number; sendLine: number; library: { id: string; kind: "story" | "security" | "team" | "terms" | "custom"; title: string; body: string; stat: string | null; required: boolean }[] }

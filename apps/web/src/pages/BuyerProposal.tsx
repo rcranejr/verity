@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BuyerProposal as Data } from "../api";
 import { ProposalDoc, plainSections } from "../components/ProposalDoc";
+import { ProposalPages } from "../components/ProposalPages";
 
 /** What the buyer opens from their link. No sign-in. It records what they read, so the rep knows what landed. */
 export function BuyerProposal({ token }: { token: string }) {
@@ -17,7 +18,7 @@ export function BuyerProposal({ token }: { token: string }) {
 
   useEffect(() => {
     fetch(`/api/p/${token}`).then(async (r) => { if (!r.ok) throw new Error("This link isn't valid."); return r.json(); })
-      .then((d) => { setData(d); document.title = d.content.title; track({ kind: "open" }); }).catch((e) => setError(e.message));
+      .then((d) => { setData(d); document.title = d.content.facts?.title ?? d.content.title ?? "Proposal"; track({ kind: "open" }); }).catch((e) => setError(e.message));
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A section counts as read once it has been on screen for a few seconds.
@@ -35,7 +36,7 @@ export function BuyerProposal({ token }: { token: string }) {
     return () => { io.disconnect(); timers.forEach((t) => clearTimeout(t)); };
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (error) return <div className="buyer"><div className="wrap"><div className="card empty">{error}</div></div></div>;
+  if (error) return <div className="buyer"><div className="wrap" style={{ maxWidth: 860 }}><div className="card empty">{error}</div></div></div>;
   if (!data) return <div className="buyer"><div className="wrap"><div className="card empty">Loading…</div></div></div>;
   return (
     <div className="buyer">
@@ -45,9 +46,11 @@ export function BuyerProposal({ token }: { token: string }) {
           <span className="note">{data.accountName} · for {data.recipient.name}</span>
           <button className="btn" onClick={() => window.print()}>Download PDF</button>
         </div>
-        <div className="card doc-card" style={{ padding: "40px 44px" }}>
-          <ProposalDoc title={data.content.title} preparedFor={data.content.preparedFor} sections={plainSections(data.content.sections)} highlight={false} />
-        </div>
+        {data.content.facts && data.content.brand && data.content.sections
+          ? <ProposalPages brand={data.content.brand} format={data.content.format ?? data.format} facts={data.content.facts} sections={data.content.sections} segs={data.content.segs ?? {}} highlight={false} buyer={data.accountName} />
+          : <div className="card doc-card" style={{ padding: "40px 44px" }}>
+              <ProposalDoc title={data.content.title ?? ""} preparedFor={data.content.preparedFor ?? ""} sections={plainSections((data.content.sections ?? []) as unknown as Parameters<typeof plainSections>[0])} highlight={false} />
+            </div>}
         <div className="card no-print" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <b>Questions?</b>
           {asked ? <span className="note">Sent. You'll hear back soon.</span> : <>

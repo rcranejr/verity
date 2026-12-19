@@ -23,6 +23,8 @@ const fakeModel = {
         ],
       }) }],
       usage: { input_tokens: 100, output_tokens: 50 },
+    }) : req.system.includes("proposal that a buyer will read") ? ({
+      content: [{ type: "text", text: JSON.stringify({ text: "Every week you wait costs real money." }) }], usage: { input_tokens: 10, output_tokens: 5 },
     }) : req.system.includes("account plan") ? ({
       content: [{ type: "text", text: JSON.stringify({
         snapshot: [{ label: "Fleet", value: "2,300 trucks", source: "research_notes", sourceN: 1 }], annualRevenue: 1400000000,
@@ -694,18 +696,78 @@ describe("proposals", () => {
     expect((await app.inject({ url: `/p/${"0".repeat(64)}` })).statusCode).toBe(404);
     expect((await app.inject({ url: "/p/not-a-token" })).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "open" } })).statusCode).toBe(200);
-    expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "section", section: "investment" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "section", section: "pricing" } })).statusCode).toBe(200);
     expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "section", section: "drop table" } })).statusCode).toBe(400);
+    expect(page.json().format).toBe("full");
+    expect(page.json().content.facts.pricing.annual).toBe(80000);
     expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "question", note: "Can we start in March?" } })).statusCode).toBe(200);
     const shared = (await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "share", name: "Chris CIO", title: "CIO" } })).json();
     expect(shared.token).toHaveLength(64);
-    await app.inject({ method: "POST", url: `/p/${shared.token}/events`, payload: { kind: "section", section: "investment" } });
+    await app.inject({ method: "POST", url: `/p/${shared.token}/events`, payload: { kind: "section", section: "pricing" } });
     const after = (await app.inject({ url: `/proposals/${pid}`, headers: await as("rep1") })).json();
-    expect(after.activity.heat.find((x: { key: string }) => x.key === "investment").reads).toBe(2);
+    expect(after.activity.heat.find((x: { key: string }) => x.key === "pricing").reads).toBe(2);
     expect(after.activity.feed.map((f: { kind: string }) => f.kind)).toEqual(expect.arrayContaining(["open", "question", "share"]));
-    expect(after.activity.moves.map((m: { text: string }) => m.text).join(" ")).toMatch(/Chris CIO \(CIO\) read the investment .*Ask Pat for an intro.*Answer Pat's question/s);
+    expect(after.activity.moves.map((m: { text: string }) => m.text).join(" ")).toMatch(/Chris CIO \(CIO\) read the pricing .*Ask Pat for an intro.*Answer Pat's question/s);
     expect((await app.inject({ url: "/proposals/moves", headers: await as("rep1") })).json().length).toBeGreaterThan(0);
     // The buyer's events are only readable through the deal, by people who can see it.
     expect((await app.inject({ url: `/proposals/${pid}`, headers: await as("rep2") })).statusCode).toBe(404);
+  });
+});
+
+describe("proposal builder: branding, sections, forecast", () => {
+  let pid = "";
+  const logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  it("only an admin sets the brand and the section library; everyone sees them", async () => {
+    pid = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/proposal`, headers: await as("rep1") })).json().id;
+    expect((await app.inject({ method: "PUT", url: "/admin/branding", headers: await as("rep1"), payload: { mainColor: "#0F6E6E" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "PUT", url: "/admin/branding", headers: await as("admin"), payload: { logo: "data:text/html;base64,PHNjcmlwdD4=" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: "/admin/branding", headers: await as("admin"), payload: { mainColor: "red" } })).statusCode).toBe(400);
+    const b = (await app.inject({ method: "PUT", url: "/admin/branding", headers: await as("admin"), payload: { companyName: "Acme Routing", mainColor: "#0F6E6E", logo, coverStyle: "brand", sendLine: 40 } })).json();
+    expect(b).toMatchObject({ companyName: "Acme Routing", mainColor: "#0F6E6E", coverStyle: "brand", sendLine: 40, discountLimit: 15 });
+    expect((await app.inject({ method: "POST", url: "/admin/proposal-library", headers: await as("rep1"), payload: { kind: "security", title: "Security", body: "SOC 2" } })).statusCode).toBe(403);
+    const lib = (await app.inject({ method: "POST", url: "/admin/proposal-library", headers: await as("admin"), payload: { kind: "security", title: "Security", body: "SOC 2 Type II", required: true } })).json();
+    expect(lib.library).toHaveLength(1);
+    const v = (await app.inject({ url: `/proposals/${pid}`, headers: await as("rep1") })).json();
+    expect(v.brand).toMatchObject({ companyName: "Acme Routing", logo });
+    expect(v.sendLine).toBe(40);
+    expect(v.formats.full.sections.map((x: { key: string }) => x.key)).toContain(`lib:${lib.library[0].id}`);
+    expect(v.formats.one.sections.map((x: { key: string }) => x.key)).toEqual(["waiting", "today_after", "solution", "value", "next"]);
+    expect(v.formats.one.fill).toBeGreaterThan(0);
+  });
+
+  it("the rep reorders, hides, edits and adds sections; required ones stay", async () => {
+    const h = await as("rep1");
+    const v = (await app.inject({ url: `/proposals/${pid}`, headers: h })).json();
+    const libKey = v.formats.full.sections.find((x: { key: string }) => x.key.startsWith("lib:")).key;
+    expect((await app.inject({ method: "PUT", url: `/proposals/${pid}/layout`, headers: h, payload: { format: "full", items: [{ key: "cover" }, { key: libKey, hidden: true }] } })).statusCode).toBe(409);
+    expect((await app.inject({ method: "PUT", url: `/proposals/${pid}/layout`, headers: h, payload: { format: "full", items: [{ key: "nonsense" }] } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: `/proposals/${pid}/layout`, headers: await as("rep2"), payload: { format: "one", items: [] } })).statusCode).toBe(404);
+    const r = (await app.inject({ method: "PUT", url: `/proposals/${pid}/layout`, headers: h, payload: { format: "one", items: [
+      { key: "value", heading: "What it's worth", layout: "chart" }, { key: "waiting", hidden: true }, { key: "custom:abc", title: "A word from our CEO", text: "We'd love to work with you." },
+    ] } })).json();
+    expect(r.formats.one.sections.map((x: { key: string; hidden: boolean }) => [x.key, x.hidden])).toEqual([["value", false], ["waiting", true], ["custom:abc", false]]);
+    expect(r.formats.one.sections[0]).toMatchObject({ heading: "What it's worth", layout: "chart", source: "edited" });
+    expect(r.formats.one.sections[2]).toMatchObject({ name: "A word from our CEO", text: "We'd love to work with you.", source: "custom" });
+  });
+
+  it("Verity changes a section on request, without AI where a rule will do", async () => {
+    const h = await as("rep1");
+    const a = (await app.inject({ method: "POST", url: `/proposals/${pid}/assist`, headers: h, payload: { format: "full", key: "roi", action: "chart" } })).json();
+    expect(a.proposal.formats.full.sections.find((x: { key: string }) => x.key === "roi").layout).toBe("chart");
+    expect((await app.inject({ method: "POST", url: `/proposals/${pid}/assist`, headers: h, payload: { format: "full", key: "pricing", action: "chart" } })).statusCode).toBe(409);
+    const rw = (await app.inject({ method: "POST", url: `/proposals/${pid}/assist`, headers: h, payload: { format: "full", key: "roi", action: "rewrite", instruction: "Punchier" } })).json();
+    expect(rw.proposal.formats.full.sections.find((x: { key: string }) => x.key === "roi")).toMatchObject({ text: "Every week you wait costs real money.", layout: "text" });
+    expect((await app.inject({ method: "POST", url: `/proposals/${pid}/assist`, headers: h, payload: { format: "full", key: "roi", action: "rewrite" } })).statusCode).toBe(400);
+  });
+
+  it("the forecast uses the one-pager's initial number, then the full proposal's priced actual", async () => {
+    const h = await as("rep1");
+    expect((await app.inject({ method: "PATCH", url: `/proposals/${pid}`, headers: h, payload: { initialAmount: 70000 } })).json().forecastNumbers.initial).toBe(70000);
+    let v = (await app.inject({ method: "POST", url: `/proposals/${pid}/forecast`, headers: h, payload: { basis: "initial" } })).json();
+    expect(v.forecastNumbers).toMatchObject({ basis: "initial", dealAmount: 70000 });
+    expect(v.formats.one.facts.value === null || v.formats.one.facts.value.investmentIsInitial).toBe(true);
+    v = (await app.inject({ method: "POST", url: `/proposals/${pid}/forecast`, headers: h, payload: { basis: "actual" } })).json();
+    expect(v.forecastNumbers).toMatchObject({ basis: "actual", dealAmount: 80000, actual: 80000 });
+    expect((await app.inject({ method: "POST", url: `/proposals/${pid}/forecast`, headers: await as("rep2"), payload: { basis: "initial" } })).statusCode).toBe(404);
   });
 });

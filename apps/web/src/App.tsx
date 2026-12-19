@@ -26,6 +26,7 @@ import { Customer, Customers } from "./pages/Customers";
 import { Proposals } from "./pages/Proposals";
 import { ProposalPage } from "./pages/Proposal";
 import { BuyerProposal } from "./pages/BuyerProposal";
+import { Branding } from "./pages/Branding";
 
 export function App() {
   // The buyer's link works without signing in.
@@ -59,6 +60,7 @@ function SignedInApp() {
         <Route path="/forecast" element={<Forecast />} />
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
+        <Route path="/admin/branding" element={<Branding />} />
         <Route path="/admin/integrations" element={<Integrations me={me.data} />} />
         <Route path="/today" element={<Today />} />
         <Route path="/meetings/:id" element={<MeetingBrief />} />
