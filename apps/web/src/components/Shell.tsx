@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import { UpdateBanner } from "./UpdateBanner";
 import { NavLink } from "react-router-dom";
 import type { Me } from "../api";
 import { Avatar, Icon } from "./ui";
@@ -60,6 +61,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
         </div>
       </nav>
       <main>
+        <UpdateBanner />
         {me.demo?.outdated && rebuild !== "done" && (
           <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", background: "#fff8ea", borderColor: "#ecd3a3" }}>
             <div style={{ flex: "1 1 360px" }}><b>This demo was built before the latest features, so some screens are empty.</b>

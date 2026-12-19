@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import fastifyStatic from "@fastify/static";
@@ -63,7 +65,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   app.register(async (api) => {
-    api.get("/health", async () => ({ ok: true }));
+    // The build the server is serving, so an open browser tab can tell when a newer version is out.
+    const build = deps.webDist && existsSync(join(deps.webDist, "index.html")) ? createHash("sha256").update(readFileSync(join(deps.webDist, "index.html"))).digest("hex").slice(0, 12) : "dev";
+    api.get("/health", async () => ({ ok: true, build }));
     api.register(integrationCallbackRoutes, { pool: deps.pool, crm: deps.crm });
     api.register(publicProposalRoutes, { pool: deps.pool });
 
@@ -157,10 +161,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // One deployable unit: the built web app is served from the same server, so there's one domain and no CORS.
   if (deps.webDist) {
     const root = deps.webDist;
-    app.register(fastifyStatic, { root, wildcard: false });
+    // index.html is always checked again, so a reload picks up a new deploy; the hashed assets never change.
+    app.register(fastifyStatic, { root, wildcard: false, setHeaders: (res, path) => { res.header("Cache-Control", path.endsWith(".html") ? "no-cache" : "public, max-age=31536000, immutable"); } });
     app.setNotFoundHandler((req, reply) => {
       if (req.method !== "GET" || (prefix && req.url.startsWith(prefix))) return reply.code(404).send({ error: "Not found" });
-      return reply.type("text/html").sendFile("index.html");
+      return reply.header("Cache-Control", "no-cache").type("text/html").sendFile("index.html");
     });
   }
   return app;
