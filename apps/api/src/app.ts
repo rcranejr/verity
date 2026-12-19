@@ -125,7 +125,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           const isDemo = (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0;
           // A demo built before the latest features is missing their data; the app offers to rebuild it.
           const outdated = isDemo && ((await db.query("SELECT 1 FROM se_requests WHERE status = 'done' LIMIT 1")).rowCount === 0
-            || (await db.query("SELECT 1 FROM proposal_versions LIMIT 1")).rowCount === 0);
+            || (await db.query("SELECT 1 FROM proposal_library LIMIT 1")).rowCount === 0);
           return { ...me, demo: isDemo && deps.resetDemo ? { canRebuild: true, outdated } : null };
         }),
       );
