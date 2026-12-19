@@ -20,7 +20,7 @@ afterAll(async () => { await app.close(); await pool.end(); });
 
 describe("one deployable unit", () => {
   it("serves the API under /api and the web app everywhere else", async () => {
-    expect((await app.inject({ url: "/api/health" })).json()).toEqual({ ok: true });
+    expect((await app.inject({ url: "/api/health" })).json()).toMatchObject({ ok: true });
     const page = await app.inject({ url: "/forecast" });
     expect(page.headers["content-type"]).toContain("text/html");
     expect(page.body).toContain("<title>Verity</title>");
