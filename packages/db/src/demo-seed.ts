@@ -388,6 +388,130 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
         `INSERT INTO account_signals (tenant_id, account_id, source, kind, headline, person_name, person_title, suggested_opener, occurred_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [tenantId, acc, source, kind, headline, person, title, opener, daysAgo(ago)]);
     }
+
+    // Account cockpit for Ridgeline: outside-in signals and initiatives, white space, and the mutual plan.
+    const ridgeAcc = accountOf.get("Ridgeline Logistics")!;
+    const sig = async (source: string, kind: string, headline: string, ago: number, person: string | null = null, title: string | null = null) =>
+      (await db.query<{ id: string }>("INSERT INTO account_signals (tenant_id, account_id, source, kind, headline, person_name, person_title, occurred_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+        [tenantId, ridgeAcc, source, kind, headline, person, title, daysAgo(ago)])).rows[0]!.id;
+    await sig("filing", "initiative", "Q3 earnings call: cut empty miles 15% by 2027", 44);
+    const kevinPost = await sig("linkedin", "initiative", "Kevin Wu (CIO) posted about one data platform for operations in 2027", 0, "Kevin Wu", "CIO");
+    const jobsSig = await sig("jobs", "trigger", "Hiring 4 data engineers and a routing analyst", 5);
+    await sig("news", "trigger", "Ridgeline is buying a 400-truck cold-chain carrier", 1);
+    const init = (title: string, out: string, outSrc: string, signal: string | null, inside: string | null, inSrc: string | null, status: string) =>
+      db.query(`INSERT INTO account_initiatives (tenant_id, account_id, title, outside_quote, outside_source, signal_id, inside_quote, inside_source, status)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [tenantId, ridgeAcc, title, out, outSrc, signal, inside, inSrc, status]);
+    await init("Cut empty miles 15% by 2027", "15% fewer empty miles by 2027.", "CEO · Q3 earnings call", null, "That number is on my bonus.", "Dana Ortiz · discovery call", "verified");
+    await init("One data platform for operations", "One platform for every truck, depot and driver in 2027.", "Kevin Wu, CIO · LinkedIn", kevinPost, null, null, "ask");
+    await init("Build routing in-house?", "Hiring 4 data engineers and a routing analyst.", "Job postings", jobsSig, "We're not building routing ourselves.", "Priya Shah · pilot review", "risk_cleared");
+    const ws: [string, string, string, string, number][] = [
+      ["Long-haul", "1,200 trucks", "Routing", "in_pipeline", 184000], ["Long-haul", "1,200 trucks", "Fuel analytics", "open", 70000], ["Long-haul", "1,200 trucks", "Driver app", "open", 55000], ["Long-haul", "1,200 trucks", "Dock scheduling", "not_fit", 0],
+      ["Regional", "800 trucks", "Routing", "open", 120000], ["Regional", "800 trucks", "Fuel analytics", "open", 50000], ["Regional", "800 trucks", "Driver app", "open", 40000], ["Regional", "800 trucks", "Dock scheduling", "open", 35000],
+      ["Cold chain", "400 trucks, new", "Routing", "open", 66000], ["Cold chain", "400 trucks, new", "Fuel analytics", "open", 24000], ["Cold chain", "400 trucks, new", "Driver app", "unknown", 0], ["Cold chain", "400 trucks, new", "Dock scheduling", "open", 30000],
+      ["Warehousing", "11 depots", "Routing", "not_fit", 0], ["Warehousing", "11 depots", "Fuel analytics", "not_fit", 0], ["Warehousing", "11 depots", "Driver app", "not_fit", 0], ["Warehousing", "11 depots", "Dock scheduling", "open", 62000],
+    ];
+    for (const [bu, note, product, status, amount] of ws) {
+      await db.query("INSERT INTO white_space (tenant_id, account_id, business_unit, unit_note, product, status, amount, deal_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [tenantId, ridgeAcc, bu, note, product, status, amount, status === "in_pipeline" ? ridgeId : null]);
+    }
+    await db.query("INSERT INTO plan_stakeholders (tenant_id, plan_id, name, title, source, suggested_role) VALUES ($1,$2,'VP of Regional','VP, Regional operations','research','unknown')", [tenantId, planId]);
+    const at = (d: number) => new Date(now.getTime() + d * 86_400_000).toISOString().slice(0, 10);
+    const mps: [string, string, string, string, boolean, string | null, string | null][] = [
+      ["Routing data review with IT", "Priya Shah, Morgan Ellis", at(-9), "done", true, null, null],
+      ["Security questionnaire returned", "Morgan Ellis", at(4), "in_progress", false, null, null],
+      ["Data platform fit check with the CIO", "Kevin Wu, Morgan Ellis", at(26), "proposed", false, null, null],
+      ["Proposal review with Finance", "Marcus Lee, Jordan Reyes", at(40), "proposed", true, at(33), "Dana Ortiz"],
+      ["Order form signed", "Marcus Lee", at(42), "proposed", false, null, null],
+      ["Long-haul go-live", "Dana Ortiz, [YOUR CSM]", at(104), "planned", false, null, null],
+    ];
+    for (const [i, [text, owners, due, status, agreed, prev, by]] of mps.entries()) {
+      await db.query("INSERT INTO mutual_plan_steps (tenant_id, account_id, position, text, owners, due_date, status, buyer_agreed, previous_due_date, changed_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        [tenantId, ridgeAcc, i, text, owners, due, status, agreed, prev, by]);
+    }
+
+    // Solutions engineering and customer success.
+    const morgan = await user("morgan@demo.verity", "Morgan Ellis", "se", chris);
+    const avery = await user("avery@demo.verity", "Avery Brooks", "csm", chris);
+    for (const name of ["Ridgeline Logistics", "Halcyon Parts", "Kestrel Retail", "Summit Grocers", "Brightwater Foods"]) {
+      await db.query("INSERT INTO deal_team (tenant_id, deal_id, user_id, role) VALUES ($1,$2,$3,'se')", [tenantId, await dealId(name), morgan]);
+    }
+    const req = (name: string, kind: string, ask: string, due: string, by: string) =>
+      dealId(name).then((id) => db.query("INSERT INTO se_requests (tenant_id, deal_id, kind, ask, requested_by, due_date) VALUES ($1,$2,$3,$4,$5,$6)", [tenantId, id, kind, ask, by, due]));
+    await req("Ridgeline Logistics", "security", "Security review answers", at(4), jordan);
+    await req("Kestrel Retail", "integration", "Integration call with their IT lead", nextQ(12), jordan);
+    await req("Summit Grocers", "demo", "Discovery demo, 30 minutes", at(19), jordan);
+    await req("Brightwater Foods", "poc", "Two-depot proof of value plan", at(10), lena);
+    const tw = async (name: string, items: [string, string, string, string | null][]) => {
+      const id = await dealId(name);
+      for (const [i, [key, label, status, detail]] of items.entries())
+        await db.query("INSERT INTO tech_win_items (tenant_id, deal_id, key, label, status, detail, position) VALUES ($1,$2,$3,$4,$5,$6,$7)", [tenantId, id, key, label, status, detail, i]);
+    };
+    await tw("Ridgeline Logistics", [
+      ["tdm", "Technical decision maker engaged", "verified", "Priya Shah (IT) on 2 calls"],
+      ["integration", "Integration path agreed", "verified", "\"SSO and the HRIS sync are all we need\" (Priya, pilot review)"],
+      ["criteria", "Success criteria agreed by the buyer", "claimed", "Written by us, not yet agreed by Ridgeline"],
+      ["security", "Security review passed", "missing", "Questionnaire due this week"],
+      ["proof", "Proof of value", "missing", "No pilot results or reference call yet"],
+    ]);
+    await tw("Kestrel Retail", [
+      ["tdm", "Technical decision maker engaged", "missing", "IT lead not met yet"],
+      ["integration", "Integration path agreed", "claimed", "Assumed store POS export"],
+      ["security", "Security review passed", "missing", "Questionnaire due Friday"],
+    ]);
+    await tw("Halcyon Parts", [
+      ["tdm", "Technical decision maker engaged", "verified", "Raj on every call"],
+      ["criteria", "Success criteria agreed by the buyer", "verified", "Depot-level forecast by week 4"],
+      ["proof", "Proof of value", "verified", "Toledo depots added live in the pilot"],
+    ]);
+    const halcyonMtg = (await db.query<{ id: string }>("SELECT id FROM activities WHERE tenant_id = $1 AND crm_id = 'demo-mtg-160'", [tenantId])).rows[0]?.id ?? null;
+    await db.query(
+      "INSERT INTO demo_preps (tenant_id, deal_id, activity_id, title, closing_question, items, story) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+      [tenantId, halcyonId, halcyonMtg, "Halcyon · order form walkthrough", "If this is what you saw, what would stop you signing before the end of January?",
+       JSON.stringify([
+         { kind: "show", title: "Depot-level forecast roll-up", why: "Raj said \"I find out about misses on the last day\" three times." },
+         { kind: "prove", title: "Toledo depots added live", why: "He asked for them on the last call. Add them on screen in under 2 minutes." },
+         { kind: "skip", title: "Call recording and coaching", why: "Nobody has raised it. Save it for the CRO meeting." },
+       ]),
+       JSON.stringify([
+         { words: "I find out about misses on the last day.", who: "Raj", capability: "Weekly evidence forecast by depot", proof: "[CUSTOMER STORY: forecast accuracy before and after]", moment: "Week 4 checkpoint flags a slipped depot" },
+         { words: "My managers spend Mondays chasing updates.", who: "Ana", capability: "CRM fields filled from calls, rep approves", proof: "Approval takes about 40 seconds a day", moment: "Approve 6 updates live, then show the CRM" },
+       ])]);
+
+    // Customers: Corvane (Jordan's, renewing in about 100 days) and Northgate (closed this quarter).
+    const corvane = (await db.query<{ id: string }>("SELECT id FROM accounts WHERE tenant_id = $1 AND name = 'Corvane Systems'", [tenantId])).rows[0]!.id;
+    const since = new Date(now.getTime() - 262 * 86_400_000).toISOString().slice(0, 10);
+    await db.query(`INSERT INTO deals (tenant_id, account_id, owner_id, name, amount, stage, close_date, is_closed, is_won, crm_id)
+      VALUES ($1,$2,$3,'Corvane Systems · Year 1',240000,'closed_won',$4,true,true,'demo-corvane-y1')`, [tenantId, corvane, jordan, since]);
+    const northgate = accountOf.get("Northgate Foods")!;
+    await db.query(
+      `INSERT INTO customer_profiles (tenant_id, account_id, arr, seats, customer_since, renewal_date, csm_id, health_source, health_score, health_label, renewal_call, expansion_owner, disagreement, next_move)
+       VALUES ($1,$2,240000,60,$3,$4,$5,'demo',82,'Green',240000,'ae',$6,$7), ($1,$8,310000,80,$9,$10,$5,'demo',74,'Green',310000,'ae',NULL,'Confirm the rollout owner for their second region')`,
+      [tenantId, corvane, since, at(103), avery,
+       "Paul (exec sponsor) hasn't replied in 47 days, and the EMEA team never logged in after training. Green health is real for the US team only.",
+       "Get Paul to confirm the EMEA rollout owner before February.", northgate, inQuarter(0, 20), at(380)]);
+    for (const acc of [corvane, northgate]) {
+      await db.query("INSERT INTO account_team (tenant_id, account_id, user_id, role) VALUES ($1,$2,$3,'csm')", [tenantId, acc, avery]);
+    }
+    await db.query("INSERT INTO account_team (tenant_id, account_id, user_id, role) VALUES ($1,$2,$3,'se')", [tenantId, corvane, morgan]);
+    const prom: [string, string, string, string, string, number][] = [
+      [corvane, "Forecast prep from 6 hours to 1 per manager each week", "Proposal business case", "1.2 hours, from manager survey and usage", "proven", 0],
+      [corvane, "Forecast accuracy within 10% by the second quarter", "Success criteria, agreed by Paul", "Off by 7% last quarter", "proven", 0],
+      [corvane, "EMEA team live by September", "Paul, on the kickoff call", "Trained, 0 of 15 active", "at_risk", 60000],
+      [corvane, "Salesforce sync for their ops team", "Morgan's solution scope", "Live since May", "delivered", 0],
+      [northgate, "Live at both distribution centers in 60 days", "Mutual plan", "Week 3 of 8, on track", "open", 0],
+      [northgate, "Fewer manual reroutes for dispatch", "Business case", "Baseline measured", "open", 0],
+    ];
+    for (const [i, [acc, text, src, today, status, risk]] of prom.entries()) {
+      await db.query("INSERT INTO customer_promises (tenant_id, account_id, position, promise, source, today, status, amount_at_risk) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [tenantId, acc, i, text, src, today, status, risk]);
+    }
+    for (const [title, source, quote, value] of [
+      ["APAC team, about 25 seats", "Call", "\"If EMEA works, APAC is next. That's another 25 people.\" Paul", 100000],
+      ["Sales ops add-on", "Usage", "Ops team exported forecast data 41 times this month. Their admin asked support for an API.", 36000],
+      ["Their own CS team", "Ticket", "\"Can our CSMs use this for renewals too?\" in a support ticket", 20000],
+    ] as const) {
+      await db.query("INSERT INTO expansion_signals (tenant_id, account_id, title, source, quote, value) VALUES ($1,$2,$3,$4,$5,$6)", [tenantId, corvane, title, source, quote, value]);
+    }
     return { created: true, tenantId };
   } finally {
     await db.end();

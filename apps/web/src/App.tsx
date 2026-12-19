@@ -19,6 +19,10 @@ import { AccountPlanPage } from "./pages/AccountPlan";
 import { Modules } from "./pages/Modules";
 import { BuildBlock } from "./pages/BuildBlock";
 import { TeamPace } from "./pages/TeamPace";
+import { AccountCockpit } from "./pages/AccountCockpit";
+import { MutualPlan } from "./pages/MutualPlan";
+import { SEWorkbench } from "./pages/SEWorkbench";
+import { Customer, Customers } from "./pages/Customers";
 
 export function App() {
   const [token, setToken] = useState(session.get());
@@ -39,7 +43,7 @@ export function App() {
   return (
     <Shell me={me.data} onSignOut={signOut}>
       <Routes>
-        <Route path="/" element={<Navigate to={me.data.role === "rep" ? "/today" : "/deals"} replace />} />
+        <Route path="/" element={<Navigate to={{ rep: "/today", se: "/se", csm: "/customers" }[me.data.role as string] ?? "/deals"} replace />} />
         <Route path="/deals" element={<Deals />} />
         <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
         <Route path="/forecast" element={<Forecast />} />
@@ -50,7 +54,12 @@ export function App() {
         <Route path="/meetings/:id" element={<MeetingBrief />} />
         <Route path="/follow-ups/:id" element={<FollowUp />} />
         <Route path="/accounts" element={<Accounts />} />
-        <Route path="/accounts/:id" element={<AccountPlanPage />} />
+        <Route path="/accounts/:id" element={<AccountCockpit />} />
+        <Route path="/accounts/:id/edit" element={<AccountPlanPage />} />
+        <Route path="/accounts/:id/mutual-plan" element={<MutualPlan />} />
+        <Route path="/se" element={<SEWorkbench />} />
+        <Route path="/customers" element={<Customers />} />
+        <Route path="/customers/:id" element={<Customer />} />
         <Route path="/team-forecast" element={<TeamForecast />} />
         <Route path="/team-pace" element={<TeamPace />} />
         <Route path="/build-block" element={<BuildBlock />} />

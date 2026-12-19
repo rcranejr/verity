@@ -47,6 +47,9 @@ async function briefFor(db: Db, dealId: string, now: Date) {
     stakeholders: stakeholders.map((s) => ({ name: s.name, title: s.title, role: s.confirmed_role, visionConfirmed: s.vision_confirmed })),
     openSteps: steps.filter((s) => !s.committed).map((s) => s.text),
   });
+  const asked = deal.account_id ? (await db.query<{ title: string }>(
+    "SELECT title FROM account_initiatives WHERE account_id = $1 AND asked_at IS NOT NULL AND status = 'ask'", [deal.account_id])).rows : [];
+  for (const a of asked) brief.risks.push(`Ask about their initiative: ${a.title}`);
   return {
     deal: { id: deal.id, name: deal.name, stage: deal.stage, amount: Number(deal.amount), closeDate: deal.close_date, nextStep: deal.next_step, accountId: deal.account_id, truthScore: truth.score },
     ...brief,

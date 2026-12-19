@@ -26,7 +26,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export type Role = "rep" | "manager" | "vp" | "revops" | "admin";
+export type Role = "rep" | "manager" | "vp" | "revops" | "admin" | "se" | "csm";
 export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null }
 export interface DealSummary { id: string; name: string; owner_name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean; is_won: boolean; truthScore: number; account_id?: string | null; rep_category?: Category | null; next_step?: string | null }
 export type QuestionStatus = "verified" | "claimed" | "missing" | "at_risk";
@@ -162,3 +162,54 @@ export interface MeetingBriefData {
   };
 }
 export interface FollowUpData { id: string; deal_id: string; deal_name: string; mine: boolean; meeting_title: string; subject: string; body: string; next_steps: { text: string; owner: string; due: string | null }[]; status: "draft" | "sent" | "dismissed"; created_at: string }
+
+export type ClaimStatus = "verified" | "claimed" | "inferred" | "at_risk";
+export interface CockpitData {
+  account: { id: string; name: string; owner_id: string; website: string | null };
+  plan: { status: string; updatedAt: string } | null;
+  deal: { id: string; name: string; amount: number } | null;
+  openAmount: number;
+  cockpit: {
+    truth: number; trend: { at: string; truth: number }[]; gained4w: number;
+    thesis: { id: string; text: string; status: ClaimStatus; evidence: string; verify: string; weight: number }[];
+    chapters: { key: string; title: string; short: string; public: boolean; pct: number; line: string; next: string }[];
+    gaps: { id: string; chapter: string; title: string; gain: number; status: ClaimStatus; cta: string; target: "deal" | "build" | "mutual"; stake: string }[];
+    available: number;
+    finish: { label: string; done: boolean; detail: string }[];
+    levels: { level: string; people: { name: string; title: string | null; contacted: boolean; strength: number }[] }[];
+    engagedLevels: number;
+  };
+  tip: { tip: string; because: string };
+  initiatives: { id: string; title: string; outside_quote: string | null; outside_source: string | null; inside_quote: string | null; inside_source: string | null; status: "verified" | "ask" | "risk_cleared" | "risk"; asked_at: string | null }[];
+  timeline: { source: string; label: string; at: string }[];
+  whiteSpace: { units: { name: string; note: string | null }[]; products: string[]; cells: { unit: string; product: string; status: string; amount: number }[] };
+}
+export interface MutualPlanData {
+  account: { id: string; name: string };
+  plan: { priority_text: string | null; future_state: string | null; ttv_days: number | null; ttv_milestone: string | null; ttv_buyer_confirmed: boolean } | null;
+  steps: { id: string; position: number; text: string; owners: string | null; due_date: string | null; previous_due_date: string | null; status: "done" | "in_progress" | "proposed" | "planned"; buyer_agreed: boolean; changed_by: string | null }[];
+  sharedWith: { name: string; title: string | null }[];
+  canEdit: boolean;
+}
+export interface TechItem { id: string; deal_id: string; key: string; label: string; status: "verified" | "claimed" | "missing"; detail: string | null }
+export interface WorkbenchData {
+  supported: { pipeline: number; deals: number; aes: number };
+  atRisk: { name: string; amount: number }[];
+  verifiedItems: number; totalItems: number;
+  requests: { id: string; deal_id: string; kind: string; ask: string; due_date: string | null; status: "open" | "taken"; mine: boolean; assigned_name: string | null; dealName: string; owner: string; amount: number; repCategory: Category | null }[];
+  wins: { dealId: string; name: string; amount: number; owner: string; repCategory: Category | null; verified: number; total: number; atRisk: boolean; items: TechItem[] }[];
+  preps: { id: string; deal_id: string; dealName: string | null; title: string; closing_question: string | null; meeting_at: string | null; upcoming: boolean;
+    items: { kind: "show" | "prove" | "skip"; title: string; why: string }[]; story: { words: string; who: string; capability: string; proof: string; moment: string }[] }[];
+}
+export interface CustomerRow { id: string; name: string; arr: number; seats: number | null; renewal_date: string | null; health_source: string | null; health_score: number | null; health_label: string | null; csm_name: string | null; at_risk: number; expansion: number }
+export interface CustomerData {
+  id: string; name: string; arr: number; seats: number | null; customerSince: string | null; renewalDate: string | null; daysToRenewal: number | null;
+  team: { ae: string | null; csm: string | null; se: string | null };
+  renewal: { csmCall: number | null; health: { source: string; score: number; label: string } | null; evidence: number; atRisk: number; disagreement: string | null; nextMove: string | null };
+  promises: { id: string; promise: string; source: string; today: string | null; status: "proven" | "delivered" | "at_risk" | "open"; amount_at_risk: number }[];
+  signals: { id: string; title: string; source: string; quote: string | null; value: number; status: "open" | "handed" | "drafted" }[];
+  expansionOwner: "ae" | "csm"; canEditOwner: boolean;
+  fourVs: { value: string; vision: string; velocity: string; volume: string };
+}
+export const dateLabel = (d: string | null, opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) =>
+  d ? new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" }) : "—";

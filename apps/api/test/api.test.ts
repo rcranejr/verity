@@ -509,3 +509,80 @@ describe("momentum: Today v2, build block and team pace", () => {
     expect((await app.inject({ url: "/team-pace", headers: await as("mgr2") })).json().reps).toHaveLength(0);
   });
 });
+
+describe("account cockpit, mutual plan, SE Workbench and customers", () => {
+  let acct = "", step = "", init = "", seUser = "", csmUser = "", req = "", item = "";
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    acct = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id) VALUES ($1,'Cockpit Co',$2) RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    await admin.query("UPDATE deals SET account_id = $1 WHERE id = $2", [acct, s.deals.rep1]);
+    const plan = (await admin.query("INSERT INTO account_plans (tenant_id, account_id, priority_text, priority_source, snapshot) VALUES ($1,$2,'Cut re-routing time','call','[{\"label\":\"Fleet\",\"value\":\"2,300 trucks\"}]') RETURNING id", [s.tenantA, acct])).rows[0].id;
+    await admin.query("INSERT INTO plan_stakeholders (tenant_id, plan_id, name, title, source, confirmed_role) VALUES ($1,$2,'Marcus Lee','CFO','rep','economic_buyer'), ($1,$2,'Kevin Wu','CIO, joined Oct','rep',NULL)", [s.tenantA, plan]);
+    init = (await admin.query("INSERT INTO account_initiatives (tenant_id, account_id, title, outside_quote, outside_source, status) VALUES ($1,$2,'One data platform','One platform in 2027.','CIO · LinkedIn','ask') RETURNING id", [s.tenantA, acct])).rows[0].id;
+    step = (await admin.query("INSERT INTO mutual_plan_steps (tenant_id, account_id, text, due_date) VALUES ($1,$2,'Proposal review','2027-01-20') RETURNING id", [s.tenantA, acct])).rows[0].id;
+    await admin.query("INSERT INTO white_space (tenant_id, account_id, business_unit, product, status, amount) VALUES ($1,$2,'Regional','Routing','open',120000)", [s.tenantA, acct]);
+    seUser = (await admin.query("INSERT INTO users (tenant_id, email, name, role, manager_id, sso_subject) VALUES ($1,'se@example.com','se1','se',$2,'x') RETURNING id", [s.tenantA, s.users.vp])).rows[0].id;
+    csmUser = (await admin.query("INSERT INTO users (tenant_id, email, name, role, manager_id, sso_subject) VALUES ($1,'csm@example.com','csm1','csm',$2,'y') RETURNING id", [s.tenantA, s.users.vp])).rows[0].id;
+    await admin.query("UPDATE users SET sso_subject = 'sso-' || id::text WHERE id IN ($1, $2)", [seUser, csmUser]);
+    await admin.query("INSERT INTO deal_team (tenant_id, deal_id, user_id, role) VALUES ($1,$2,$3,'se')", [s.tenantA, s.deals.rep1, seUser]);
+    req = (await admin.query("INSERT INTO se_requests (tenant_id, deal_id, kind, ask) VALUES ($1,$2,'security','Security answers') RETURNING id", [s.tenantA, s.deals.rep1])).rows[0].id;
+    item = (await admin.query("INSERT INTO tech_win_items (tenant_id, deal_id, key, label, status) VALUES ($1,$2,'criteria','Success criteria agreed','claimed') RETURNING id", [s.tenantA, s.deals.rep1])).rows[0].id;
+    await admin.query("INSERT INTO customer_profiles (tenant_id, account_id, arr, csm_id, renewal_call) VALUES ($1,$2,240000,$3,240000)", [s.tenantA, acct, csmUser]);
+    await admin.query("INSERT INTO customer_promises (tenant_id, account_id, promise, source, status, amount_at_risk) VALUES ($1,$2,'EMEA live','Kickoff','at_risk',60000)", [s.tenantA, acct]);
+    await admin.query("INSERT INTO account_team (tenant_id, account_id, user_id, role) VALUES ($1,$2,$3,'csm')", [s.tenantA, acct, csmUser]);
+    await admin.end();
+  });
+  const asId = async (id: string) => ({ authorization: `Bearer ${await token(`sso-${id}`)}` });
+
+  it("the cockpit shows account truth, the thesis, gaps and white space, only to people who can see the account", async () => {
+    const c = (await app.inject({ url: `/accounts/${acct}/cockpit`, headers: await as("rep1") })).json();
+    expect(c.cockpit.truth).toBeGreaterThanOrEqual(0);
+    expect(c.cockpit.thesis.map((t: { id: string }) => t.id)).toEqual(["date", "goal", "cost", "champ", "signs", "expand"]);
+    expect(c.cockpit.gaps.some((g: { title: string }) => g.title.startsWith("Kevin Wu"))).toBe(true);
+    expect(c.whiteSpace.cells[0]).toMatchObject({ unit: "Regional", amount: 120000 });
+    expect((await app.inject({ url: `/accounts/${acct}/cockpit`, headers: await as("rep2") })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/accounts/${acct}/initiatives/${init}/ask`, headers: await as("rep2") })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/accounts/${acct}/initiatives/${init}/ask`, headers: await as("rep1") })).statusCode).toBe(200);
+  });
+
+  it("a buyer's change to the mutual plan is recorded as theirs, and only the account's people can edit it", async () => {
+    const payload = { dueDate: "2027-01-27", changedBy: "Dana Ortiz" };
+    expect((await app.inject({ method: "PATCH", url: `/accounts/${acct}/mutual-plan/steps/${step}`, headers: await as("rep2"), payload })).statusCode).toBe(404);
+    expect((await app.inject({ method: "PATCH", url: `/accounts/${acct}/mutual-plan/steps/${step}`, headers: await as("rep1"), payload })).statusCode).toBe(200);
+    const m = (await app.inject({ url: `/accounts/${acct}/mutual-plan`, headers: await as("rep1") })).json();
+    expect(m.steps[0]).toMatchObject({ due_date: "2027-01-27", previous_due_date: "2027-01-20", changed_by: "Dana Ortiz", buyer_agreed: true });
+  });
+
+  it("an SE sees only the deals they're on, takes requests, and can verify a technical item only with the buyer's words", async () => {
+    const h = await asId(seUser);
+    expect((await app.inject({ url: "/deals", headers: h })).json().map((d: { id: string }) => d.id)).toEqual([s.deals.rep1]);
+    expect((await app.inject({ url: `/deals/${s.deals.rep2}`, headers: h })).statusCode).toBe(404);
+    const w = (await app.inject({ url: "/se/workbench", headers: h })).json();
+    expect(w.requests.map((r: { id: string }) => r.id)).toContain(req);
+    expect((await app.inject({ url: "/se/workbench", headers: await as("rep1") })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: `/se/requests/${req}/take`, headers: await as("rep1") })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: `/se/requests/${req}/take`, headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: `/se/requests/${req}/take`, headers: h })).statusCode).toBe(409);
+    expect((await app.inject({ method: "PATCH", url: `/se/tech-win/${item}`, headers: h, payload: { status: "verified" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PATCH", url: `/se/tech-win/${item}`, headers: h, payload: { status: "verified", detail: "\"We agree\" (Priya, email)" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "PATCH", url: `/se/tech-win/${item}`, headers: await as("rep2"), payload: { status: "missing" } })).statusCode).toBe(404);
+  });
+
+  it("the database stops an SE from changing a deal they can see", async () => {
+    await withContext(pool, { tenantId: s.tenantA, userId: seUser }, async (db) => {
+      const r = await db.query("UPDATE deals SET amount = 1 WHERE id = $1", [s.deals.rep1]);
+      expect(r.rowCount).toBe(0);
+    });
+  });
+
+  it("a CSM sees their customers' renewal three ways; reps outside the account don't see it", async () => {
+    const h = await asId(csmUser);
+    expect((await app.inject({ url: "/customers", headers: h })).json().map((c: { name: string }) => c.name)).toEqual(["Cockpit Co"]);
+    const c = (await app.inject({ url: `/customers/${acct}`, headers: h })).json();
+    expect(c.renewal).toMatchObject({ csmCall: 240000, evidence: 180000, atRisk: 60000 });
+    expect((await app.inject({ url: `/customers/${acct}`, headers: await as("rep2") })).statusCode).toBe(404);
+    expect((await app.inject({ method: "PUT", url: `/customers/${acct}/expansion-owner`, headers: await as("rep1"), payload: { owner: "csm" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "PUT", url: `/customers/${acct}/expansion-owner`, headers: h, payload: { owner: "csm" } })).statusCode).toBe(200);
+  });
+});

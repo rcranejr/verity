@@ -1,0 +1,121 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, dateLabel, moneyK, type TechItem, type WorkbenchData } from "../api";
+import { Skeleton } from "../components/ui";
+
+const KIND: Record<string, string> = { demo: "Demo", security: "Security review", integration: "Integration", poc: "Proof of value", rfp: "RFP", other: "Other" };
+const CAT: Record<string, string> = { commit: "Commit", best_case: "Best case", pipeline: "Pipeline", omit: "Omit", closed: "Closed" };
+
+/** The solutions engineer's home: requests by dollars at stake, the technical win on each deal, and demo prep. */
+export function SEWorkbench() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["se"], queryFn: () => api<WorkbenchData>("/se/workbench") });
+  const take = useMutation({ mutationFn: (rid: string) => api(`/se/requests/${rid}/take`, { method: "POST" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["se"] }) });
+  const mark = useMutation({ mutationFn: ({ item, status, detail }: { item: TechItem; status: TechItem["status"]; detail?: string }) =>
+    api(`/se/tech-win/${item.id}`, { method: "PATCH", body: JSON.stringify({ status, detail }) }), onSuccess: () => qc.invalidateQueries({ queryKey: ["se"] }) });
+  const [dealIx, setDealIx] = useState(0);
+  const [tab, setTab] = useState<"prep" | "story">("prep");
+  const [verifying, setVerifying] = useState<{ item: TechItem; text: string } | null>(null);
+  if (q.isLoading) return <><Skeleton height={120} /><Skeleton height={400} /></>;
+  if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;
+  const w = q.data;
+  const win = w.wins[Math.min(dealIx, Math.max(0, w.wins.length - 1))];
+  const prep = w.preps.find((p) => p.upcoming) ?? w.preps[0];
+  return (
+    <>
+      <div className="page-head"><div>
+        <div className="crumb">SE Workbench</div>
+        <h1>{w.atRisk.length ? `${w.atRisk.length} technical win${w.atRisk.length === 1 ? " is" : "s are"} at risk${prep ? ", and the next demo is prepped" : ""}.` : "Every forecast deal has its technical win."}</h1>
+      </div></div>
+      <div className="grid4">
+        <div className="card"><div className="lbl">Pipeline you support</div><div className="big">{moneyK(w.supported.pipeline)}</div><div className="note">across {w.supported.deals} deals and {w.supported.aes} AE{w.supported.aes === 1 ? "" : "s"}</div></div>
+        <div className="card"><div className="lbl">Technical wins at risk</div><div className="big" style={{ color: w.atRisk.length ? "var(--red)" : "var(--green)" }}>{w.atRisk.length}</div><div className="note">{w.atRisk.map((a) => a.name).join(", ") || "None"}{w.atRisk.length ? `, ${moneyK(w.atRisk.reduce((a, x) => a + x.amount, 0))}` : ""}</div></div>
+        <div className="card"><div className="lbl">Open requests</div><div className="big">{w.requests.filter((r) => r.status === "open").length}</div><div className="note">{w.requests.filter((r) => r.mine).length} taken by you</div></div>
+        <div className="card"><div className="lbl">Technical items verified</div><div className="big">{w.verifiedItems} / {w.totalItems}</div><div className="note">only the buyer's words or actions verify one</div></div>
+      </div>
+
+      <section className="card" style={{ overflowX: "auto" }}>
+        <div className="card-head"><h2>Request queue</h2><span className="note">Sorted by dollars at stake, then due date</span></div>
+        {w.requests.length === 0 ? <div className="empty">No open requests.</div> : (
+          <table>
+            <thead><tr><th>Deal</th><th>Ask</th><th>Value</th><th>Forecast</th><th>Due</th><th /></tr></thead>
+            <tbody>{w.requests.map((r) => (
+              <tr key={r.id}>
+                <td><Link to={`/deals/${r.deal_id}`} style={{ fontWeight: 600 }}>{r.dealName}</Link><div className="note">{r.owner}</div></td>
+                <td>{r.ask}<div className="note">{KIND[r.kind]}</div></td>
+                <td style={{ fontWeight: 600 }}>{moneyK(r.amount)}</td>
+                <td><span className={`pill ${r.repCategory ?? "pipeline"}`}>{CAT[r.repCategory ?? "pipeline"]}</span></td>
+                <td>{dateLabel(r.due_date)}</td>
+                <td>{r.status === "open" ? <button className="btn primary" disabled={take.isPending} onClick={() => take.mutate(r.id)}>Take it</button>
+                  : <span className="note">{r.mine ? "Yours" : `Taken by ${r.assigned_name}`}</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+        {take.error && <div className="error">{(take.error as Error).message}</div>}
+      </section>
+
+      <div className="row" style={{ alignItems: "flex-start" }}>
+        {win && (
+          <section className="card" style={{ flex: "1 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="card-head" style={{ marginBottom: 0 }}>
+              <h2>Technical win</h2>
+              <select aria-label="Deal" value={dealIx} onChange={(e) => setDealIx(Number(e.target.value))}>{w.wins.map((x, i) => <option key={x.dealId} value={i}>{x.name}</option>)}</select>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><span className="note">Sits next to the truth score in the deal room</span><span style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 700 }}>{win.verified} / {win.total}</span></div>
+            {win.items.map((it) => (
+              <div key={it.id} className="tile" style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
+                <span className={`pill ${it.status}`}>{it.status === "verified" ? "Verified" : it.status === "claimed" ? "Claimed" : "Missing"}</span>
+                <div style={{ flex: "1 1 200px", minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 600 }}>{it.label}</div><div className="note">{it.detail}</div></div>
+                {it.status !== "verified" && <button className="btn" onClick={() => setVerifying({ item: it, text: "" })}>Buyer confirmed</button>}
+              </div>
+            ))}
+            {verifying && (
+              <div className="tile" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <label className="field">What did the buyer say or do, and where?<textarea rows={2} value={verifying.text} onChange={(e) => setVerifying({ ...verifying, text: e.target.value })} placeholder={'e.g. "We agree on these criteria" (Priya, email Dec 20)'} /></label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button className="btn primary" disabled={!verifying.text.trim() || mark.isPending} onClick={() => { mark.mutate({ item: verifying.item, status: "verified", detail: verifying.text.trim() }); setVerifying(null); }}>Mark verified</button>
+                  <button className="btn" onClick={() => setVerifying(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
+            {win.atRisk && <div className="error" style={{ fontWeight: 500 }}>{win.owner.split(" ")[0]} calls this {CAT[win.repCategory ?? "pipeline"]}. Without buyer-agreed success criteria, the technical win isn't proven.</div>}
+          </section>
+        )}
+        {prep && (
+          <section className="card" style={{ flex: "999 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="card-head" style={{ marginBottom: 0 }}>
+              <h2>{prep.title}{prep.meeting_at ? ` · ${new Date(prep.meeting_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}</h2>
+              <div className="seg" role="tablist"><button role="tab" aria-selected={tab === "prep"} onClick={() => setTab("prep")}>Demo prep</button><button role="tab" aria-selected={tab === "story"} onClick={() => setTab("story")}>Technical story</button></div>
+            </div>
+            {tab === "prep" ? (
+              <>
+                <div className="note">Built from discovery calls: their words, then what to do about them.</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+                  {prep.items.map((i) => (
+                    <div key={i.title} className="tile" style={{ background: i.kind === "show" ? "#f4fbf6" : i.kind === "prove" ? "#f5f6fe" : "#fbfbf9", borderColor: i.kind === "show" ? "#bfe3cd" : i.kind === "prove" ? "#c9cef5" : "var(--line)" }}>
+                      <div className="lbl" style={{ color: i.kind === "show" ? "var(--green)" : i.kind === "prove" ? "var(--accent)" : "var(--muted)" }}>{i.kind}</div>
+                      <div style={{ fontSize: 14, fontWeight: 600, margin: "6px 0" }}>{i.title}</div><div className="note">{i.why}</div>
+                    </div>
+                  ))}
+                </div>
+                {prep.closing_question && <div className="tile" style={{ fontSize: 14 }}><b>Close the demo with:</b> &ldquo;{prep.closing_question}&rdquo;</div>}
+              </>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table>
+                  <thead><tr><th>Their words</th><th>Capability</th><th>Proof</th><th>Demo moment</th></tr></thead>
+                  <tbody>{prep.story.map((s, i) => (
+                    <tr key={i}><td>&ldquo;{s.words}&rdquo; <span className="note">{s.who}</span></td><td>{s.capability}</td><td>{s.proof}</td><td>{s.moment}</td></tr>
+                  ))}</tbody>
+                </table>
+                <div className="note" style={{ marginTop: 8 }}>The story feeds the proposal's solution section and the handoff to customer success.</div>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </>
+  );
+}

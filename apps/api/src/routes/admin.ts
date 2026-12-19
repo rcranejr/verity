@@ -3,7 +3,7 @@ import { z } from "zod";
 import { audit } from "@verity/db";
 import type { InContext } from "../app.js";
 
-const roles = ["rep", "manager", "vp", "revops", "admin"] as const;
+const roles = ["rep", "manager", "vp", "revops", "admin", "se", "csm"] as const;
 const newUser = z.object({
   email: z.string().email(), name: z.string().min(1).max(200), role: z.enum(roles),
   managerId: z.string().uuid().nullable().optional(), ssoSubject: z.string().max(200).optional(),

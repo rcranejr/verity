@@ -121,3 +121,11 @@ tbody tr:last-child td { border-bottom: 0; }
   .focus-card { border-radius: 0; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) { .ring { transition: none; } }
+
+/* Account cockpit */
+.thesis { font: inherit; background: transparent; border: 0; padding: 0 1px; color: #fff; cursor: pointer; line-height: 1.5; }
+.thesis:hover, .thesis[aria-pressed="true"] { background: #262a33; }
+.pairs { display: grid; grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1fr); gap: 10px 14px; align-items: stretch; }
+.person { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 999px; border: 2px solid var(--line); background: #fff; }
+.person.ghost { border-style: dashed; border-color: #e0a28f; background: #fdf5f2; }
+@media (max-width: 760px) { .pairs { grid-template-columns: 1fr; } }

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AdminUser, type Me, type Role } from "../api";
 import { Avatar, Pill } from "../components/ui";
 
-const ROLES: Role[] = ["rep", "manager", "vp", "revops", "admin"];
+const ROLES: Role[] = ["rep", "manager", "vp", "revops", "admin", "se", "csm"];
 
 export function Users({ me }: { me: Me }) {
   const qc = useQueryClient();
