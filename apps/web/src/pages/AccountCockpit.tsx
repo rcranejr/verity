@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, moneyK, type ClaimStatus, type CockpitData } from "../api";
 import { Skeleton } from "../components/ui";
-import { AccountPlanPage } from "./AccountPlan";
 
 const LOOK: Record<ClaimStatus, { line: string; color: string; pill: string; label: string }> = {
   verified: { line: "solid", color: "#3dbe7a", pill: "verified", label: "Verified" },
@@ -18,7 +17,7 @@ const HEAT: Record<string, [string, string]> = { in_pipeline: ["#3442b8", "#fff"
 const heat = (status: string, amount: number, max: number): [string, string] =>
   HEAT[status] ?? (amount >= max * 0.66 ? ["#b9770e", "#fff"] : amount >= max * 0.33 ? ["#e5a93b", "#15171c"] : ["#f3cf8c", "#15171c"]);
 
-/** Accounts open on the cockpit. With no plan yet, the plan builder (research, draft, edit) shows instead. */
+/** Every account opens on the cockpit. With no plan yet it still shows deals, evidence and signals, and offers to draft the plan. */
 export function AccountCockpit() {
   const { id } = useParams();
   const qc = useQueryClient();
@@ -28,9 +27,11 @@ export function AccountCockpit() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cockpit", id] }),
   });
   const [sel, setSel] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  // A new account goes straight to research and drafting.
+  if (params.get("research")) return <Navigate to={`/accounts/${id}/edit?research=1`} replace />;
   if (q.isLoading) return <><Skeleton height={300} /><Skeleton height={300} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Account not found"}</div>;
-  if (!q.data.plan) return <AccountPlanPage />;
   const d = q.data;
   const k = d.cockpit;
   const chosen = k.thesis.find((t) => t.id === (sel ?? k.thesis.find((x) => x.status !== "verified")?.id)) ?? k.thesis[0]!;
@@ -54,9 +55,17 @@ export function AccountCockpit() {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {d.deal && <Link to={dealLink} className="btn">Deal room</Link>}
           <Link to={`/accounts/${id}/mutual-plan`} className="btn">Mutual plan</Link>
-          <Link to={`/accounts/${id}/edit`} className="btn">Edit plan details</Link>
+          <Link to={`/accounts/${id}/edit`} className="btn">{d.plan ? "Edit plan details" : "Build the plan"}</Link>
         </div>
       </div>
+
+      {!d.plan && (
+        <section className="card" style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", background: "#f5f6fe", borderColor: "#c9cef5" }}>
+          <div style={{ flex: "1 1 360px" }}><b>No plan yet, so most of the story is blank.</b><div className="note">Verity can research {d.account.name} on the web and draft the plan from its deals and calls, with a source for every fact. Then the gauges below fill in.</div></div>
+          <Link to={`/accounts/${id}/edit?research=1`} className="btn primary">Research and draft the plan</Link>
+          <Link to={`/accounts/${id}/edit`} className="btn">Start an empty plan</Link>
+        </section>
+      )}
 
       <section className="hero" style={{ flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch", gap: 18 }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 26, alignItems: "center" }}>
@@ -104,7 +113,7 @@ export function AccountCockpit() {
           {d.account.name.split(" ")[0]} buys{" "}
           {k.thesis.map((t, i) => (
             <span key={t.id}>
-              <button className="thesis" onClick={() => setSel(t.id)} aria-pressed={chosen.id === t.id} style={{ borderBottom: `3px ${LOOK[t.status].line} ${LOOK[t.status].color}` }}>{t.text}</button>
+              <button className="thesis" onClick={() => setSel(t.id)} aria-pressed={chosen.id === t.id} style={{ borderBottom: `3px ${LOOK[t.status].line} ${LOOK[t.status].color}` }}>{i === 3 ? t.text.charAt(0).toUpperCase() + t.text.slice(1) : t.text}</button>
               {i === 0 ? " " : i === 1 ? ", " : i === 2 ? ". " : i === 3 ? ", " : i === 4 ? ". Then " : "."}
             </span>
           ))}

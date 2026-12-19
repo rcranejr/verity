@@ -546,6 +546,20 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
     expect((await app.inject({ method: "POST", url: `/accounts/${acct}/initiatives/${init}/ask`, headers: await as("rep1") })).statusCode).toBe(200);
   });
 
+  it("every account opens on the cockpit, with or without a plan, and the list shows account truth", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const bare = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id) VALUES ($1,'No Plan Inc',$2) RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    await admin.end();
+    const c = (await app.inject({ url: `/accounts/${bare}/cockpit`, headers: await as("rep1") })).json();
+    expect(c.plan).toBeNull();
+    expect(c.cockpit.truth).toBe(0);
+    const list = (await app.inject({ url: "/accounts/overview", headers: await as("rep1") })).json();
+    expect(list.map((a: { name: string }) => a.name)).toEqual(expect.arrayContaining(["No Plan Inc", "Cockpit Co"]));
+    expect(list.find((a: { name: string }) => a.name === "No Plan Inc")).toMatchObject({ planStatus: "none", truth: 0 });
+    expect((await app.inject({ url: "/accounts/overview", headers: await as("rep2") })).json().map((a: { name: string }) => a.name)).not.toContain("No Plan Inc");
+  });
+
   it("a buyer's change to the mutual plan is recorded as theirs, and only the account's people can edit it", async () => {
     const payload = { dueDate: "2027-01-27", changedBy: "Dana Ortiz" };
     expect((await app.inject({ method: "PATCH", url: `/accounts/${acct}/mutual-plan/steps/${step}`, headers: await as("rep2"), payload })).statusCode).toBe(404);

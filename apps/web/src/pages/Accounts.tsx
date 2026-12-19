@@ -1,39 +1,53 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, money, type AccountSummary } from "../api";
-import { Avatar, Icon, Pill, Skeleton, scoreColor } from "../components/ui";
+import { api, moneyK, type AccountOverview } from "../api";
+import { Icon, Pill, Skeleton } from "../components/ui";
 
-const STATUS: Record<AccountSummary["planStatus"], [string, string]> = { none: ["missing", "No plan"], draft: ["claimed", "Draft"], ready: ["verified", "Ready"] };
+const STATUS: Record<AccountOverview["planStatus"], [string, string]> = { none: ["missing", "No plan"], draft: ["claimed", "Draft"], ready: ["verified", "Ready"] };
 
 export function Accounts() {
-  const { data, isLoading, error } = useQuery({ queryKey: ["accounts"], queryFn: () => api<AccountSummary[]>("/accounts") });
+  const { data, isLoading, error } = useQuery({ queryKey: ["accounts-overview"], queryFn: () => api<AccountOverview[]>("/accounts/overview") });
+  const total = (data ?? []).reduce((a, x) => a + x.whiteSpaceOpen, 0);
   return (
     <>
-      <div className="page-head"><div><div className="crumb">Account Planning</div><h1>Accounts</h1></div></div>
-      <NewAccount />
+      <div className="page-head"><div><div className="crumb">Account planning</div><h1>Accounts</h1>
+        <div className="note">Account truth is how much of each account's story the buyer has said or done themselves.{total ? ` ${moneyK(total)} of white space mapped.` : ""}</div></div></div>
       {error && <div className="error">{(error as Error).message}</div>}
       <section className="card" style={{ padding: 8, overflowX: "auto" }}>
         {isLoading ? <Skeleton height={240} /> : (
-          <table style={{ minWidth: 760 }}>
-            <thead><tr><th>Account</th><th>Owner</th><th style={{ textAlign: "right" }}>Open pipeline</th><th>Plan</th><th>Value</th><th>Vision</th><th>Readiness</th></tr></thead>
+          <table style={{ minWidth: 980 }}>
+            <thead><tr><th>Account</th><th style={{ textAlign: "right" }}>Open pipeline</th><th style={{ width: 150 }}>Account truth</th><th style={{ width: 170 }}>Story progress</th><th>Biggest gap</th><th>New outside</th><th style={{ textAlign: "right" }}>White space</th><th>Plan</th></tr></thead>
             <tbody>
               {data?.map((a) => (
                 <tr key={a.id}>
-                  <td><Link to={`/accounts/${a.id}`} style={{ fontWeight: 600, color: "var(--ink)" }}>{a.name}</Link><div className="note">{a.openDeals} open deal{a.openDeals === 1 ? "" : "s"}</div></td>
-                  <td>{a.ownerName && <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={a.ownerName} size={26} />{a.ownerName}</span>}</td>
-                  <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(a.openAmount)}</td>
+                  <td><Link to={`/accounts/${a.id}`} style={{ fontWeight: 600, color: "var(--ink)" }}>{a.name}</Link>
+                    <div className="note">{a.ownerName ?? "No owner"} · {a.openDeals} open deal{a.openDeals === 1 ? "" : "s"}</div></td>
+                  <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{a.openAmount ? moneyK(a.openAmount) : "—"}</td>
+                  <td>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <b style={{ width: 38, color: a.forecastable ? "var(--green)" : "var(--ink)" }}>{a.truth}%</b>
+                      <div className="bar" style={{ flex: 1 }}><div style={{ width: `${Math.max(a.truth, 2)}%`, background: a.forecastable ? "var(--green)" : "var(--accent)" }} /></div>
+                    </div>
+                    {a.gained4w !== 0 && <div className="note" style={{ color: a.gained4w > 0 ? "var(--green)" : "var(--red)" }}>{a.gained4w > 0 ? "+" : ""}{a.gained4w} in 4 weeks</div>}
+                  </td>
+                  <td>
+                    <div style={{ display: "flex", gap: 3 }} aria-label={a.chapters.map((c) => `${c.short} ${c.public ? "public" : `${c.pct}%`}`).join(", ")}>
+                      {a.chapters.map((c) => <div key={c.short} title={`${c.short}: ${c.public ? "public record" : `${c.pct}%`}`} style={{ flex: 1, height: 10, borderRadius: 3, background: c.public ? (c.pct ? "#9aa0ae" : "var(--line)") : c.pct >= 100 ? "var(--green)" : c.pct > 0 ? "#c98a00" : "var(--line)" }} />)}
+                    </div>
+                  </td>
+                  <td>{a.topGap ? <><span style={{ fontSize: 14 }}>{a.topGap.title}</span> <span className="note" style={{ color: "var(--green)" }}>+{a.topGap.gain}</span></> : <span className="note">Nothing missing</span>}</td>
+                  <td>{a.newSignals ? <span className="pill commit">{a.newSignals} this week</span> : <span className="note">—</span>}</td>
+                  <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{a.whiteSpaceOpen ? moneyK(a.whiteSpaceOpen) : "—"}</td>
                   <td><Pill kind={STATUS[a.planStatus][0]}>{STATUS[a.planStatus][1]}</Pill></td>
-                  <td>{a.value === null ? <span className="note">—</span> : <b style={{ color: scoreColor(a.value) }}>{a.value}</b>}</td>
-                  <td>{a.vision === null ? <span className="note">—</span> : <b style={{ color: scoreColor(a.vision) }}>{a.vision}</b>}</td>
-                  <td>{a.readiness === null ? <span className="note">—</span> : `${a.readiness}%`}</td>
                 </tr>
               ))}
-              {data?.length === 0 && <tr><td colSpan={7} className="empty">No accounts yet. They appear when the CRM is connected.</td></tr>}
+              {data?.length === 0 && <tr><td colSpan={8} className="empty">No accounts yet. They appear when the CRM is connected.</td></tr>}
             </tbody>
           </table>
         )}
       </section>
+      <NewAccount />
     </>
   );
 }

@@ -148,7 +148,7 @@ export function accountCockpit(i: CockpitInput, now: Date) {
     expand: { title: "A second business unit", cta: "Start a build block", target: "build" },
   };
   const gaps: Gap[] = (Object.keys(claims) as ClaimId[])
-    .filter((k) => claims[k].status !== "verified")
+    .filter((k) => claims[k].status !== "verified" && (i.deal || k !== "date"))
     .map((k) => ({ id: k, chapter: LABEL[k], title: GAP[k].title, gain: WEIGHTS[k] * 10, status: claims[k].status, cta: GAP[k].cta, target: GAP[k].target,
       stake: k === "expand" ? `${fmtMoney(openSpace.reduce((a, w) => a + w.amount, 0))} white space` : i.deal ? `${fmtMoney(i.deal.amount)} deal` : "" }));
   gaps.sort((a, b) => Number(b.status === "at_risk") - Number(a.status === "at_risk") || b.gain - a.gain);

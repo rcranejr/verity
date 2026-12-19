@@ -168,7 +168,7 @@ export interface CockpitData {
   account: { id: string; name: string; owner_id: string; website: string | null };
   plan: { status: string; updatedAt: string } | null;
   deal: { id: string; name: string; amount: number } | null;
-  openAmount: number;
+  openAmount: number; openDeals: number;
   cockpit: {
     truth: number; trend: { at: string; truth: number }[]; gained4w: number;
     thesis: { id: string; text: string; status: ClaimStatus; evidence: string; verify: string; weight: number }[];
@@ -213,3 +213,8 @@ export interface CustomerData {
 }
 export const dateLabel = (d: string | null, opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) =>
   d ? new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" }) : "—";
+export interface AccountOverview {
+  id: string; name: string; ownerName: string | null; planStatus: "none" | "draft" | "ready"; openAmount: number; openDeals: number;
+  truth: number; gained4w: number; chapters: { short: string; pct: number; public: boolean }[]; topGap: { title: string; gain: number } | null;
+  whiteSpaceOpen: number; newSignals: number; forecastable: boolean;
+}

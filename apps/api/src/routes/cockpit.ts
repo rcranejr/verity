@@ -24,73 +24,103 @@ async function canEdit(db: Db, accountId: string) {
        OR app_user_role() IN ('manager','vp','revops','admin'))`, [accountId])).rowCount! > 0;
 }
 
+/** Everything the cockpit shows for one account. Works with or without a plan: an account with no plan still has deals, evidence and signals. */
+export async function buildCockpit(db: Db, accountId: string, at: Date) {
+  const p = await loadPlan(db, accountId);
+  if (!p) return null;
+  const plan = p.plan ?? null;
+  const open = p.deals.filter((d: { is_closed: boolean }) => !d.is_closed);
+  const main = open[0] ?? null;
+  const dealRow = main ? (await db.query<{ rep_category: string | null; close_date: Date | null }>(
+    "SELECT rep_category, close_date FROM deals WHERE id = $1", [main.id])).rows[0] : null;
+  const evidence = main ? (await db.query<{ question_key: QuestionKey; status: "verified" | "claimed" | "contradicted"; occurred_at: Date; speaker: string | null; quote: string | null; source_type: string }>(
+    "SELECT question_key, status, occurred_at, speaker, quote, source_type FROM evidence WHERE deal_id = $1 ORDER BY occurred_at", [main.id])).rows : [];
+  const voices = new Map<string, number>();
+  for (const e of evidence) if (e.speaker && e.source_type !== "rep_entry") voices.set(e.speaker.toLowerCase(), (voices.get(e.speaker.toLowerCase()) ?? 0) + 1);
+  const [steps, space, initiatives, signals] = await Promise.all([
+    db.query("SELECT id, status, buyer_agreed FROM mutual_plan_steps WHERE account_id = $1", [p.account.id]),
+    db.query<{ business_unit: string; unit_note: string | null; product: string; status: string; amount: string }>(
+      "SELECT business_unit, unit_note, product, status, amount FROM white_space WHERE account_id = $1 ORDER BY business_unit, product", [p.account.id]),
+    db.query("SELECT id, title, outside_quote, outside_source, inside_quote, inside_source, status, asked_at FROM account_initiatives WHERE account_id = $1 ORDER BY created_at", [p.account.id]),
+    db.query<{ source: string; headline: string; occurred_at: Date }>(
+      "SELECT source, headline, occurred_at FROM account_signals WHERE account_id = $1 AND dismissed_by IS NULL AND occurred_at > $2 ORDER BY occurred_at", [p.account.id, new Date(at.getTime() - 60 * DAY)]),
+  ]);
+  const annual = p.valueItems.filter((v: { kind: string }) => v.kind === "annual");
+  const annualValue = annual.reduce((a: number, v: { amount: number }) => a + v.amount, 0);
+  const confirmed = annual.filter((v: { buyer_confirmed: boolean }) => v.buyer_confirmed).reduce((a: number, v: { amount: number }) => a + v.amount, 0);
+  const cockpit = accountCockpit({
+    accountName: p.account.name,
+    deal: main ? { id: main.id, name: main.name, amount: main.amount, closeDate: dealRow?.close_date ? new Date(dealRow.close_date).toISOString().slice(0, 10) : null, repCategory: dealRow?.rep_category ?? null } : null,
+    evidence: evidence.map((e) => ({ questionKey: e.question_key, status: e.status, occurredAt: new Date(e.occurred_at) })),
+    priorityText: plan?.priority_text ?? null, prioritySource: plan?.priority_source ?? null,
+    annualValue, valueConfirmedShare: annualValue ? confirmed / annualValue : 0,
+    hasSnapshot: Array.isArray(plan?.snapshot) && plan.snapshot.length > 0,
+    stakeholders: p.stakeholders.map((s: { name: string; title: string | null; confirmed_role: string | null; contacted: boolean }) => ({
+      name: s.name, title: s.title, confirmedRole: s.confirmed_role, contacted: s.contacted, voices: voices.get(s.name.toLowerCase()) ?? 0 })),
+    committedSteps: p.steps.filter((s: { committed: boolean }) => s.committed).length, totalSteps: p.steps.length,
+    mutualSteps: steps.rows.map((s) => ({ status: s.status, buyerAgreed: s.buyer_agreed })),
+    capabilities: p.capabilities.map((c: { coverage: string }) => c.coverage),
+    whiteSpace: space.rows.map((w) => ({ businessUnit: w.business_unit, product: w.product, status: w.status, amount: Number(w.amount) })),
+    initiatives: initiatives.rows.map((x) => ({ title: x.title, status: x.status })),
+  }, at);
+  const lastTouch = main ? (await db.query<{ at: Date | null }>("SELECT max(occurred_at) AS at FROM activities WHERE deal_id = $1 AND occurred_at <= $2", [main.id, at])).rows[0]?.at : null;
+  const tip = leaderTip({ deals: main ? [{
+    name: p.account.name, amount: main.amount, repCategory: "commit", buyerVoices: voices.size,
+    unmetExecutive: (() => { const s = p.stakeholders.find((x: { contacted: boolean; title: string | null; confirmed_role: string | null }) => !x.contacted && !x.confirmed_role && /joined/i.test(x.title ?? "")); return s ? `${s.name}, ${s.title}` : null; })(),
+    quietDays: lastTouch ? Math.floor((at.getTime() - new Date(lastTouch).getTime()) / DAY) : 99,
+  }] : [] });
+  // Biggest business units and products first.
+  const total = (key: "business_unit" | "product", v: string) => space.rows.filter((w) => w[key] === v).reduce((a, w) => a + Number(w.amount), 0);
+  const units = [...new Set(space.rows.map((w) => w.business_unit))].sort((a, b) => total("business_unit", b) - total("business_unit", a));
+  const products = [...new Set(space.rows.map((w) => w.product))].sort((a, b) => total("product", b) - total("product", a));
+  return {
+    account: p.account, plan: plan ? { status: plan.status, updatedAt: plan.updated_at } : null,
+    deal: main ? { id: main.id, name: main.name, amount: main.amount } : null,
+    openAmount: open.reduce((a: number, d: { amount: number }) => a + d.amount, 0), openDeals: open.length,
+    cockpit, tip,
+    initiatives: initiatives.rows,
+    timeline: [
+      ...signals.rows.map((s) => ({ source: s.source, label: s.headline, at: s.occurred_at })),
+      ...evidence.filter((e) => e.speaker && e.source_type !== "rep_entry" && new Date(e.occurred_at).getTime() > at.getTime() - 60 * DAY)
+        .map((e) => ({ source: "call", label: `${e.speaker}${e.quote ? `: "${e.quote.slice(0, 60)}${e.quote.length > 60 ? "…" : ""}"` : ""}`, at: e.occurred_at })),
+    ],
+    whiteSpace: { units: units.map((u) => ({ name: u, note: space.rows.find((w) => w.business_unit === u)?.unit_note ?? null })), products,
+      cells: space.rows.map((w) => ({ unit: w.business_unit, product: w.product, status: w.status, amount: Number(w.amount) })) },
+  };
+}
+
 export const cockpitRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   /** The account cockpit: thesis, account truth, chapters, gaps, outside-in, relationships, white space. */
   app.get<{ Params: { id: string } }>("/accounts/:id/cockpit", (req, reply) =>
     inContext(req, async (db) => {
       if (!uuid.safeParse(req.params.id).success) return reply.code(404).send({ error: "Account not found" });
-      const p = await loadPlan(db, req.params.id);
-      if (!p) return reply.code(404).send({ error: "Account not found" });
-      if (!p.plan) return { account: p.account, plan: null };
+      const c = await buildCockpit(db, req.params.id, now());
+      return c ?? reply.code(404).send({ error: "Account not found" });
+    }),
+  );
+
+  /** The accounts list as cockpits in miniature: account truth, story progress, the biggest gap and what's new outside. */
+  app.get("/accounts/overview", (req) =>
+    inContext(req, async (db) => {
       const at = now();
-      const open = p.deals.filter((d: { is_closed: boolean }) => !d.is_closed);
-      const main = open[0] ?? null;
-      const dealRow = main ? (await db.query<{ rep_category: string | null; close_date: Date | null }>(
-        "SELECT rep_category, close_date FROM deals WHERE id = $1", [main.id])).rows[0] : null;
-      const evidence = main ? (await db.query<{ question_key: QuestionKey; status: "verified" | "claimed" | "contradicted"; occurred_at: Date; speaker: string | null; quote: string | null; source_type: string }>(
-        "SELECT question_key, status, occurred_at, speaker, quote, source_type FROM evidence WHERE deal_id = $1 ORDER BY occurred_at", [main.id])).rows : [];
-      const voices = new Map<string, number>();
-      for (const e of evidence) if (e.speaker && e.source_type !== "rep_entry") voices.set(e.speaker.toLowerCase(), (voices.get(e.speaker.toLowerCase()) ?? 0) + 1);
-      const [steps, space, initiatives, signals] = await Promise.all([
-        db.query("SELECT id, status, buyer_agreed FROM mutual_plan_steps WHERE account_id = $1", [p.account.id]),
-        db.query<{ business_unit: string; unit_note: string | null; product: string; status: string; amount: string }>(
-          "SELECT business_unit, unit_note, product, status, amount FROM white_space WHERE account_id = $1 ORDER BY business_unit, product", [p.account.id]),
-        db.query("SELECT id, title, outside_quote, outside_source, inside_quote, inside_source, status, asked_at FROM account_initiatives WHERE account_id = $1 ORDER BY created_at", [p.account.id]),
-        db.query<{ source: string; headline: string; occurred_at: Date }>(
-          "SELECT source, headline, occurred_at FROM account_signals WHERE account_id = $1 AND dismissed_by IS NULL AND occurred_at > $2 ORDER BY occurred_at", [p.account.id, new Date(at.getTime() - 60 * DAY)]),
-      ]);
-      const annual = p.valueItems.filter((v: { kind: string }) => v.kind === "annual");
-      const annualValue = annual.reduce((a: number, v: { amount: number }) => a + v.amount, 0);
-      const confirmed = annual.filter((v: { buyer_confirmed: boolean }) => v.buyer_confirmed).reduce((a: number, v: { amount: number }) => a + v.amount, 0);
-      const cockpit = accountCockpit({
-        accountName: p.account.name,
-        deal: main ? { id: main.id, name: main.name, amount: main.amount, closeDate: dealRow?.close_date ? new Date(dealRow.close_date).toISOString().slice(0, 10) : null, repCategory: dealRow?.rep_category ?? null } : null,
-        evidence: evidence.map((e) => ({ questionKey: e.question_key, status: e.status, occurredAt: new Date(e.occurred_at) })),
-        priorityText: p.plan.priority_text, prioritySource: p.plan.priority_source,
-        annualValue, valueConfirmedShare: annualValue ? confirmed / annualValue : 0,
-        hasSnapshot: Array.isArray(p.plan.snapshot) && p.plan.snapshot.length > 0,
-        stakeholders: p.stakeholders.map((s: { name: string; title: string | null; confirmed_role: string | null; contacted: boolean }) => ({
-          name: s.name, title: s.title, confirmedRole: s.confirmed_role, contacted: s.contacted, voices: voices.get(s.name.toLowerCase()) ?? 0 })),
-        committedSteps: p.steps.filter((s: { committed: boolean }) => s.committed).length, totalSteps: p.steps.length,
-        mutualSteps: steps.rows.map((s) => ({ status: s.status, buyerAgreed: s.buyer_agreed })),
-        capabilities: p.capabilities.map((c: { coverage: string }) => c.coverage),
-        whiteSpace: space.rows.map((w) => ({ businessUnit: w.business_unit, product: w.product, status: w.status, amount: Number(w.amount) })),
-        initiatives: initiatives.rows.map((x) => ({ title: x.title, status: x.status })),
-      }, at);
-      const lastTouch = main ? (await db.query<{ at: Date | null }>("SELECT max(occurred_at) AS at FROM activities WHERE deal_id = $1 AND occurred_at <= $2", [main.id, at])).rows[0]?.at : null;
-      const tip = leaderTip({ deals: main ? [{
-        name: p.account.name, amount: main.amount, repCategory: "commit", buyerVoices: voices.size,
-        unmetExecutive: (() => { const s = p.stakeholders.find((x: { contacted: boolean; title: string | null; confirmed_role: string | null }) => !x.contacted && !x.confirmed_role && /joined/i.test(x.title ?? "")); return s ? `${s.name}, ${s.title}` : null; })(),
-        quietDays: lastTouch ? Math.floor((at.getTime() - new Date(lastTouch).getTime()) / DAY) : 99,
-      }] : [] });
-      // Biggest business units and products first.
-      const total = (key: "business_unit" | "product", v: string) => space.rows.filter((w) => w[key] === v).reduce((a, w) => a + Number(w.amount), 0);
-      const units = [...new Set(space.rows.map((w) => w.business_unit))].sort((a, b) => total("business_unit", b) - total("business_unit", a));
-      const products = [...new Set(space.rows.map((w) => w.product))].sort((a, b) => total("product", b) - total("product", a));
-      return {
-        account: p.account, plan: { status: p.plan.status, updatedAt: p.plan.updated_at },
-        deal: main ? { id: main.id, name: main.name, amount: main.amount } : null,
-        openAmount: open.reduce((a: number, d: { amount: number }) => a + d.amount, 0),
-        cockpit, tip,
-        initiatives: initiatives.rows,
-        timeline: [
-          ...signals.rows.map((s) => ({ source: s.source, label: s.headline, at: s.occurred_at })),
-          ...evidence.filter((e) => e.speaker && e.source_type !== "rep_entry" && new Date(e.occurred_at).getTime() > at.getTime() - 60 * DAY)
-            .map((e) => ({ source: "call", label: `${e.speaker}${e.quote ? `: "${e.quote.slice(0, 60)}${e.quote.length > 60 ? "…" : ""}"` : ""}`, at: e.occurred_at })),
-        ],
-        whiteSpace: { units: units.map((u) => ({ name: u, note: space.rows.find((w) => w.business_unit === u)?.unit_note ?? null })), products,
-          cells: space.rows.map((w) => ({ unit: w.business_unit, product: w.product, status: w.status, amount: Number(w.amount) })) },
-      };
+      const rows = (await db.query<{ id: string; owner_name: string | null; new_signals: number }>(
+        `SELECT a.id, u.name AS owner_name,
+                (SELECT count(*)::int FROM account_signals s WHERE s.account_id = a.id AND s.dismissed_by IS NULL AND s.occurred_at > $1) AS new_signals
+         FROM accounts a LEFT JOIN users u ON u.id = a.owner_id`, [new Date(at.getTime() - 7 * DAY)])).rows;
+      const out = [];
+      for (const r of rows) {
+        const c = await buildCockpit(db, r.id, at);
+        if (!c) continue;
+        out.push({
+          id: r.id, name: c.account.name, ownerName: r.owner_name, planStatus: c.plan?.status ?? "none",
+          openAmount: c.openAmount, openDeals: c.openDeals, truth: c.cockpit.truth, gained4w: c.cockpit.gained4w,
+          chapters: c.cockpit.chapters.map((ch) => ({ short: ch.short, pct: ch.pct, public: ch.public })),
+          topGap: c.cockpit.gaps[0] ? { title: c.cockpit.gaps[0].title, gain: c.cockpit.gaps[0].gain } : null,
+          whiteSpaceOpen: c.whiteSpace.cells.filter((x) => x.status === "open").reduce((a, x) => a + x.amount, 0),
+          newSignals: r.new_signals, forecastable: c.cockpit.finish[0]!.done,
+        });
+      }
+      return out.sort((a, b) => b.openAmount - a.openAmount || b.whiteSpaceOpen - a.whiteSpaceOpen || a.name.localeCompare(b.name));
     }),
   );
 

@@ -25,7 +25,7 @@ export function AccountPlanPage() {
   useEffect(() => { if (params.get("research") && !research.isPending && !research.isSuccess && !research.isError) research.mutate(); }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = (path: string, method: string, body?: unknown) =>
     api<AccountPlan>(`/accounts/${id}/plan${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) })
-      .then((p) => { qc.setQueryData(key, p); qc.invalidateQueries({ queryKey: ["accounts"] }); return p; });
+      .then((p) => { qc.setQueryData(key, p); for (const k of [["accounts"], ["accounts-overview"], ["cockpit", id]]) qc.invalidateQueries({ queryKey: k }); return p; });
   const create = useMutation({ mutationFn: () => save("", "POST") });
   const ready = useMutation({ mutationFn: () => save("/ready", "POST") });
 
@@ -37,7 +37,7 @@ export function AccountPlanPage() {
     <>
       <div className="page-head">
         <div>
-          <div className="crumb"><Link to="/accounts">Accounts</Link> / {p.account.name}</div>
+          <div className="crumb"><Link to="/accounts">Accounts</Link> / <Link to={`/accounts/${id}`}>{p.account.name}</Link> / Plan details</div>
           <h1>Account plan: {p.account.name}</h1>
           <div className="meta">
             {p.plan && <span className="chip">{p.plan.status === "ready" ? <><Icon name="check" size={14} />Ready</> : "Draft"} · updated {shortDate(p.plan.updated_at)}</span>}
