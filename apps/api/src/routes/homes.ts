@@ -24,7 +24,8 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
   app.get<{ Querystring: { scope?: string } }>("/home/accounts", (req) =>
     inContext(req, async (db) => {
       const at = now();
-      const scope = req.query.scope === "all" ? "all" : req.query.scope === "mine" ? "mine" : (await isLead(db)) ? "all" : "mine";
+      const lead = await isLead(db);
+      const scope = lead && req.query.scope !== "mine" ? "all" : "mine";
       const ids = (await db.query<{ id: string; owner_name: string | null; mine: boolean }>(
         `SELECT a.id, u.name AS owner_name, a.owner_id = app_user_id() AS mine FROM accounts a LEFT JOIN users u ON u.id = a.owner_id
          WHERE $1 = 'all' OR a.owner_id = app_user_id() OR EXISTS (SELECT 1 FROM deals d WHERE d.account_id = a.id AND d.owner_id = app_user_id())`, [scope])).rows;
@@ -88,7 +89,7 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       const press = accounts.filter((a) => a.zone === "press").sort((a, b) => b.openAmount - a.openAmount)[0];
       const order = { press: 0, build: 1, protect: 2, park: 3 };
       return {
-        scope,
+        scope, isLead: lead,
         headline: `${truthNow >= truthThen ? `Your territory got stronger: account truth is up ${truthNow - truthThen} in 8 weeks.` : `Account truth slipped ${truthThen - truthNow} in 8 weeks.`}${press ? ` ${press.name.split(" ")[0]} is ready to press.` : ""}`,
         stats: { whiteSpace: accounts.reduce((a, x) => a + x.whiteSpace, 0), accounts: accounts.length, truth: truthNow, truthChange: truthNow - truthThen, trend,
           moved: accounts.filter((a) => a.momentum > 0).length, singleThreaded: accounts.filter((a) => a.voices <= 1 && (a.openAmount > 0 || a.customer)).length },
@@ -103,7 +104,9 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
     inContext(req, async (db) => {
       const at = now();
       const lead = await isLead(db);
-      const scope = ["mine", "quarter", "team"].includes(req.query.scope ?? "") ? req.query.scope! : lead ? "team" : "mine";
+      // Reps see their own deals; the team view is for managers.
+      const asked = ["mine", "quarter", "team"].includes(req.query.scope ?? "") ? req.query.scope! : lead ? "team" : "mine";
+      const scope = asked === "team" && !lead ? "mine" : asked;
       const qEnd = quarterEnd(at);
       const stages = ((await db.query<{ stages: { key: string; label: string }[] }>("SELECT stages FROM tenant_settings WHERE tenant_id = app_tenant_id()")).rows[0]?.stages ?? [])
         .filter((s) => !s.key.startsWith("closed"));

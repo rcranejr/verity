@@ -779,6 +779,7 @@ describe("accounts and deals landing pages", () => {
     expect(r.stats.accounts).toBe(r.accounts.length);
     for (const a of r.accounts) expect(["press", "build", "protect", "park"]).toContain(a.zone);
     const rep2 = (await app.inject({ url: "/home/accounts?scope=all", headers: await as("rep2") })).json();
+    expect(rep2.scope).toBe("mine"); // reps only get their own territory
     const mine = new Set(r.accounts.map((a: { id: string }) => a.id));
     expect(rep2.accounts.some((a: { id: string; name: string }) => mine.has(a.id) && a.name === "Cockpit Co")).toBe(false);
   });
@@ -788,6 +789,7 @@ describe("accounts and deals landing pages", () => {
     expect(r.cats.map((c: { key: string }) => c.key)).toEqual(["commit", "best_case", "pipeline"]);
     for (const c of r.cats) expect(c.backed).toBeLessThanOrEqual(c.call);
     expect(r.deals.every((d: { mine: boolean }) => d.mine)).toBe(true);
+    expect((await app.inject({ url: "/home/deals?scope=team", headers: await as("rep1") })).json().scope).toBe("mine"); // the team view is for managers
     const team = (await app.inject({ url: "/home/deals?scope=team", headers: await as("mgr1") })).json();
     expect(team.isLead).toBe(true);
     expect(team.deals.length).toBeGreaterThanOrEqual(r.deals.length);

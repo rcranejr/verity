@@ -38,7 +38,7 @@ export function Deals() {
         <div className="crumb">Deals · your pipeline</div>
         <h1>{h.headline}</h1>
       </div>
-        <div className="seg" role="tablist" aria-label="Which deals">{([["mine", "Mine"], ["quarter", "Closing this quarter"], ["team", h.isLead ? "My team" : "Everyone I can see"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={h.scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
+        <div className="seg" role="tablist" aria-label="Which deals">{([["mine", "My deals"], ["quarter", "Closing this quarter"], ...(h.isLead ? [["team", "My team"]] : [])] as [DealsHome["scope"], string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={h.scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
       </div>
 
       <section className="hero">

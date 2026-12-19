@@ -263,7 +263,7 @@ export interface BrandingData extends Brand { discountLimit: number; sendLine: n
 
 export type Zone = "press" | "protect" | "build" | "park";
 export interface AccountsHome {
-  scope: "mine" | "all"; headline: string;
+  scope: "mine" | "all"; isLead: boolean; headline: string;
   stats: { whiteSpace: number; accounts: number; truth: number; truthChange: number; trend: number[]; moved: number; singleThreaded: number };
   accounts: { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: Zone; quietDays: number | null; customer: boolean; trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }[];
   moving: { accountId: string; account: string; tag: string; tone: "accent" | "amber" | "red" | "green"; text: string }[];

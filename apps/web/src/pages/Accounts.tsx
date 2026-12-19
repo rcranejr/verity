@@ -74,7 +74,7 @@ export function Accounts() {
         <div className="crumb">Accounts · your territory</div>
         <h1>{h.headline}</h1>
       </div>
-        <div className="seg" role="tablist" aria-label="Whose accounts">{([["mine", "Mine"], ["all", "Everyone I can see"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={h.scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
+        {h.isLead && <div className="seg" role="tablist" aria-label="Whose accounts">{([["all", "My team"], ["mine", "Mine"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={h.scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>}
       </div>
 
       <section className="hero" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 20 }}>
