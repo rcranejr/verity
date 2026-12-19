@@ -21,7 +21,7 @@ function TerritoryMap({ accounts, selected, onPick }: { accounts: AccountsHome["
   const top = (z: Zone) => z === "press" || z === "build";
   const pts = accounts.map((a) => ({ a, x: L + 30 + (Math.min(100, a.truth) / 100) * (R - L - 60),
     y: top(a.zone) ? MID - 24 - (Math.min(20, Math.max(0, a.momentum)) / 20) * (MID - T - 80) : MID + 24 + ((4 - Math.max(-10, Math.min(4, a.momentum))) / 14) * (B - MID - 80),
-    r: 9 + Math.sqrt((a.whiteSpace + a.openAmount) / maxSpace) * 24 }));
+    r: 5 + Math.sqrt((a.whiteSpace + a.openAmount) / maxSpace) * 11 }));
   // Keep each bubble in its own zone and clear of the corner labels, nudging overlapping ones apart.
   const clamp = (p: (typeof pts)[number]) => {
     const right = p.a.truth >= 50;
@@ -30,7 +30,7 @@ function TerritoryMap({ accounts, selected, onPick }: { accounts: AccountsHome["
   };
   for (let pass = 0; pass < 120; pass++) {
     for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
-      const p = pts[i]!, q = pts[j]!; const dx = q.x - p.x || 0.7 * (j - i), dy = q.y - p.y || 0.5; const d = Math.hypot(dx, dy); const min = p.r + q.r + 26;
+      const p = pts[i]!, q = pts[j]!; const dx = q.x - p.x || 0.7 * (j - i), dy = q.y - p.y || 0.5; const d = Math.hypot(dx, dy); const min = p.r + q.r + 30;
       if (d < min) { const push = (min - d) / 2; p.x -= (dx / d) * push; p.y -= (dy / d) * push; q.x += (dx / d) * push; q.y += (dy / d) * push; }
     }
     pts.forEach(clamp);
@@ -49,19 +49,84 @@ function TerritoryMap({ accounts, selected, onPick }: { accounts: AccountsHome["
       {pts.map(({ a, x, y, r }) => (
         <g key={a.id} style={{ cursor: "pointer" }} onClick={() => onPick(a.id)} role="button" tabIndex={0} aria-label={`${a.name}: truth ${a.truth}%, ${ZONES[a.zone].name}`}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onPick(a.id); }}>
-          <circle cx={x} cy={y} r={r} fill={ZONES[a.zone].dot} fillOpacity={0.85} stroke={selected === a.id ? "#15171C" : "#fff"} strokeWidth={selected === a.id ? 3 : 1.5} />
-          <text x={x} y={y + r + 13} fontSize="11.5" fontWeight="700" textAnchor="middle" fill="#15171C">{a.name.split(" ")[0]}</text>
+          <circle cx={x} cy={y} r={r} fill={ZONES[a.zone].dot} fillOpacity={0.8} stroke={selected === a.id ? "#15171C" : "#fff"} strokeWidth={selected === a.id ? 2.5 : 1.5} />
+          <text x={x} y={y + r + 13} fontSize="11.5" fontWeight="700" textAnchor="middle" fill="#15171C" stroke="#fff" strokeWidth="3.5" strokeLinejoin="round" style={{ paintOrder: "stroke" }}>{a.name.split(" ")[0]}</text>
         </g>
       ))}
     </svg>
   );
 }
 
+type Acc = AccountsHome["accounts"][number];
+
+/** Room to grow as ranked bars: open pipeline (solid) plus white space (light), coloured by what to do. */
+function GrowthBars({ accounts, selected, onPick }: { accounts: Acc[]; selected: string | null; onPick: (id: string) => void }) {
+  const rows = [...accounts].sort((a, b) => (b.whiteSpace + b.openAmount) - (a.whiteSpace + a.openAmount)).slice(0, 14);
+  const max = Math.max(...rows.map((a) => a.whiteSpace + a.openAmount), 1);
+  const ROW = 30, LBL = 150, W = 640, BAR = W - LBL - 70, H = rows.length * ROW + 30;
+  return (
+    <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Accounts ranked by room to grow">
+      {rows.map((a, i) => {
+        const y = 6 + i * ROW, wo = (a.openAmount / max) * BAR, ww = (a.whiteSpace / max) * BAR, sel = selected === a.id;
+        return (
+          <g key={a.id} style={{ cursor: "pointer" }} onClick={() => onPick(a.id)} role="button" tabIndex={0} aria-label={`${a.name}: ${moneyK(a.openAmount + a.whiteSpace)} room to grow`}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onPick(a.id); }}>
+            <rect x={0} y={y - 3} width={W} height={ROW - 2} rx={6} fill={sel ? "#F1F2FB" : "transparent"} />
+            <text x={LBL - 10} y={y + 15} fontSize="12.5" fontWeight={sel ? 700 : 600} textAnchor="end" fill="#15171C">{a.name.length > 20 ? a.name.slice(0, 19) + "…" : a.name}</text>
+            <rect x={LBL} y={y + 3} width={Math.max(wo, 0)} height={16} rx={3} fill={ZONES[a.zone].dot} />
+            <rect x={LBL + wo} y={y + 3} width={Math.max(ww, 0)} height={16} rx={3} fill={ZONES[a.zone].dot} fillOpacity={0.35} />
+            <text x={LBL + wo + ww + 8} y={y + 15} fontSize="12" fontWeight="700" fill="#15171C">{moneyK(a.openAmount + a.whiteSpace)}</text>
+          </g>
+        );
+      })}
+      <g transform={`translate(${LBL}, ${H - 10})`} fontSize="11" fill="#5C6068">
+        <rect x={0} y={-9} width={12} height={10} rx={2} fill="#5C6068" /><text x={17} y={0}>open pipeline</text>
+        <rect x={110} y={-9} width={12} height={10} rx={2} fill="#5C6068" fillOpacity={0.35} /><text x={127} y={0}>white space</text>
+        <text x={230} y={0}>Colour is what to do. Top {rows.length} shown.</text>
+      </g>
+    </svg>
+  );
+}
+
+/** The four zones as a board, laid out like the map; each zone lists its accounts biggest first. */
+function ZoneBoard({ accounts, selected, onPick }: { accounts: Acc[]; selected: string | null; onPick: (id: string) => void }) {
+  const order: Zone[] = ["build", "press", "park", "protect"];
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+      {order.map((z) => {
+        const list = accounts.filter((a) => a.zone === z).sort((a, b) => (b.whiteSpace + b.openAmount) - (a.whiteSpace + a.openAmount));
+        return (
+          <div key={z} style={{ background: ZONES[z].bg, borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 6, minHeight: 140 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+              <b style={{ color: ZONES[z].ink, fontSize: 14 }}>{ZONES[z].name}</b><span className="note" style={{ fontSize: 12 }}>{list.length} · {ZONES[z].sub}</span></div>
+            {list.length === 0 ? <span className="note" style={{ fontSize: 12 }}>None right now.</span> : list.map((a) => (
+              <button key={a.id} onClick={() => onPick(a.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, textAlign: "left", background: "#fff",
+                border: selected === a.id ? "2px solid #15171C" : "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", cursor: "pointer", font: "inherit" }}>
+                <span style={{ fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.name}</span>
+                <span style={{ display: "flex", gap: 10, fontSize: 12, color: "var(--ink-2)", flexShrink: 0 }}>
+                  <span>{a.truth}%</span>
+                  <span style={{ color: a.momentum > 0 ? "var(--green)" : a.momentum < 0 ? "var(--red)" : "var(--ink-2)", fontWeight: 600 }}>{a.momentum > 0 ? "▲" : a.momentum < 0 ? "▼" : "–"} {Math.abs(a.momentum)}</span>
+                  <b style={{ color: "#15171C" }}>{moneyK(a.whiteSpace + a.openAmount)}</b></span>
+              </button>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type ChartKind = "map" | "bars" | "board";
+const CHARTS: [ChartKind, string, string][] = [["map", "Bubble map", "Truth across, momentum up. Bubble size is room to grow. Click one."], ["bars", "Room to grow", "Ranked by open pipeline plus white space. Click one."], ["board", "Zone board", "Each zone's accounts, biggest first: truth, momentum, room to grow."]];
+const savedChart = (): ChartKind => { try { const v = localStorage.getItem("verity.accounts.chart"); return v === "bars" || v === "board" ? v : "map"; } catch { return "map"; } };
+
 export function Accounts() {
   const nav = useNavigate();
   const [scope, setScope] = useState<"mine" | "all" | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [group, setGroup] = useState<"zone" | "az">("zone");
+  const [chart, setChartState] = useState<ChartKind>(savedChart);
+  const setChart = (k: ChartKind) => { setChartState(k); try { localStorage.setItem("verity.accounts.chart", k); } catch { /* storage unavailable */ } };
   const q = useQuery({ queryKey: ["accounts-home", scope], queryFn: () => api<AccountsHome>(`/home/accounts${scope ? `?scope=${scope}` : ""}`) });
   if (q.isLoading) return <><Skeleton height={120} /><Skeleton height={420} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;
@@ -88,8 +153,13 @@ export function Accounts() {
 
       <div className="row">
         <section className="card" style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-          <div className="card-head" style={{ marginBottom: 0 }}><h2>Territory map</h2><span className="note">Bubble size is room to grow. Click one.</span></div>
-          {h.accounts.length ? <TerritoryMap accounts={h.accounts} selected={cur?.id ?? null} onPick={setSel} /> : <div className="empty">No accounts yet.</div>}
+          <div className="card-head" style={{ marginBottom: 0, flexWrap: "wrap", gap: 8 }}><h2>Territory</h2>
+            <div className="seg" role="tablist" aria-label="Chart type">{CHARTS.map(([k, l]) => <button key={k} role="tab" aria-selected={chart === k} onClick={() => setChart(k)}>{l}</button>)}</div></div>
+          <span className="note">{CHARTS.find((c) => c[0] === chart)![2]}</span>
+          {!h.accounts.length ? <div className="empty">No accounts yet.</div>
+            : chart === "bars" ? <GrowthBars accounts={h.accounts} selected={cur?.id ?? null} onPick={setSel} />
+            : chart === "board" ? <ZoneBoard accounts={h.accounts} selected={cur?.id ?? null} onPick={setSel} />
+            : <TerritoryMap accounts={h.accounts} selected={cur?.id ?? null} onPick={setSel} />}
         </section>
         <aside style={{ flex: "1 1 300px", maxWidth: 380, display: "flex", flexDirection: "column", gap: 14 }}>
           {cur && (
