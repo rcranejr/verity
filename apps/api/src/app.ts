@@ -20,6 +20,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { accountRoutes, type Researcher } from "./routes/accounts.js";
 import { moduleRoutes } from "./routes/modules.js";
 import { proposalRoutes, publicProposalRoutes } from "./routes/proposals.js";
+import { homeRoutes } from "./routes/homes.js";
 import { integrationCallbackRoutes, integrationRoutes, type CrmConfig } from "./routes/integrations.js";
 import type { AiGateway } from "@verity/ai";
 
@@ -147,6 +148,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(todayRoutes, { inContext, now, pool: deps.pool, crm: deps.crm });
       secured.register(momentumRoutes, { inContext, now });
       secured.register(cockpitRoutes, { inContext, now });
+      secured.register(homeRoutes, { inContext, now });
       secured.register(proposalRoutes, { inContext, now, gateway: deps.gateway });
       secured.register(teamRoutes, { inContext, now });
       secured.register(auditRoutes, { inContext });

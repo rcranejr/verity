@@ -260,3 +260,22 @@ export interface BuyerProposal {
   version: number; format: "one" | "full"; accountName: string; sentAt: string; recipient: { name: string; title: string | null };
 }
 export interface BrandingData extends Brand { discountLimit: number; sendLine: number; library: { id: string; kind: "story" | "security" | "team" | "terms" | "custom"; title: string; body: string; stat: string | null; required: boolean }[] }
+
+export type Zone = "press" | "protect" | "build" | "park";
+export interface AccountsHome {
+  scope: "mine" | "all"; headline: string;
+  stats: { whiteSpace: number; accounts: number; truth: number; truthChange: number; trend: number[]; moved: number; singleThreaded: number };
+  accounts: { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: Zone; quietDays: number | null; customer: boolean; trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }[];
+  moving: { accountId: string; account: string; tag: string; tone: "accent" | "amber" | "red" | "green"; text: string }[];
+}
+export interface DealsHome {
+  scope: "mine" | "quarter" | "team"; isLead: boolean; headline: string; total: number;
+  cats: { key: "commit" | "best_case" | "pipeline"; call: number; backed: number }[];
+  stages: { key: string; label: string }[];
+  counts: { moved: number; slipping: number; stuck: number };
+  pattern: { text: string; ask: string } | null;
+  deals: { id: string; name: string; owner: string; mine: boolean; amount: number; stage: string; stageLabel: string; closeDate: string | null; closeLabel: string | null; daysToClose: number | null;
+    call: "commit" | "best_case" | "pipeline" | "omit"; evidence: "commit" | "best_case" | "pipeline"; truth: number; daysInStage: number | null; quietDays: number | null; isNew: boolean; movedThisWeek: boolean; stuck: boolean }[];
+  slips: { id: string; name: string; amount: number; why: string; ask: string }[];
+  feed: { dealId: string; deal: string; text: string; tone: "green" | "accent" | "red" }[];
+}

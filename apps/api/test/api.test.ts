@@ -771,3 +771,25 @@ describe("proposal builder: branding, sections, forecast", () => {
     expect((await app.inject({ method: "POST", url: `/proposals/${pid}/forecast`, headers: await as("rep2"), payload: { basis: "initial" } })).statusCode).toBe(404);
   });
 });
+
+describe("accounts and deals landing pages", () => {
+  it("the accounts home sorts accounts by what to do and only shows what the user can see", async () => {
+    const r = (await app.inject({ url: "/home/accounts", headers: await as("rep1") })).json();
+    expect(r.scope).toBe("mine");
+    expect(r.stats.accounts).toBe(r.accounts.length);
+    for (const a of r.accounts) expect(["press", "build", "protect", "park"]).toContain(a.zone);
+    const rep2 = (await app.inject({ url: "/home/accounts?scope=all", headers: await as("rep2") })).json();
+    const mine = new Set(r.accounts.map((a: { id: string }) => a.id));
+    expect(rep2.accounts.some((a: { id: string; name: string }) => mine.has(a.id) && a.name === "Cockpit Co")).toBe(false);
+  });
+
+  it("the deals home compares the call with the evidence, by category", async () => {
+    const r = (await app.inject({ url: "/home/deals", headers: await as("rep1") })).json();
+    expect(r.cats.map((c: { key: string }) => c.key)).toEqual(["commit", "best_case", "pipeline"]);
+    for (const c of r.cats) expect(c.backed).toBeLessThanOrEqual(c.call);
+    expect(r.deals.every((d: { mine: boolean }) => d.mine)).toBe(true);
+    const team = (await app.inject({ url: "/home/deals?scope=team", headers: await as("mgr1") })).json();
+    expect(team.isLead).toBe(true);
+    expect(team.deals.length).toBeGreaterThanOrEqual(r.deals.length);
+  });
+});

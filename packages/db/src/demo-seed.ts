@@ -530,6 +530,13 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     await pev(kevin, "open", null, null, 20); await pev(kevin, "section", "value", null, 20); await pev(kevin, "section", "value", null, 4);
 
     await db.query("UPDATE account_initiatives SET created_at = $2 WHERE account_id = $1", [ridgeAcc, daysAgo(70)]);
+    // Room to grow at Jordan's other accounts, for the territory map.
+    for (const [name, unit, amount] of [["Halcyon Parts", "Aftermarket division", 320000], ["Kestrel Retail", "East region stores", 410000], ["Summit Grocers", "Distribution centers", 520000],
+      ["Corvane Systems", "Field service", 380000], ["Larkspur Logistics", "Company-wide", 240000], ["Tidewell Foods", "Cold chain", 260000], ["Meridale Apparel", "Returns", 150000],
+      ["Northgate Foods", "Second plant", 200000], ["Ashgrove Health Partners", "Company-wide", 90000]] as const) {
+      const acc = (await db.query<{ id: string }>("SELECT id FROM accounts WHERE tenant_id = $1 AND name = $2", [tenantId, name])).rows[0];
+      if (acc) await db.query("INSERT INTO white_space (tenant_id, account_id, business_unit, product, status, amount) VALUES ($1,$2,$3,'Routing platform','open',$4)", [tenantId, acc.id, unit, amount]);
+    }
     // Customers: Corvane (Jordan's, renewing in about 100 days) and Northgate (closed this quarter).
     const corvane = (await db.query<{ id: string }>("SELECT id FROM accounts WHERE tenant_id = $1 AND name = 'Corvane Systems'", [tenantId])).rows[0]!.id;
     const since = new Date(now.getTime() - 262 * 86_400_000).toISOString().slice(0, 10);
