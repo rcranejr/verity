@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, dateLabel, moneyK, type TechItem, type WorkbenchData } from "../api";
 import { Skeleton } from "../components/ui";
@@ -10,7 +10,10 @@ const CAT: Record<string, string> = { commit: "Commit", best_case: "Best case", 
 /** The solutions engineer's home: requests by dollars at stake, the technical win on each deal, and demo prep. */
 export function SEWorkbench() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["se"], queryFn: () => api<WorkbenchData>("/se/workbench") });
+  const [params, setParams] = useSearchParams();
+  const seId = params.get("se") ?? "";
+  const q = useQuery({ queryKey: ["se", seId], queryFn: () => api<WorkbenchData>(`/se/workbench${seId ? `?se=${encodeURIComponent(seId)}` : ""}`) });
+  const pick = (id: string) => { setDealIx(0); setParams(id ? { se: id } : {}); };
   const take = useMutation({ mutationFn: (rid: string) => api(`/se/requests/${rid}/take`, { method: "POST" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["se"] }) });
   const mark = useMutation({ mutationFn: ({ item, status, detail }: { item: TechItem; status: TechItem["status"]; detail?: string }) =>
     api(`/se/tech-win/${item.id}`, { method: "PATCH", body: JSON.stringify({ status, detail }) }), onSuccess: () => qc.invalidateQueries({ queryKey: ["se"] }) });
@@ -26,46 +29,65 @@ export function SEWorkbench() {
   const w = q.data;
   const win = w.wins[Math.min(dealIx, Math.max(0, w.wins.length - 1))];
   const prep = w.preps.find((p) => p.upcoming) ?? w.preps[0];
+  const first = w.viewing?.name.split(" ")[0];
+  const self = w.canAct;
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
+  const status = w.supported.deals === 0 ? (w.viewing ? "No deals assigned yet." : "No deals with an SE yet.")
+    : `${w.atRisk.length ? `${w.atRisk.length === 1 ? "One technical win is" : `${w.atRisk.length} technical wins are`} at risk` : "Every forecast deal has its technical win"}${prep ? `, and the ${prep.meeting_at ? new Date(prep.meeting_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + " " : "next "}demo is prepped` : ""}.`;
+  const yours = w.viewing ? w.requests.filter((r) => r.mine) : [];
+  const queue = w.viewing ? w.requests.filter((r) => !r.mine) : w.requests;
+  const open = w.requests.filter((r) => r.status === "open").length;
+  const row = (r: WorkbenchData["requests"][number]) => (
+    <tr key={r.id}>
+      <td><Link to={`/deals/${r.deal_id}`} style={{ fontWeight: 600 }}>{r.dealName}</Link><div className="note">{r.owner}</div></td>
+      <td>{r.ask}<div className="note">{KIND[r.kind]}</div></td>
+      <td style={{ fontWeight: 600 }}>{moneyK(r.amount)}</td>
+      <td><span className={`pill ${r.repCategory ?? "pipeline"}`}>{CAT[r.repCategory ?? "pipeline"]}</span></td>
+      <td>{dateLabel(r.due_date)}</td>
+      <td>{r.status === "open" ? (self ? <button className="btn primary" disabled={take.isPending} onClick={() => take.mutate(r.id)}>Take it</button> : <span className="note">Unassigned</span>)
+        : r.mine && self ? <button className="btn" disabled={done.isPending} onClick={() => done.mutate(r.id)}>Mark done</button>
+        : <span className="note">{r.mine ? "In hand" : `Taken by ${r.assigned_name}`}</span>}</td>
+    </tr>
+  );
+  const head = <thead><tr><th>Deal</th><th>Ask</th><th>Value</th><th>Forecast</th><th>Due</th><th /></tr></thead>;
   return (
     <>
+      {w.ses && (
+        <div className="seg" role="tablist" aria-label="Whose workbench" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
+          <button role="tab" aria-selected={!w.viewing} onClick={() => pick("")}>Whole team</button>
+          {w.ses.map((x) => <button key={x.id} role="tab" aria-selected={w.viewing?.id === x.id} onClick={() => pick(x.id)}>{x.name}</button>)}
+        </div>
+      )}
       <div className="page-head"><div>
-        <div className="crumb">SE Workbench</div>
-        <h1>{w.supported.deals === 0 ? "No deals with an SE yet." : w.atRisk.length ? `${w.atRisk.length} technical win${w.atRisk.length === 1 ? " is" : "s are"} at risk${prep ? ", and the next demo is prepped" : ""}.` : "Every forecast deal has its technical win."}</h1>
+        <div className="crumb">{w.viewing ? `${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · ${w.viewing.name}, Solutions engineer${self ? "" : " · you're viewing their workbench"}` : "SE Workbench · whole team"}</div>
+        <h1>{self ? `${greet}, ${first}. ${status}` : w.viewing ? `${first}'s workbench. ${status}` : status}</h1>
       </div></div>
       <div className="grid4">
-        <div className="card"><div className="lbl">{w.isLead ? "Pipeline your SEs support" : "Pipeline you support"}</div><div className="big">{moneyK(w.supported.pipeline)}</div><div className="note">across {w.supported.deals} deals and {w.supported.aes} AE{w.supported.aes === 1 ? "" : "s"}</div></div>
+        <div className="card"><div className="lbl">{!w.viewing ? "Pipeline your SEs support" : self ? "Pipeline you support" : `Pipeline ${first} supports`}</div><div className="big">{moneyK(w.supported.pipeline)}</div><div className="note">across {w.supported.deals} deals and {w.supported.aes} AE{w.supported.aes === 1 ? "" : "s"}</div></div>
         <div className="card"><div className="lbl">Technical wins at risk</div><div className="big" style={{ color: w.atRisk.length ? "var(--red)" : "var(--green)" }}>{w.atRisk.length}</div><div className="note">{w.atRisk.map((a) => a.name).join(", ") || "None"}{w.atRisk.length ? `, ${moneyK(w.atRisk.reduce((a, x) => a + x.amount, 0))}` : ""}</div></div>
         <div className="card"><div className="lbl">Time on forecast deals</div><div className="big">{w.focus === null ? "—" : `${w.focus}%`}</div><div className="note">of open requests are on Commit or Best case deals</div></div>
-        <div className="card"><div className="lbl">Demo to next stage</div><div className="big">{w.demoToNext ? `${Math.round((w.demoToNext.moved / w.demoToNext.total) * 100)}%` : "—"}</div><div className="note">{w.demoToNext ? `${w.demoToNext.moved} of ${w.demoToNext.total} deals moved on after the demo` : "No finished demos yet"}</div></div>
+        <div className="card"><div className="lbl">Demo to next stage</div><div className="big">{w.demoToNext ? `${Math.round((w.demoToNext.moved / w.demoToNext.total) * 100)}%` : "—"}</div><div className="note">{w.demoToNext ? `${w.demoToNext.moved} of ${w.demoToNext.total} deals moved on after the demo` : "No finished demos yet"}</div>{w.teamDemoRate !== null && w.ses && w.ses.length > 1 && <div className="note" style={{ fontWeight: 600 }}>team rate {w.teamDemoRate}%</div>}</div>
       </div>
 
+      {w.viewing && (
+        <section className="card" style={{ overflowX: "auto" }}>
+          <div className="card-head"><h2>{self ? "Your work" : `${first}'s work`}</h2><span className="note">{yours.length} in hand · sorted by dollars at stake</span></div>
+          {yours.length === 0 ? <div className="empty">{self ? "Nothing in hand. Take a request below." : `${first} has nothing in hand.`}</div> : <table>{head}<tbody>{yours.map(row)}</tbody></table>}
+          {done.error && <div className="error">{(done.error as Error).message}</div>}
+        </section>
+      )}
       <section className="card" style={{ overflowX: "auto" }}>
-        <div className="card-head"><h2>Request queue</h2><span className="note">{w.requests.filter((r) => r.status === "open").length} open, {w.requests.filter((r) => r.mine).length} yours · sorted by dollars at stake, then due date</span></div>
-        {w.requests.length === 0 ? <div className="empty">No open requests. Reps send them from a deal with <b>Ask an SE</b>; they land here sorted by deal value.</div> : (
-          <table>
-            <thead><tr><th>Deal</th><th>Ask</th><th>Value</th><th>Forecast</th><th>Due</th><th /></tr></thead>
-            <tbody>{w.requests.map((r) => (
-              <tr key={r.id}>
-                <td><Link to={`/deals/${r.deal_id}`} style={{ fontWeight: 600 }}>{r.dealName}</Link><div className="note">{r.owner}</div></td>
-                <td>{r.ask}<div className="note">{KIND[r.kind]}</div></td>
-                <td style={{ fontWeight: 600 }}>{moneyK(r.amount)}</td>
-                <td><span className={`pill ${r.repCategory ?? "pipeline"}`}>{CAT[r.repCategory ?? "pipeline"]}</span></td>
-                <td>{dateLabel(r.due_date)}</td>
-                <td>{r.status === "open" ? (w.isLead ? <span className="note">Unassigned</span> : <button className="btn primary" disabled={take.isPending} onClick={() => take.mutate(r.id)}>Take it</button>)
-                  : r.mine ? <button className="btn" disabled={done.isPending} onClick={() => done.mutate(r.id)}>Mark done</button>
-                  : <span className="note">Taken by {r.assigned_name}</span>}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        )}
+        <div className="card-head"><h2>{w.viewing ? "Open requests on these deals" : "Request queue"}</h2><span className="note">{open} open · sorted by dollars at stake, then due date</span></div>
+        {queue.length === 0 ? <div className="empty">No open requests. Reps send them from a deal with <b>Ask an SE</b>; they land here sorted by deal value.</div> : <table>{head}<tbody>{queue.map(row)}</tbody></table>}
         {take.error && <div className="error">{(take.error as Error).message}</div>}
       </section>
 
-      {w.load && w.load.length > 0 && (
+      {!w.viewing && w.load && w.load.length > 0 && (
         <section className="card">
           <div className="card-head"><h2>SE load</h2><span className="note">Requests in hand, and finished in the last 30 days</span></div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
-            {w.load.map((l) => <div key={l.name} className="tile"><b>{l.name}</b><div className="note">{l.taken} in hand · {l.done} finished</div></div>)}
+            {w.load.map((l) => <button key={l.id} className="tile" style={{ textAlign: "left", cursor: "pointer", font: "inherit" }} onClick={() => pick(l.id)}><b>{l.name}</b><div className="note">{l.taken} in hand · {l.done} finished · open their workbench →</div></button>)}
           </div>
         </section>
       )}

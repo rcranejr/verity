@@ -21,38 +21,44 @@ const role = async (db: Db) => (await db.query<{ role: string }>("SELECT role FR
 
 export const teamRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   /** The SE Workbench: requests sorted by dollars at stake, technical wins, and the next demo's prep. */
-  app.get("/se/workbench", (req, reply) =>
+  app.get<{ Querystring: { se?: string } }>("/se/workbench", (req, reply) =>
     inContext(req, async (db) => {
       const r = await role(db);
       if (r !== "se" && !LEADS.includes(r)) return reply.code(403).send({ error: "The SE Workbench is for solutions engineers and their leaders" });
       const at = now();
+      // Whose workbench: an SE always sees their own; a leader sees the team, or one SE they pick.
+      const ses = LEADS.includes(r) ? (await db.query<{ id: string; name: string }>("SELECT id, name FROM users WHERE role = 'se' AND active ORDER BY name")).rows : null;
+      const me = (await db.query<{ id: string; name: string }>("SELECT id, name FROM users WHERE id = app_user_id()")).rows[0]!;
+      const viewing = r === "se" ? me : (ses?.find((x) => x.id === req.query.se) ?? null);
+      const target = viewing?.id ?? null;
       const deals = (await db.query<{ id: string; name: string; amount: string; owner_name: string; rep_category: string | null; close_date: Date | null }>(
         `SELECT d.id, d.name, d.amount, u.name AS owner_name, d.rep_category, d.close_date FROM deals d JOIN users u ON u.id = d.owner_id
          WHERE NOT d.is_closed AND (
-           ($1 = 'se' AND d.id IN (SELECT deal_id FROM deal_team WHERE user_id = app_user_id()))
-           OR ($1 <> 'se' AND (d.id IN (SELECT deal_id FROM deal_team WHERE role = 'se') OR d.id IN (SELECT deal_id FROM se_requests))))
-         ORDER BY d.amount DESC`, [r])).rows;
+           ($1::uuid IS NOT NULL AND (d.id IN (SELECT deal_id FROM deal_team WHERE user_id = $1) OR d.id IN (SELECT deal_id FROM se_requests WHERE assigned_to = $1)))
+           OR ($1::uuid IS NULL AND (d.id IN (SELECT deal_id FROM deal_team WHERE role = 'se') OR d.id IN (SELECT deal_id FROM se_requests))))
+         ORDER BY d.amount DESC`, [target])).rows;
       const ids = deals.map((d) => d.id);
       const requests = (await db.query(
-        `SELECT q.id, q.deal_id, q.kind, q.ask, q.due_date::text AS due_date, q.status, q.assigned_to = app_user_id() AS mine, a.name AS assigned_name
-         FROM se_requests q LEFT JOIN users a ON a.id = q.assigned_to WHERE q.deal_id = ANY($1::uuid[])`, [ids])).rows;
+        `SELECT q.id, q.deal_id, q.kind, q.ask, q.due_date::text AS due_date, q.status, coalesce(q.assigned_to = $2::uuid, false) AS mine, a.name AS assigned_name
+         FROM se_requests q LEFT JOIN users a ON a.id = q.assigned_to WHERE q.deal_id = ANY($1::uuid[])`, [ids, target])).rows;
       const items = (await db.query("SELECT id, deal_id, key, label, status, detail FROM tech_win_items WHERE deal_id = ANY($1::uuid[]) ORDER BY position", [ids])).rows;
       const preps = (await db.query(
-        `SELECT p.id, p.deal_id, p.title, p.closing_question, p.items, p.story, a.occurred_at AS meeting_at, p.debrief_outcome, p.debrief_note
-         FROM demo_preps p LEFT JOIN activities a ON a.id = p.activity_id WHERE p.deal_id = ANY($1::uuid[]) ORDER BY a.occurred_at NULLS LAST`, [ids])).rows;
+        `SELECT p.id, p.deal_id, p.title, p.closing_question, p.items, p.story, coalesce(p.meeting_at, a.occurred_at) AS meeting_at, p.debrief_outcome, p.debrief_note
+         FROM demo_preps p LEFT JOIN activities a ON a.id = p.activity_id WHERE p.deal_id = ANY($1::uuid[]) ORDER BY coalesce(p.meeting_at, a.occurred_at) NULLS LAST`, [ids])).rows;
       const byId = new Map(deals.map((d) => [d.id, d]));
       // Where SE time goes: share of open and taken requests on deals the rep is counting on.
       const active = requests.filter((q) => q.status !== "done");
       const onForecast = active.filter((q) => ["commit", "best_case"].includes(byId.get(q.deal_id)?.rep_category ?? "")).length;
       // Demo to next stage: finished demos whose deal moved to a later stage afterwards.
-      const demos = (await db.query<{ deal_id: string; done_at: Date; moved: boolean; assigned_to: string | null }>(
+      const allDemos = (await db.query<{ deal_id: string; done_at: Date; moved: boolean; assigned_to: string | null }>(
         `SELECT q.deal_id, q.done_at, q.assigned_to,
                 EXISTS (SELECT 1 FROM deal_stage_history h WHERE h.deal_id = q.deal_id AND h.entered_at > q.created_at) AS moved
-         FROM se_requests q WHERE q.kind = 'demo' AND q.status = 'done' AND q.done_at > $1
-           AND ($2 <> 'se' OR q.assigned_to = app_user_id())`, [new Date(at.getTime() - 120 * DAY), r])).rows;
-      const load = LEADS.includes(r) ? (await db.query<{ name: string; taken: number; done: number }>(
-        `SELECT u.name, count(*) FILTER (WHERE q.status = 'taken')::int AS taken, count(*) FILTER (WHERE q.status = 'done' AND q.done_at > $1)::int AS done
-         FROM se_requests q JOIN users u ON u.id = q.assigned_to GROUP BY u.name ORDER BY u.name`, [new Date(at.getTime() - 30 * DAY)])).rows : null;
+         FROM se_requests q WHERE q.kind = 'demo' AND q.status = 'done' AND q.done_at > $1`, [new Date(at.getTime() - 120 * DAY)])).rows;
+      const demos = target ? allDemos.filter((d) => d.assigned_to === target) : allDemos;
+      const rate = (xs: typeof allDemos) => (xs.length ? Math.round((xs.filter((d) => d.moved).length / xs.length) * 100) : null);
+      const load = LEADS.includes(r) ? (await db.query<{ id: string; name: string; taken: number; done: number }>(
+        `SELECT u.id, u.name, count(*) FILTER (WHERE q.status = 'taken')::int AS taken, count(*) FILTER (WHERE q.status = 'done' AND q.done_at > $1)::int AS done
+         FROM se_requests q JOIN users u ON u.id = q.assigned_to GROUP BY u.id, u.name ORDER BY u.name`, [new Date(at.getTime() - 30 * DAY)])).rows : null;
       const wins = deals.filter((d) => items.some((i) => i.deal_id === d.id)).map((d) => {
         const mine = items.filter((i) => i.deal_id === d.id);
         const verified = mine.filter((i) => i.status === "verified").length;
@@ -65,7 +71,9 @@ export const teamRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         verifiedItems: items.filter((i) => i.status === "verified").length, totalItems: items.length,
         focus: active.length ? Math.round((onForecast / active.length) * 100) : null,
         demoToNext: demos.length ? { moved: demos.filter((d) => d.moved).length, total: demos.length } : null,
-        load, isLead: LEADS.includes(r),
+        load, isLead: LEADS.includes(r), ses, viewing, canAct: r === "se",
+        teamDemoRate: target && ses !== null ? rate(allDemos) : null,
+        myWork: target ? { taken: requests.filter((q) => q.mine && q.status === "taken").length } : null,
         requests: active.map((q) => { const d = byId.get(q.deal_id)!; return { ...q, dealName: d.name, owner: d.owner_name, amount: Number(d.amount), repCategory: d.rep_category }; })
           .sort((a, b) => b.amount - a.amount || String(a.due_date).localeCompare(String(b.due_date))),
         wins,

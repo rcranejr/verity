@@ -598,7 +598,18 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
     const w = (await app.inject({ url: "/se/workbench", headers: h })).json();
     expect(w.requests.map((r: { ask: string }) => r.ask)).toEqual(["Demo for their IT lead"]);
     expect(w.focus).not.toBeUndefined();
-    expect((await app.inject({ url: "/se/workbench", headers: await as("mgr1") })).json().isLead).toBe(true);
+    expect(w.viewing).toMatchObject({ id: seUser, name: "se1" });
+    expect(w.canAct).toBe(true);
+    expect(w.ses).toBeNull();
+    // An SE can't look at another SE's workbench by changing the address.
+    expect((await app.inject({ url: `/se/workbench?se=${seUser}`, headers: h })).json().viewing.id).toBe(seUser);
+    const team = (await app.inject({ url: "/se/workbench", headers: await as("mgr1") })).json();
+    expect(team).toMatchObject({ isLead: true, viewing: null, canAct: false });
+    expect(team.ses.map((x: { id: string }) => x.id)).toContain(seUser);
+    const one = (await app.inject({ url: `/se/workbench?se=${seUser}`, headers: await as("mgr1") })).json();
+    expect(one).toMatchObject({ viewing: { id: seUser }, canAct: false });
+    expect(one.requests.map((r: { ask: string }) => r.ask)).toEqual(["Demo for their IT lead"]);
+    expect((await app.inject({ url: "/se/workbench?se=not-a-user", headers: await as("mgr1") })).json().viewing).toBeNull();
   });
 
   it("the database stops an SE from changing a deal they can see", async () => {

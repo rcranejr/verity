@@ -197,7 +197,8 @@ export interface WorkbenchData {
   supported: { pipeline: number; deals: number; aes: number };
   atRisk: { name: string; amount: number }[];
   verifiedItems: number; totalItems: number;
-  focus: number | null; demoToNext: { moved: number; total: number } | null; load: { name: string; taken: number; done: number }[] | null; isLead: boolean;
+  focus: number | null; demoToNext: { moved: number; total: number } | null; load: { id: string; name: string; taken: number; done: number }[] | null; isLead: boolean;
+  ses: { id: string; name: string }[] | null; viewing: { id: string; name: string } | null; canAct: boolean; teamDemoRate: number | null; myWork: { taken: number } | null;
   requests: { id: string; deal_id: string; kind: string; ask: string; due_date: string | null; status: "open" | "taken"; mine: boolean; assigned_name: string | null; dealName: string; owner: string; amount: number; repCategory: Category | null }[];
   wins: { dealId: string; name: string; amount: number; owner: string; repCategory: Category | null; verified: number; total: number; atRisk: boolean; items: TechItem[] }[];
   preps: { id: string; deal_id: string; dealName: string | null; title: string; closing_question: string | null; meeting_at: string | null; upcoming: boolean;

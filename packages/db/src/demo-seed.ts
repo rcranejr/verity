@@ -435,12 +435,13 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     for (const name of ["Ridgeline Logistics", "Halcyon Parts", "Kestrel Retail", "Summit Grocers", "Brightwater Foods"]) {
       await db.query("INSERT INTO deal_team (tenant_id, deal_id, user_id, role) VALUES ($1,$2,$3,'se')", [tenantId, await dealId(name), morgan]);
     }
-    const req = (name: string, kind: string, ask: string, due: string, by: string) =>
-      dealId(name).then((id) => db.query("INSERT INTO se_requests (tenant_id, deal_id, kind, ask, requested_by, due_date) VALUES ($1,$2,$3,$4,$5,$6)", [tenantId, id, kind, ask, by, due]));
+    const req = (name: string, kind: string, ask: string, due: string, by: string, taker: string | null = null) =>
+      dealId(name).then((id) => db.query("INSERT INTO se_requests (tenant_id, deal_id, kind, ask, requested_by, due_date, assigned_to, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [tenantId, id, kind, ask, by, due, taker, taker ? "taken" : "open"]));
     await req("Ridgeline Logistics", "security", "Security review answers", at(4), jordan);
     await req("Kestrel Retail", "integration", "Integration call with their IT lead", nextQ(12), jordan);
     await req("Summit Grocers", "demo", "Discovery demo, 30 minutes", at(19), jordan);
-    await req("Brightwater Foods", "poc", "Two-depot proof of value plan", at(10), lena);
+    await req("Brightwater Foods", "poc", "Two-depot proof of value plan", at(10), lena, morgan);
     // Finished demos, to show demo-to-next-stage: four of five deals moved on after Morgan's demo.
     await db.query("INSERT INTO deal_team (tenant_id, deal_id, user_id, role) VALUES ($1,$2,$3,'se')", [tenantId, await dealId("Orchard Supply"), morgan]);
     for (const [name, ago] of [["Halcyon Parts", 30], ["Kestrel Retail", 7], ["Ridgeline Logistics", 25], ["Brightwater Foods", 14], ["Orchard Supply", 10]] as const) {
