@@ -1,19 +1,22 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type BuildBlockData } from "../api";
+import { api, moneyK, type BuildBlockData } from "../api";
 import { Skeleton } from "../components/ui";
 
-const SOURCE: Record<string, string> = { linkedin: "LinkedIn", news: "News", jobs: "Job postings", filing: "Filing", web: "Website visit", call: "Your calls", email: "Email" };
+const SOURCE: Record<string, string> = { linkedin: "LinkedIn", news: "News", jobs: "Job postings", filing: "Filing", web: "Website visit", plan: "Account plan", call: "Your calls", email: "Email" };
 
 /** Thirty minutes of building next quarter: one account at a time, with the reason to talk and a drafted first line. */
 export function BuildBlock() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["build-block"], queryFn: () => api<BuildBlockData>("/build-block") });
+  const [params] = useSearchParams();
+  const focusId = params.get("account");
+  const q = useQuery({ queryKey: ["build-block", focusId], queryFn: () => api<BuildBlockData>(`/build-block${focusId ? `?account=${encodeURIComponent(focusId)}` : ""}`) });
   const [tally, setTally] = useState({ booked: 0, sent: 0 });
   const [copied, setCopied] = useState(false);
   const log = useMutation({
-    mutationFn: (b: { accountId: string; signalId: string; outcome: "booked" | "sent" | "skip" }) => api("/build-block/outcome", { method: "POST", body: JSON.stringify(b) }),
+    mutationFn: (b: { accountId: string; signalId: string | null; outcome: "booked" | "sent" | "skip" }) => api("/build-block/outcome", { method: "POST", body: JSON.stringify(b) }),
     onSuccess: (_r, b) => {
       const o = b.outcome;
       if (o !== "skip") setTally((t) => ({ ...t, [o]: t[o] + 1 }));
@@ -25,12 +28,27 @@ export function BuildBlock() {
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;
   const d = q.data;
   const a = d.accounts[0];
+  const f = d.focus;
+  const onFocus = !!(f && a && a.accountId === f.accountId);
+  // One line per business unit, biggest first, so the room is easy to scan.
+  const units = Object.values((f?.units ?? []).filter((u) => u.amount > 0).reduce<Record<string, { unit: string; note: string | null; amount: number; products: string[] }>>((m, u) => {
+    const g = (m[u.unit] ??= { unit: u.unit, note: u.note, amount: 0, products: [] }); g.amount += u.amount; g.products.push(u.product); return m; }, {})).sort((x, y) => y.amount - x.amount);
   return (
     <div className="phone">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h1>Build block</h1>
-        <Link to="/today" className="btn">Done</Link>
+        <Link to={f ? `/accounts/${f.accountId}` : "/today"} className="btn">Done</Link>
       </div>
+      <div className="note" style={{ marginTop: -6 }}>Thirty minutes opening new doors: one account at a time, each with a reason to reach out now and a drafted first line.</div>
+      {f && (
+        <div className="tile" style={{ background: onFocus ? "#ECEEFC" : "#fbfbf9", borderColor: "#c9cef5" }}>
+          <div className="lbl">{onFocus ? `Starting with ${f.name}` : `${f.name} done. Carrying on with your other accounts.`}</div>
+          {onFocus && (units.length ? <>
+            <div style={{ fontSize: 14, marginTop: 4 }}><b>{moneyK(f.total)}</b> of room in {units.length} part{units.length === 1 ? "" : "s"} of the business:</div>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 14, lineHeight: 1.5 }}>{units.map((u) => <li key={u.unit}><b>{u.unit}</b>{u.note ? ` (${u.note})` : ""} · {moneyK(u.amount)} · {u.products.join(", ")}</li>)}</ul>
+          </> : <div style={{ fontSize: 14, marginTop: 4 }}>No white space mapped yet. Ask your contact which other teams have the same problem.</div>)}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 10 }}>
         <div className="tile" style={{ flex: 1 }}><div className="lbl">This week</div><div style={{ fontSize: 18, fontWeight: 700 }}>{d.week ? `${d.week.meetings} of ${d.week.goal} meetings` : "No goal yet"}</div></div>
         <div className="tile" style={{ flex: 1 }}><div className="lbl">This block</div><div style={{ fontSize: 18, fontWeight: 700 }}>{tally.booked} booked · {tally.sent} sent</div></div>

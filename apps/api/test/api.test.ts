@@ -500,6 +500,16 @@ describe("momentum: Today v2, build block and team pace", () => {
     expect((await app.inject({ url: "/build-block", headers: await as("rep1") })).json().accounts).toHaveLength(0);
   });
 
+  it("the build block opened from an account starts with that account, only for its owner", async () => {
+    const f = (await app.inject({ url: `/build-block?account=${prospect}`, headers: await as("rep1") })).json();
+    expect(f.focus.accountId).toBe(prospect);
+    // The test above already worked this account today, so it is shown as done and not offered again.
+    expect(f.accounts.map((a: { accountId: string }) => a.accountId)).not.toContain(prospect);
+    const other = (await app.inject({ url: `/build-block?account=${prospect}`, headers: await as("rep2") })).json();
+    expect(other.focus).toBeNull();
+    expect((await app.inject({ url: "/build-block?account=not-a-uuid", headers: await as("rep1") })).json().focus).toBeNull();
+  });
+
   it("team pace is for managers, and each manager sees only their own reps", async () => {
     expect((await app.inject({ url: "/team-pace", headers: await as("rep1") })).statusCode).toBe(403);
     const t = (await app.inject({ url: "/team-pace", headers: await as("mgr1") })).json();

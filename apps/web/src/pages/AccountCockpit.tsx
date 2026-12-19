@@ -39,7 +39,7 @@ export function AccountCockpit() {
   const pts = k.trend.map((t, i) => `${8 + i * 26},${58 - (t.truth / 100) * 54}`);
   const last = pts[pts.length - 1]!.split(",");
   const dealLink = d.deal ? `/deals/${d.deal.id}` : "/deals";
-  const target = (t: string) => (t === "build" ? "/build-block" : t === "mutual" ? `/accounts/${id}/mutual-plan` : dealLink);
+  const target = (t: string) => (t === "build" ? `/build-block?account=${id}` : t === "mutual" ? `/accounts/${id}/mutual-plan` : dealLink);
   const maxCell = Math.max(1, ...d.whiteSpace.cells.map((x) => x.amount));
   const openTotal = d.whiteSpace.cells.filter((x) => x.status === "open").reduce((a, x) => a + x.amount, 0);
   const pairs = d.initiatives;
@@ -213,7 +213,7 @@ export function AccountCockpit() {
             <div style={{ display: "flex", justifyContent: "space-between" }}><span className="lbl">{i + 1} · {ch.title}</span><b style={{ fontSize: 14, color: barColor(ch.pct, ch.public) }}>{ch.public ? "Public" : `${ch.pct}%`}</b></div>
             <div className="bar"><div style={{ width: `${Math.max(ch.pct, 3)}%`, background: barColor(ch.pct, ch.public) }} /></div>
             <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.4, flex: 1 }}>{ch.line}</div>
-            <Link to={ch.key === "plan" ? `/accounts/${id}/mutual-plan` : ch.key === "fit" ? "/build-block" : ch.key === "world" ? `/accounts/${id}/edit` : dealLink} className="btn" style={{ alignSelf: "flex-start" }}>{ch.next}</Link>
+            <Link to={ch.key === "plan" ? `/accounts/${id}/mutual-plan` : ch.key === "fit" ? `/build-block?account=${id}` : ch.key === "world" ? `/accounts/${id}/edit` : dealLink} className="btn" style={{ alignSelf: "flex-start" }}>{ch.next}</Link>
           </section>
         ))}
       </div>

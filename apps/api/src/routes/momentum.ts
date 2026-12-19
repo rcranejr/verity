@@ -28,6 +28,29 @@ export const momentumRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
            AND NOT EXISTS (SELECT 1 FROM build_block_outcomes o WHERE o.account_id = a.id AND o.user_id = app_user_id() AND o.created_at >= $1)
          ORDER BY a.id, s.occurred_at DESC`, [new Date(at.getTime() - 20 * 3_600_000)])).rows
         .sort((x, y) => new Date(y.occurred_at).getTime() - new Date(x.occurred_at).getTime()).slice(0, BLOCK_SIZE);
+      // Opened from an account plan: start with that account and the doors not yet opened there, then carry on with the rest.
+      const focusId = typeof (req.query as { account?: unknown }).account === "string" ? (req.query as { account: string }).account : null;
+      let focus: { accountId: string; name: string; total: number; units: { unit: string; product: string; amount: number; note: string | null }[] } | null = null;
+      let focusEntry: (typeof accounts)[number] | null = null;
+      if (focusId && /^[0-9a-f-]{36}$/i.test(focusId)) {
+        const acc = (await db.query<{ id: string; name: string }>("SELECT id, name FROM accounts WHERE id = $1 AND owner_id = app_user_id()", [focusId])).rows[0];
+        if (acc) {
+          const units = (await db.query<{ business_unit: string; product: string; amount: string; unit_note: string | null }>(
+            "SELECT business_unit, product, amount, unit_note FROM white_space WHERE account_id = $1 AND status IN ('open', 'unknown') ORDER BY amount DESC", [acc.id])).rows
+            .map((u) => ({ unit: u.business_unit, product: u.product, amount: Number(u.amount), note: u.unit_note }));
+          focus = { accountId: acc.id, name: acc.name, total: units.reduce((a, u) => a + u.amount, 0), units };
+          const sig = (await db.query<(typeof accounts)[number]>(
+            `SELECT a.id AS account_id, a.name AS account_name, s.id AS signal_id, s.source, s.kind, s.headline, s.detail, s.person_name, s.person_title, s.suggested_opener, s.occurred_at
+             FROM accounts a JOIN account_signals s ON s.account_id = a.id WHERE a.id = $1 AND s.dismissed_by IS NULL ORDER BY s.occurred_at DESC LIMIT 1`, [acc.id])).rows[0];
+          const top = units[0];
+          const worked = (await db.query("SELECT 1 FROM build_block_outcomes WHERE account_id = $1 AND user_id = app_user_id() AND created_at >= $2",
+            [acc.id, new Date(at.getTime() - 20 * 3_600_000)])).rowCount;
+          if (!worked) focusEntry = sig ?? { account_id: acc.id, account_name: acc.name, signal_id: null as unknown as string, source: "plan", kind: "white_space",
+            headline: top ? `${top.unit} doesn't use you yet${top.note ? ` (${top.note})` : ""}: about ${Math.round(top.amount / 1000)}K of room.` : "Open a second door in this account.",
+            detail: null, person_name: null, person_title: null, suggested_opener: null, occurred_at: at };
+        }
+      }
+      if (focusEntry) { const id = focusEntry.account_id; accounts.splice(0, accounts.length, focusEntry, ...accounts.filter((a) => a.account_id !== id).slice(0, BLOCK_SIZE - 1)); }
       const runway = await runwayFor(db, req.ctx.userId, at);
       const today = (await db.query<{ outcome: string; n: number }>(
         "SELECT outcome, count(*)::int AS n FROM build_block_outcomes WHERE user_id = app_user_id() AND created_at >= $1 GROUP BY outcome",
@@ -37,6 +60,7 @@ export const momentumRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
           accountId: a.account_id, name: a.account_name, signalId: a.signal_id, source: a.source, kind: a.kind, headline: a.headline, detail: a.detail,
           person: a.person_name ? `${a.person_name}${a.person_title ? ` · ${a.person_title}` : ""}` : null, opener: a.suggested_opener, at: a.occurred_at,
         })),
+        focus,
         week: runway ? { meetings: runway.meetingsThisWeek, goal: runway.weeklyGoal } : null,
         today: Object.fromEntries(today.map((t) => [t.outcome, t.n])),
       };

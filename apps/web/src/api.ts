@@ -133,7 +133,8 @@ export interface Momentum {
   wrap: { moved: string | null; slipped: string | null; tomorrow: string | null };
 }
 export interface BuildBlockData {
-  accounts: { accountId: string; name: string; signalId: string; source: string; kind: string; headline: string; detail: string | null; person: string | null; opener: string | null; at: string }[];
+  focus: { accountId: string; name: string; total: number; units: { unit: string; product: string; amount: number; note: string | null }[] } | null;
+  accounts: { accountId: string; name: string; signalId: string | null; source: string; kind: string; headline: string; detail: string | null; person: string | null; opener: string | null; at: string }[];
   week: { meetings: number; goal: number } | null;
   today: Partial<Record<"booked" | "sent" | "skip", number>>;
 }
