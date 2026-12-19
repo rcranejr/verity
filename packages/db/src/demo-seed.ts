@@ -485,6 +485,46 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
          { words: "My managers spend Mondays chasing updates.", who: "Ana", capability: "CRM fields filled from calls, rep approves", proof: "Approval takes about 40 seconds a day", moment: "Approve 6 updates live, then show the CRM" },
        ])]);
 
+    // Ridgeline's December demo, and the proposal drafted from it. Version 1 went out a week ago; Marcus shared it with the new CIO.
+    await db.query("INSERT INTO demo_preps (tenant_id, deal_id, title, items, story, created_at) VALUES ($1,$2,$3,'[]',$4,$5)", [tenantId, ridgeId, "Ridgeline · cross-depot demo",
+      JSON.stringify([
+        { words: "We lose about 40 hours a week re-routing trucks by hand.", who: "Dana Ortiz", capability: "Routes plan themselves across all 11 depots inside Oracle TMS, so dispatchers only handle exceptions", proof: "Pilot depots", moment: "Re-route a depot live" },
+        { words: "Each depot plans alone, so trucks run empty between them.", who: "Dana Ortiz", capability: "Cross-depot routing fills the return legs", proof: "Pilot: empty miles down 11%", moment: "Show the empty-mile map" },
+        { words: "IT can't take on another integration this year.", who: "Priya Shah", capability: "We set up the native Oracle TMS connector ourselves", proof: "No IT tickets in the pilot", moment: "Connector status page" },
+      ]), daysAgo(16)]);
+    const proposal = (await db.query<{ id: string }>(
+      "INSERT INTO proposals (tenant_id, deal_id, created_by, pov_price, pov_days, pov_scope, created_at) VALUES ($1,$2,$3,36000,60,'Two depots live on Oracle TMS',$4) RETURNING id",
+      [tenantId, ridgeId, jordan, daysAgo(9)])).rows[0]!.id;
+    for (const [i, [product, unit, qty, list, disc]] of ([
+      ["Routing platform", "per depot, per year", 11, 12000, 0], ["Cross-depot AI routing", "per truck, per year", 2300, 20, 18], ["Premium support", "per year", 1, 14280, 0],
+    ] as const).entries())
+      await db.query("INSERT INTO proposal_lines (tenant_id, proposal_id, position, product, unit, qty, list_price, discount_pct, recurring) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)", [tenantId, proposal, i, product, unit, qty, list, disc]);
+    const v1 = (await db.query<{ id: string }>(
+      "INSERT INTO proposal_versions (tenant_id, proposal_id, version, content, truth, account_name, sent_by, sent_at) VALUES ($1,$2,1,$3,52,'Ridgeline Logistics',$4,$5) RETURNING id",
+      [tenantId, proposal, JSON.stringify({
+        title: "Routes plan themselves across all 11 depots inside Oracle TMS", preparedFor: "Marcus Lee, CFO, and Dana Ortiz, VP Operations",
+        sections: [
+          { key: "summary", title: "Summary", text: ["Ridgeline Logistics wants to stop losing 40 hours a week re-routing trucks by hand.", "The goal: routes plan themselves across all 11 depots inside Oracle TMS."] },
+          { key: "why_now", title: "Why now", text: ["Dispatchers re-route 2,300 trucks by hand in spreadsheets. Each depot plans alone, so trucks run empty between depots."] },
+          { key: "value", title: "The value", text: ["Fewer empty miles (fuel and driver hours): $1.1M a year.", "Dispatcher time back: $114K a year."], figures: [{ label: "Value a year", value: "$1.2M" }, { label: "Investment a year", value: "$184K" }, { label: "Pays back in", value: "1.8 months" }] },
+          { key: "investment", title: "Your investment", text: ["$184K a year for routing platform, cross-depot AI routing, premium support."] },
+        ],
+      }), jordan, daysAgo(7)])).rows[0]!.id;
+    const person = async (name: string, title: string, sharedBy: string | null, ago: number) => (await db.query<{ id: string }>(
+      "INSERT INTO proposal_recipients (tenant_id, version_id, name, title, shared_by, created_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [tenantId, v1, name, title, sharedBy, daysAgo(ago)])).rows[0]!.id;
+    const marcus = await person("Marcus Lee", "CFO", null, 7);
+    const dana = await person("Dana Ortiz", "VP Operations", null, 7);
+    const kevin = await person("Kevin Wu", "CIO", marcus, 1);
+    const pev = (rid: string, kind: string, section: string | null, note: string | null, ago: number) =>
+      db.query("INSERT INTO proposal_events (tenant_id, version_id, recipient_id, kind, section, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7)", [tenantId, v1, rid, kind, section, note, new Date(now.getTime() - ago * 3_600_000)]);
+    await pev(dana, "open", null, null, 160); await pev(dana, "section", "summary", null, 160); await pev(dana, "section", "why_now", null, 160);
+    await pev(marcus, "open", null, null, 110);
+    for (const h of [110, 96, 70]) await pev(marcus, "section", "value", null, h);
+    await pev(marcus, "section", "investment", null, 70);
+    await pev(marcus, "question", null, "Where does the fuel number come from?", 96);
+    await pev(marcus, "share", null, "Kevin Wu", 26);
+    await pev(kevin, "open", null, null, 20); await pev(kevin, "section", "investment", null, 20); await pev(kevin, "section", "investment", null, 4);
+
     // Customers: Corvane (Jordan's, renewing in about 100 days) and Northgate (closed this quarter).
     const corvane = (await db.query<{ id: string }>("SELECT id FROM accounts WHERE tenant_id = $1 AND name = 'Corvane Systems'", [tenantId])).rows[0]!.id;
     const since = new Date(now.getTime() - 262 * 86_400_000).toISOString().slice(0, 10);

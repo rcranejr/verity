@@ -23,8 +23,18 @@ import { AccountCockpit } from "./pages/AccountCockpit";
 import { MutualPlan } from "./pages/MutualPlan";
 import { SEWorkbench } from "./pages/SEWorkbench";
 import { Customer, Customers } from "./pages/Customers";
+import { Proposals } from "./pages/Proposals";
+import { ProposalPage } from "./pages/Proposal";
+import { BuyerProposal } from "./pages/BuyerProposal";
 
 export function App() {
+  // The buyer's link works without signing in.
+  const buyer = window.location.pathname.match(/^\/p\/([0-9a-f]{64})\/?$/);
+  if (buyer) return <BuyerProposal token={buyer[1]!} />;
+  return <SignedInApp />;
+}
+
+function SignedInApp() {
   const [token, setToken] = useState(session.get());
   const qc = useQueryClient();
   useEffect(() => {
@@ -63,7 +73,8 @@ export function App() {
         <Route path="/team-forecast" element={<TeamForecast />} />
         <Route path="/team-pace" element={<TeamPace />} />
         <Route path="/build-block" element={<BuildBlock />} />
-        <Route path="/proposals" element={<ComingSoon title="Proposal builder" week="12–13" />} />
+        <Route path="/proposals" element={<Proposals />} />
+        <Route path="/proposals/:id" element={<ProposalPage />} />
         <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
         <Route path="/coaching" element={<ComingSoon title="Manager Hub" week="11" />} />
         <Route path="*" element={<ComingSoon title="Page not found" />} />

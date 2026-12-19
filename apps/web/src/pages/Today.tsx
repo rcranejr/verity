@@ -147,6 +147,7 @@ function FocusMode({ moves, onClose, onOutcome, busy }: { moves: TodayAction[]; 
 export function Today() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["today"], queryFn: () => api<TodayData>(`/today?tz=${encodeURIComponent(tz)}`) });
+  const pm = useQuery({ queryKey: ["proposal-moves"], queryFn: () => api<{ proposalId: string; dealName: string; text: string }[]>("/proposals/moves") });
   const refresh = () => { qc.invalidateQueries({ queryKey: ["today"] }); qc.invalidateQueries({ queryKey: ["forecast"] }); };
   const decide = useMutation({
     mutationFn: ({ ids, approve }: { ids: string[]; approve: boolean }) =>
@@ -361,6 +362,17 @@ export function Today() {
               <div><b>Tomorrow's first move:</b> {m.wrap.tomorrow ?? "you're clear"}</div>
             </div>
           </section>
+
+          {(pm.data?.length ?? 0) > 0 && (
+            <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="card-head" style={{ marginBottom: 0 }}><h2>Proposals out</h2><Link to="/proposals" className="note">All proposals</Link></div>
+              {pm.data!.map((m, i) => (
+                <Link key={i} to={`/proposals/${m.proposalId}`} className="tile" style={{ color: "inherit", display: "block" }}>
+                  <div className="lbl">{m.dealName}</div><div style={{ fontSize: 14, lineHeight: 1.45 }}>{m.text}</div>
+                </Link>
+              ))}
+            </section>
+          )}
 
           <section className="card">
             <div className="card-head"><h2>Recap drafts</h2></div>

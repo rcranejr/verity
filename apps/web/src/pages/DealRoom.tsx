@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
@@ -61,6 +61,7 @@ export function DealRoom({ me }: { me: Me }) {
             <span className="chip">Closes {shortDate(deal.close_date)}</span>
             <span className="chip"><Avatar name={deal.owner_name} size={20} />{deal.owner_name}</span>
             {deal.account_id && <Link to={`/accounts/${deal.account_id}`} className="chip"><Icon name="accounts" size={14} />Account plan{connected.accountName ? `: ${connected.accountName}` : ""}</Link>}
+            {me.id === deal.owner_id && !deal.is_closed && <ProposalChip dealId={deal.id} />}
           </div>
         </div>
       </div>
@@ -272,4 +273,11 @@ function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: (
       )}
     </section>
   );
+}
+
+/** Opens the deal's proposal, drafting it the first time. */
+function ProposalChip({ dealId }: { dealId: string }) {
+  const nav = useNavigate();
+  const m = useMutation({ mutationFn: () => api<{ id: string }>(`/deals/${dealId}/proposal`, { method: "POST" }), onSuccess: (r) => nav(`/proposals/${r.id}`) });
+  return <button className="chip" style={{ cursor: "pointer", font: "inherit" }} disabled={m.isPending} onClick={() => m.mutate()}><Icon name="proposals" size={14} />Proposal</button>;
 }

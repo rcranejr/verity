@@ -629,3 +629,83 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
     expect((await app.inject({ method: "PUT", url: `/customers/${acct}/expansion-owner`, headers: h, payload: { owner: "csm" } })).statusCode).toBe(200);
   });
 });
+
+describe("proposals", () => {
+  let pid = "";
+  it("the deal owner starts one proposal per deal, priced from the deal; nobody else can", async () => {
+    expect((await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/proposal`, headers: await as("rep2") })).statusCode).toBe(404);
+    const r = await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/proposal`, headers: await as("rep1") });
+    expect(r.statusCode).toBe(201);
+    pid = r.json().id;
+    expect((await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/proposal`, headers: await as("rep1") })).json().id).toBe(pid);
+    const v = (await app.inject({ url: `/proposals/${pid}`, headers: await as("rep1") })).json();
+    expect(v.canEdit).toBe(true);
+    expect(v.forecast.inSync).toBe(true);
+    expect(v.draft.sections.find((x: { key: string }) => x.key === "investment").title).toBe("Your investment");
+    expect((await app.inject({ url: `/proposals/${pid}`, headers: await as("rep2") })).statusCode).toBe(404);
+    expect((await app.inject({ url: "/proposals", headers: await as("rep1") })).json().proposals.map((p: { id: string }) => p.id)).toContain(pid);
+  });
+
+  it("a phased start is a choice that needs a price and a length, and uses buyer words, not internal ones", async () => {
+    const h = await as("rep1");
+    expect((await app.inject({ method: "PATCH", url: `/proposals/${pid}`, headers: h, payload: { phased: true } })).statusCode).toBe(400);
+    const v = (await app.inject({ method: "PATCH", url: `/proposals/${pid}`, headers: h, payload: { phased: true, povPrice: 20000, povDays: 45, povScope: "One region" } })).json();
+    const inv = v.draft.sections.find((x: { key: string }) => x.key === "investment");
+    expect(inv.phases.map((p: { step: string }) => p.step)).toEqual(["Step 1 · Prove the value", "Step 2 · Realize the value"]);
+    expect((await app.inject({ method: "PATCH", url: `/proposals/${pid}`, headers: await as("rep2"), payload: { phased: false } })).statusCode).toBe(404);
+  });
+
+  it("a discount over the limit needs a manager, with a reason, before it can go out; the quote can update the forecast", async () => {
+    const h = await as("rep1");
+    const v = (await app.inject({ method: "PUT", url: `/proposals/${pid}/lines`, headers: h, payload: [{ product: "Platform", qty: 1, listPrice: 100000, discountPct: 20, recurring: true }] })).json();
+    expect(v.gates.discount).toMatch(/20% is over the 15% limit/);
+    expect(v.forecast.inSync).toBe(false);
+    expect((await app.inject({ method: "POST", url: `/proposals/${pid}/send`, headers: h, payload: { recipients: [{ name: "Pat Buyer" }] } })).statusCode).toBe(409);
+    expect((await app.inject({ method: "POST", url: `/proposals/${pid}/discount-approval`, headers: h, payload: { reason: "Two-year deal" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: `/proposals/${pid}/discount-approval`, headers: await as("mgr1"), payload: {} })).statusCode).toBe(400);
+    const ok = (await app.inject({ method: "POST", url: `/proposals/${pid}/discount-approval`, headers: await as("mgr1"), payload: { reason: "Two-year deal" } })).json();
+    expect(ok.gates.discount).toBeNull();
+    const synced = (await app.inject({ method: "POST", url: `/proposals/${pid}/sync-forecast`, headers: h })).json();
+    expect(synced.forecast).toMatchObject({ dealAmount: 80000, inSync: true });
+  });
+
+  it("below the truth line a manager must OK sending; then each person gets their own link", async () => {
+    const h = await as("rep1");
+    let v = (await app.inject({ url: `/proposals/${pid}`, headers: h })).json();
+    if (v.gates.send) {
+      expect((await app.inject({ method: "POST", url: `/proposals/${pid}/send`, headers: h, payload: { recipients: [{ name: "Pat Buyer" }] } })).statusCode).toBe(409);
+      expect((await app.inject({ method: "POST", url: `/proposals/${pid}/send-approval`, headers: h })).statusCode).toBe(403);
+      v = (await app.inject({ method: "POST", url: `/proposals/${pid}/send-approval`, headers: await as("mgr1") })).json();
+      expect(v.gates.send).toBeNull();
+    }
+    const r = await app.inject({ method: "POST", url: `/proposals/${pid}/send`, headers: h, payload: { recipients: [{ name: "Pat Buyer", title: "CFO" }, { name: "Sam Champion" }] } });
+    expect(r.statusCode).toBe(201);
+    expect(r.json().version).toBe(1);
+    expect(r.json().links.map((l: { token: string }) => l.token.length)).toEqual([64, 64]);
+  });
+
+  it("the buyer's link works without signing in, records what they read, and only reaches its own proposal", async () => {
+    const v = (await app.inject({ url: `/proposals/${pid}`, headers: await as("rep1") })).json();
+    const tokenA = v.activity.recipients[0].token;
+    const page = await app.inject({ url: `/p/${tokenA}` });
+    expect(page.statusCode).toBe(200);
+    expect(page.json().recipient.name).toBe("Pat Buyer");
+    expect(JSON.stringify(page.json().content)).not.toMatch(/"kind"|"source"|Our estimate|Proposed, not yet agreed/);
+    expect((await app.inject({ url: `/p/${"0".repeat(64)}` })).statusCode).toBe(404);
+    expect((await app.inject({ url: "/p/not-a-token" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "open" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "section", section: "investment" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "section", section: "drop table" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "question", note: "Can we start in March?" } })).statusCode).toBe(200);
+    const shared = (await app.inject({ method: "POST", url: `/p/${tokenA}/events`, payload: { kind: "share", name: "Chris CIO", title: "CIO" } })).json();
+    expect(shared.token).toHaveLength(64);
+    await app.inject({ method: "POST", url: `/p/${shared.token}/events`, payload: { kind: "section", section: "investment" } });
+    const after = (await app.inject({ url: `/proposals/${pid}`, headers: await as("rep1") })).json();
+    expect(after.activity.heat.find((x: { key: string }) => x.key === "investment").reads).toBe(2);
+    expect(after.activity.feed.map((f: { kind: string }) => f.kind)).toEqual(expect.arrayContaining(["open", "question", "share"]));
+    expect(after.activity.moves.map((m: { text: string }) => m.text).join(" ")).toMatch(/Chris CIO \(CIO\) read the investment .*Ask Pat for an intro.*Answer Pat's question/s);
+    expect((await app.inject({ url: "/proposals/moves", headers: await as("rep1") })).json().length).toBeGreaterThan(0);
+    // The buyer's events are only readable through the deal, by people who can see it.
+    expect((await app.inject({ url: `/proposals/${pid}`, headers: await as("rep2") })).statusCode).toBe(404);
+  });
+});

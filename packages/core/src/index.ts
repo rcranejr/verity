@@ -10,3 +10,4 @@ export * from "./volume.js";
 export * from "./today.js";
 export * from "./momentum.js";
 export * from "./accountCockpit.js";
+export * from "./proposal.js";

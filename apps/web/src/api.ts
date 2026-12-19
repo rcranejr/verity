@@ -222,3 +222,30 @@ export interface AccountOverview {
   truth: number; gained4w: number; chapters: { short: string; pct: number; public: boolean }[]; topGap: { title: string; gain: number } | null;
   whiteSpaceOpen: number; newSignals: number; forecastable: boolean;
 }
+
+export type SegKind = "said" | "ours" | "plain";
+export interface ProposalSectionView { key: string; title: string; segments: { text: string; kind: SegKind; source?: string }[]; figures?: { label: string; value: string; kind: SegKind }[]; note?: string; phases?: { step: string; price: string; body: string }[] }
+export interface ProposalView {
+  id: string; dealId: string; dealName: string; accountId: string | null; accountName: string | null; owner: string; canEdit: boolean; canApprove: boolean;
+  draft: { title: string; preparedFor: string; sections: ProposalSectionView[]; claims: { said: number; ours: number; missing: number }; truth: number;
+    fixes: { key: string; title: string; gain: number; action: "use_quote" | "ask"; to: string | null; ask: string; asked: string | null }[];
+    totals: { annual: number; oneTime: number; value: number; confirmedValue: number; paybackMonths: number | null; maxDiscount: number } };
+  sendLine: number; discountLimit: number;
+  settings: { title: string | null; phased: boolean; povPrice: number | null; povDays: number | null; povScope: string | null };
+  lines: { id: string; product: string; unit: string | null; qty: number; list_price: number; discount_pct: number; recurring: boolean }[];
+  forecast: { dealAmount: number; quoteAnnual: number; inSync: boolean };
+  gates: { send: string | null; sendApprovedBy: string | null; discount: string | null; discountApprovedBy: { name: string | null; reason: string | null } | null };
+  suggestedRecipients: { name: string; title: string | null }[];
+  versions: { version: number; truth: number; sentAt: string | null }[];
+  activity: null | { version: number; sentAt: string | null; truth: number; opens: number; people: number;
+    recipients: { name: string; title: string | null; token: string; sharedBy: string | null; opened: boolean }[];
+    heat: { key: string; name: string; reads: number; who: string[] }[]; feed: { when: string | null; what: string; kind: string }[]; moves: { text: string; to: string | null; kind: string }[] };
+}
+export interface ProposalList {
+  proposals: { id: string; dealId: string; dealName: string; accountName: string | null; owner: string; annual: number; truth: number; sent: { version: number; sentAt: string | null; opens: number; people: number } | null; move: string | null }[];
+  startable: { id: string; name: string; amount: number }[];
+}
+export interface BuyerProposal {
+  content: { title: string; preparedFor: string; sections: { key: string; title: string; text: string[]; figures?: { label: string; value: string }[]; note?: string; phases?: { step: string; price: string; body: string }[] }[] };
+  version: number; accountName: string; sentAt: string; recipient: { name: string; title: string | null };
+}
