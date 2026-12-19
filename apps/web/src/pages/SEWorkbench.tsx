@@ -14,7 +14,11 @@ export function SEWorkbench() {
   const take = useMutation({ mutationFn: (rid: string) => api(`/se/requests/${rid}/take`, { method: "POST" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["se"] }) });
   const mark = useMutation({ mutationFn: ({ item, status, detail }: { item: TechItem; status: TechItem["status"]; detail?: string }) =>
     api(`/se/tech-win/${item.id}`, { method: "PATCH", body: JSON.stringify({ status, detail }) }), onSuccess: () => qc.invalidateQueries({ queryKey: ["se"] }) });
+  const done = useMutation({ mutationFn: (rid: string) => api(`/se/requests/${rid}/done`, { method: "POST", body: JSON.stringify({}) }), onSuccess: () => qc.invalidateQueries({ queryKey: ["se"] }) });
+  const debrief = useMutation({ mutationFn: ({ pid, outcome, note }: { pid: string; outcome: string; note?: string }) =>
+    api(`/se/demo-preps/${pid}/debrief`, { method: "POST", body: JSON.stringify({ outcome, note }) }), onSuccess: () => qc.invalidateQueries({ queryKey: ["se"] }) });
   const [dealIx, setDealIx] = useState(0);
+  const [pending, setPending] = useState<{ outcome: "concern" | "objection"; note: string } | null>(null);
   const [tab, setTab] = useState<"prep" | "story">("prep");
   const [verifying, setVerifying] = useState<{ item: TechItem; text: string } | null>(null);
   if (q.isLoading) return <><Skeleton height={120} /><Skeleton height={400} /></>;
@@ -29,14 +33,14 @@ export function SEWorkbench() {
         <h1>{w.atRisk.length ? `${w.atRisk.length} technical win${w.atRisk.length === 1 ? " is" : "s are"} at risk${prep ? ", and the next demo is prepped" : ""}.` : "Every forecast deal has its technical win."}</h1>
       </div></div>
       <div className="grid4">
-        <div className="card"><div className="lbl">Pipeline you support</div><div className="big">{moneyK(w.supported.pipeline)}</div><div className="note">across {w.supported.deals} deals and {w.supported.aes} AE{w.supported.aes === 1 ? "" : "s"}</div></div>
+        <div className="card"><div className="lbl">{w.isLead ? "Pipeline your SEs support" : "Pipeline you support"}</div><div className="big">{moneyK(w.supported.pipeline)}</div><div className="note">across {w.supported.deals} deals and {w.supported.aes} AE{w.supported.aes === 1 ? "" : "s"}</div></div>
         <div className="card"><div className="lbl">Technical wins at risk</div><div className="big" style={{ color: w.atRisk.length ? "var(--red)" : "var(--green)" }}>{w.atRisk.length}</div><div className="note">{w.atRisk.map((a) => a.name).join(", ") || "None"}{w.atRisk.length ? `, ${moneyK(w.atRisk.reduce((a, x) => a + x.amount, 0))}` : ""}</div></div>
-        <div className="card"><div className="lbl">Open requests</div><div className="big">{w.requests.filter((r) => r.status === "open").length}</div><div className="note">{w.requests.filter((r) => r.mine).length} taken by you</div></div>
-        <div className="card"><div className="lbl">Technical items verified</div><div className="big">{w.verifiedItems} / {w.totalItems}</div><div className="note">only the buyer's words or actions verify one</div></div>
+        <div className="card"><div className="lbl">Time on forecast deals</div><div className="big">{w.focus === null ? "—" : `${w.focus}%`}</div><div className="note">of open requests are on Commit or Best case deals</div></div>
+        <div className="card"><div className="lbl">Demo to next stage</div><div className="big">{w.demoToNext ? `${Math.round((w.demoToNext.moved / w.demoToNext.total) * 100)}%` : "—"}</div><div className="note">{w.demoToNext ? `${w.demoToNext.moved} of ${w.demoToNext.total} deals moved on after the demo` : "No finished demos yet"}</div></div>
       </div>
 
       <section className="card" style={{ overflowX: "auto" }}>
-        <div className="card-head"><h2>Request queue</h2><span className="note">Sorted by dollars at stake, then due date</span></div>
+        <div className="card-head"><h2>Request queue</h2><span className="note">{w.requests.filter((r) => r.status === "open").length} open, {w.requests.filter((r) => r.mine).length} yours · sorted by dollars at stake, then due date</span></div>
         {w.requests.length === 0 ? <div className="empty">No open requests.</div> : (
           <table>
             <thead><tr><th>Deal</th><th>Ask</th><th>Value</th><th>Forecast</th><th>Due</th><th /></tr></thead>
@@ -47,14 +51,24 @@ export function SEWorkbench() {
                 <td style={{ fontWeight: 600 }}>{moneyK(r.amount)}</td>
                 <td><span className={`pill ${r.repCategory ?? "pipeline"}`}>{CAT[r.repCategory ?? "pipeline"]}</span></td>
                 <td>{dateLabel(r.due_date)}</td>
-                <td>{r.status === "open" ? <button className="btn primary" disabled={take.isPending} onClick={() => take.mutate(r.id)}>Take it</button>
-                  : <span className="note">{r.mine ? "Yours" : `Taken by ${r.assigned_name}`}</span>}</td>
+                <td>{r.status === "open" ? (w.isLead ? <span className="note">Unassigned</span> : <button className="btn primary" disabled={take.isPending} onClick={() => take.mutate(r.id)}>Take it</button>)
+                  : r.mine ? <button className="btn" disabled={done.isPending} onClick={() => done.mutate(r.id)}>Mark done</button>
+                  : <span className="note">Taken by {r.assigned_name}</span>}</td>
               </tr>
             ))}</tbody>
           </table>
         )}
         {take.error && <div className="error">{(take.error as Error).message}</div>}
       </section>
+
+      {w.load && w.load.length > 0 && (
+        <section className="card">
+          <div className="card-head"><h2>SE load</h2><span className="note">Requests in hand, and finished in the last 30 days</span></div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
+            {w.load.map((l) => <div key={l.name} className="tile"><b>{l.name}</b><div className="note">{l.taken} in hand · {l.done} finished</div></div>)}
+          </div>
+        </section>
+      )}
 
       <div className="row" style={{ alignItems: "flex-start" }}>
         {win && (
@@ -101,6 +115,28 @@ export function SEWorkbench() {
                   ))}
                 </div>
                 {prep.closing_question && <div className="tile" style={{ fontSize: 14 }}><b>Close the demo with:</b> &ldquo;{prep.closing_question}&rdquo;</div>}
+                <div style={{ borderTop: "1px solid var(--line)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <b style={{ fontSize: 14 }}>After the demo: 3-tap debrief</b>
+                  {prep.debrief_outcome ? (
+                    <span className={`pill ${prep.debrief_outcome === "landed" ? "verified" : prep.debrief_outcome === "concern" ? "claimed" : "at_risk"}`} style={{ alignSelf: "flex-start" }}>
+                      {prep.debrief_outcome === "landed" ? "It landed" : prep.debrief_outcome === "concern" ? "New concern raised" : "Technical objection open"}{prep.debrief_note ? `: ${prep.debrief_note}` : ""}
+                    </span>
+                  ) : (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn" disabled={debrief.isPending} onClick={() => debrief.mutate({ pid: prep.id, outcome: "landed" })}>It landed</button>
+                      <button className="btn" onClick={() => setPending({ outcome: "concern", note: "" })}>New concern</button>
+                      <button className="btn" onClick={() => setPending({ outcome: "objection", note: "" })}>Technical objection open</button>
+                    </div>
+                  )}
+                  {pending && !prep.debrief_outcome && (
+                    <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                      <label className="field" style={{ flex: "1 1 260px" }}>{pending.outcome === "concern" ? "What's the concern?" : "What's the objection?"}
+                        <input value={pending.note} onChange={(e) => setPending({ ...pending, note: e.target.value })} /></label>
+                      <button className="btn primary" disabled={!pending.note.trim() || debrief.isPending} onClick={() => { debrief.mutate({ pid: prep.id, outcome: pending.outcome, note: pending.note.trim() }); setPending(null); }}>Save</button>
+                      <button className="btn" onClick={() => setPending(null)}>Cancel</button>
+                    </div>
+                  )}
+                </div>
               </>
             ) : (
               <div style={{ overflowX: "auto" }}>

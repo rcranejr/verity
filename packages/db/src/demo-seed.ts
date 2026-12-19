@@ -441,6 +441,13 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     await req("Kestrel Retail", "integration", "Integration call with their IT lead", nextQ(12), jordan);
     await req("Summit Grocers", "demo", "Discovery demo, 30 minutes", at(19), jordan);
     await req("Brightwater Foods", "poc", "Two-depot proof of value plan", at(10), lena);
+    // Finished demos, to show demo-to-next-stage: four of five deals moved on after Morgan's demo.
+    await db.query("INSERT INTO deal_team (tenant_id, deal_id, user_id, role) VALUES ($1,$2,$3,'se')", [tenantId, await dealId("Orchard Supply"), morgan]);
+    for (const [name, ago] of [["Halcyon Parts", 30], ["Kestrel Retail", 7], ["Ridgeline Logistics", 25], ["Brightwater Foods", 14], ["Orchard Supply", 10]] as const) {
+      await db.query(
+        "INSERT INTO se_requests (tenant_id, deal_id, kind, ask, requested_by, assigned_to, status, created_at, done_at, outcome) VALUES ($1,$2,'demo','Product demo',$3,$4,'done',$5,$6,'Demo given')",
+        [tenantId, await dealId(name), jordan, morgan, daysAgo(ago + 2), daysAgo(ago)]);
+    }
     const tw = async (name: string, items: [string, string, string, string | null][]) => {
       const id = await dealId(name);
       for (const [i, [key, label, status, detail]] of items.entries())

@@ -73,6 +73,11 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
           [deal.id, startOfDay])).rows,
         crmUpdates: (await db.query("SELECT id, field, proposed_value, quote, speaker FROM crm_update_proposals WHERE deal_id = $1 AND status = 'pending' ORDER BY created_at", [deal.id])).rows,
         followUps: (await db.query("SELECT id, subject, meeting_title FROM follow_ups WHERE deal_id = $1 AND status = 'draft' ORDER BY created_at DESC", [deal.id])).rows,
+        technical: {
+          items: (await db.query("SELECT id, key, label, status, detail FROM tech_win_items WHERE deal_id = $1 ORDER BY position", [deal.id])).rows,
+          team: (await db.query<{ name: string }>("SELECT u.name FROM deal_team t JOIN users u ON u.id = t.user_id WHERE t.deal_id = $1 AND t.role = 'se' ORDER BY u.name", [deal.id])).rows.map((r) => r.name),
+          requests: (await db.query("SELECT q.id, q.kind, q.ask, q.status, q.due_date::text AS due_date, u.name AS assigned_name FROM se_requests q LEFT JOIN users u ON u.id = q.assigned_to WHERE q.deal_id = $1 AND q.status <> 'done' ORDER BY q.created_at", [deal.id])).rows,
+        },
         recentActivities: (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM activities WHERE deal_id = $1 AND occurred_at > $2 AND occurred_at <= $3",
           [deal.id, new Date(at.getTime() - 14 * 86_400_000), at])).rows[0]!.n,
       };

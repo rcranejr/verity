@@ -583,6 +583,23 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
     expect((await app.inject({ method: "PATCH", url: `/se/tech-win/${item}`, headers: await as("rep2"), payload: { status: "missing" } })).statusCode).toBe(404);
   });
 
+  it("the SE closes their request, the rep asks for SE help from the deal room, and both see the technical win", async () => {
+    const h = await asId(seUser);
+    expect((await app.inject({ method: "POST", url: `/se/requests/${req}/done`, headers: await as("rep1"), payload: {} })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/se/requests/${req}/done`, headers: h, payload: { outcome: "Answers sent" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/se/requests", headers: await as("rep2"), payload: { dealId: s.deals.rep1, kind: "demo", ask: "Demo please" } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: "/se/requests", headers: await as("rep1"), payload: { dealId: s.deals.rep1, kind: "demo", ask: "Demo for their IT lead" } })).statusCode).toBe(201);
+    expect((await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/tech-win`, headers: await as("rep1") })).statusCode).toBe(201);
+    const room = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json();
+    expect(room.connected.technical.team).toEqual(["se1"]);
+    expect(room.connected.technical.items.length).toBe(5); // the standard checklist, keeping the item already verified
+    expect(room.connected.technical.requests.map((r: { ask: string }) => r.ask)).toEqual(["Demo for their IT lead"]);
+    const w = (await app.inject({ url: "/se/workbench", headers: h })).json();
+    expect(w.requests.map((r: { ask: string }) => r.ask)).toEqual(["Demo for their IT lead"]);
+    expect(w.focus).not.toBeUndefined();
+    expect((await app.inject({ url: "/se/workbench", headers: await as("mgr1") })).json().isLead).toBe(true);
+  });
+
   it("the database stops an SE from changing a deal they can see", async () => {
     await withContext(pool, { tenantId: s.tenantA, userId: seUser }, async (db) => {
       const r = await db.query("UPDATE deals SET amount = 1 WHERE id = $1", [s.deals.rep1]);

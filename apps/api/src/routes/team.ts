@@ -12,6 +12,11 @@ const seRequest = z.object({ dealId: uuid, kind: z.enum(["demo", "security", "in
 const owner = z.object({ owner: z.enum(["ae", "csm"]) });
 const act = z.object({ action: z.enum(["hand", "draft", "dismiss"]) });
 
+const TECH_WIN: [string, string][] = [
+  ["tdm", "Technical decision maker engaged"], ["integration", "Integration path agreed"], ["criteria", "Success criteria agreed by the buyer"],
+  ["security", "Security review passed"], ["proof", "Proof of value"],
+];
+
 const role = async (db: Db) => (await db.query<{ role: string }>("SELECT role FROM users WHERE id = app_user_id()")).rows[0]!.role;
 
 export const teamRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
@@ -23,17 +28,31 @@ export const teamRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       const at = now();
       const deals = (await db.query<{ id: string; name: string; amount: string; owner_name: string; rep_category: string | null; close_date: Date | null }>(
         `SELECT d.id, d.name, d.amount, u.name AS owner_name, d.rep_category, d.close_date FROM deals d JOIN users u ON u.id = d.owner_id
-         WHERE NOT d.is_closed AND ($1 <> 'se' OR d.id IN (SELECT deal_id FROM deal_team WHERE user_id = app_user_id()))
+         WHERE NOT d.is_closed AND (
+           ($1 = 'se' AND d.id IN (SELECT deal_id FROM deal_team WHERE user_id = app_user_id()))
+           OR ($1 <> 'se' AND (d.id IN (SELECT deal_id FROM deal_team WHERE role = 'se') OR d.id IN (SELECT deal_id FROM se_requests))))
          ORDER BY d.amount DESC`, [r])).rows;
       const ids = deals.map((d) => d.id);
       const requests = (await db.query(
         `SELECT q.id, q.deal_id, q.kind, q.ask, q.due_date::text AS due_date, q.status, q.assigned_to = app_user_id() AS mine, a.name AS assigned_name
-         FROM se_requests q LEFT JOIN users a ON a.id = q.assigned_to WHERE q.deal_id = ANY($1::uuid[]) AND q.status <> 'done'`, [ids])).rows;
+         FROM se_requests q LEFT JOIN users a ON a.id = q.assigned_to WHERE q.deal_id = ANY($1::uuid[])`, [ids])).rows;
       const items = (await db.query("SELECT id, deal_id, key, label, status, detail FROM tech_win_items WHERE deal_id = ANY($1::uuid[]) ORDER BY position", [ids])).rows;
       const preps = (await db.query(
-        `SELECT p.id, p.deal_id, p.title, p.closing_question, p.items, p.story, a.occurred_at AS meeting_at
+        `SELECT p.id, p.deal_id, p.title, p.closing_question, p.items, p.story, a.occurred_at AS meeting_at, p.debrief_outcome, p.debrief_note
          FROM demo_preps p LEFT JOIN activities a ON a.id = p.activity_id WHERE p.deal_id = ANY($1::uuid[]) ORDER BY a.occurred_at NULLS LAST`, [ids])).rows;
       const byId = new Map(deals.map((d) => [d.id, d]));
+      // Where SE time goes: share of open and taken requests on deals the rep is counting on.
+      const active = requests.filter((q) => q.status !== "done");
+      const onForecast = active.filter((q) => ["commit", "best_case"].includes(byId.get(q.deal_id)?.rep_category ?? "")).length;
+      // Demo to next stage: finished demos whose deal moved to a later stage afterwards.
+      const demos = (await db.query<{ deal_id: string; done_at: Date; moved: boolean; assigned_to: string | null }>(
+        `SELECT q.deal_id, q.done_at, q.assigned_to,
+                EXISTS (SELECT 1 FROM deal_stage_history h WHERE h.deal_id = q.deal_id AND h.entered_at > q.created_at) AS moved
+         FROM se_requests q WHERE q.kind = 'demo' AND q.status = 'done' AND q.done_at > $1
+           AND ($2 <> 'se' OR q.assigned_to = app_user_id())`, [new Date(at.getTime() - 120 * DAY), r])).rows;
+      const load = LEADS.includes(r) ? (await db.query<{ name: string; taken: number; done: number }>(
+        `SELECT u.name, count(*) FILTER (WHERE q.status = 'taken')::int AS taken, count(*) FILTER (WHERE q.status = 'done' AND q.done_at > $1)::int AS done
+         FROM se_requests q JOIN users u ON u.id = q.assigned_to GROUP BY u.name ORDER BY u.name`, [new Date(at.getTime() - 30 * DAY)])).rows : null;
       const wins = deals.filter((d) => items.some((i) => i.deal_id === d.id)).map((d) => {
         const mine = items.filter((i) => i.deal_id === d.id);
         const verified = mine.filter((i) => i.status === "verified").length;
@@ -44,7 +63,10 @@ export const teamRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         supported: { pipeline: deals.reduce((a, d) => a + Number(d.amount), 0), deals: deals.length, aes: new Set(deals.map((d) => d.owner_name)).size },
         atRisk: wins.filter((w) => w.atRisk).map((w) => ({ name: w.name, amount: w.amount })),
         verifiedItems: items.filter((i) => i.status === "verified").length, totalItems: items.length,
-        requests: requests.map((q) => { const d = byId.get(q.deal_id)!; return { ...q, dealName: d.name, owner: d.owner_name, amount: Number(d.amount), repCategory: d.rep_category }; })
+        focus: active.length ? Math.round((onForecast / active.length) * 100) : null,
+        demoToNext: demos.length ? { moved: demos.filter((d) => d.moved).length, total: demos.length } : null,
+        load, isLead: LEADS.includes(r),
+        requests: active.map((q) => { const d = byId.get(q.deal_id)!; return { ...q, dealName: d.name, owner: d.owner_name, amount: Number(d.amount), repCategory: d.rep_category }; })
           .sort((a, b) => b.amount - a.amount || String(a.due_date).localeCompare(String(b.due_date))),
         wins,
         preps: preps.map((p) => ({ ...p, dealName: byId.get(p.deal_id)?.name ?? null, upcoming: p.meeting_at ? new Date(p.meeting_at).getTime() > at.getTime() - DAY : false })),
@@ -90,6 +112,48 @@ export const teamRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       if (!r.rowCount) return reply.code(404).send({ error: "Item not found, or you're not on this deal" });
       await audit(db, req.ctx, { actorType: "user", action: "tech_win.update", entityType: "deal", entityId: r.rows[0].deal_id, details: b.data });
       return { ok: true };
+    }),
+  );
+
+  /** The SE closes a request they took, with a one-line outcome. */
+  app.post<{ Params: { id: string } }>("/se/requests/:id/done", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = z.object({ outcome: z.string().max(500).optional() }).safeParse(req.body ?? {});
+      if (!b.success || !uuid.safeParse(req.params.id).success) return reply.code(400).send({ error: "Invalid request" });
+      const r = await db.query("UPDATE se_requests SET status = 'done', done_at = $2, outcome = $3 WHERE id = $1 AND assigned_to = app_user_id() AND status = 'taken' RETURNING deal_id",
+        [req.params.id, now(), b.data.outcome ?? null]);
+      if (!r.rowCount) return reply.code(404).send({ error: "Not one of your open requests" });
+      await audit(db, req.ctx, { actorType: "user", action: "se_request.done", entityType: "deal", entityId: r.rows[0].deal_id, details: { requestId: req.params.id } });
+      return { ok: true };
+    }),
+  );
+
+  /** The 3-tap debrief after a demo: what landed, a new concern, or a technical objection still open. */
+  app.post<{ Params: { id: string } }>("/se/demo-preps/:id/debrief", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = z.object({ outcome: z.enum(["landed", "concern", "objection"]), note: z.string().max(1000).optional() }).safeParse(req.body);
+      if (!b.success || !uuid.safeParse(req.params.id).success) return reply.code(400).send({ error: "Invalid debrief" });
+      const r = await db.query(
+        `UPDATE demo_preps p SET debrief_outcome = $2, debrief_note = $3, debriefed_at = $4, debriefed_by = app_user_id() FROM deals d
+         WHERE p.id = $1 AND d.id = p.deal_id AND (d.owner_id = app_user_id() OR EXISTS (SELECT 1 FROM deal_team m WHERE m.deal_id = d.id AND m.user_id = app_user_id()))
+         RETURNING p.deal_id`, [req.params.id, b.data.outcome, b.data.note ?? null, now()]);
+      if (!r.rowCount) return reply.code(404).send({ error: "Demo not found, or you're not on this deal" });
+      await audit(db, req.ctx, { actorType: "user", action: "demo.debrief", entityType: "deal", entityId: r.rows[0].deal_id, details: b.data });
+      return { ok: true };
+    }),
+  );
+
+  /** Start the technical win on a deal with the standard checklist. The deal owner or an SE on the deal. */
+  app.post<{ Params: { id: string } }>("/deals/:id/tech-win", (req, reply) =>
+    inContext(req, async (db) => {
+      if (!uuid.safeParse(req.params.id).success) return reply.code(404).send({ error: "Deal not found" });
+      const ok = (await db.query("SELECT 1 FROM deals d WHERE d.id = $1 AND (d.owner_id = app_user_id() OR EXISTS (SELECT 1 FROM deal_team m WHERE m.deal_id = d.id AND m.user_id = app_user_id()))", [req.params.id])).rowCount;
+      if (!ok) return reply.code(404).send({ error: "Deal not found, or you're not on it" });
+      for (const [i, [key, label]] of TECH_WIN.entries()) {
+        await db.query("INSERT INTO tech_win_items (tenant_id, deal_id, key, label, status, position) VALUES ($1,$2,$3,$4,'missing',$5) ON CONFLICT DO NOTHING", [req.ctx.tenantId, req.params.id, key, label, i]);
+      }
+      await audit(db, req.ctx, { actorType: "user", action: "tech_win.start", entityType: "deal", entityId: req.params.id, details: {} });
+      return reply.code(201).send({ ok: true });
     }),
   );
 

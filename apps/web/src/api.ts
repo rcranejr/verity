@@ -42,6 +42,7 @@ export interface DealConnected {
   crmUpdates: { id: string; field: string; proposed_value: string; quote: string; speaker: string | null }[];
   followUps: { id: string; subject: string; meeting_title: string }[];
   recentActivities: number;
+  technical: { items: TechItem[]; team: string[]; requests: { id: string; kind: string; ask: string; status: string; due_date: string | null; assigned_name: string | null }[] };
 }
 export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs; connected: DealConnected }
 
@@ -196,9 +197,11 @@ export interface WorkbenchData {
   supported: { pipeline: number; deals: number; aes: number };
   atRisk: { name: string; amount: number }[];
   verifiedItems: number; totalItems: number;
+  focus: number | null; demoToNext: { moved: number; total: number } | null; load: { name: string; taken: number; done: number }[] | null; isLead: boolean;
   requests: { id: string; deal_id: string; kind: string; ask: string; due_date: string | null; status: "open" | "taken"; mine: boolean; assigned_name: string | null; dealName: string; owner: string; amount: number; repCategory: Category | null }[];
   wins: { dealId: string; name: string; amount: number; owner: string; repCategory: Category | null; verified: number; total: number; atRisk: boolean; items: TechItem[] }[];
   preps: { id: string; deal_id: string; dealName: string | null; title: string; closing_question: string | null; meeting_at: string | null; upcoming: boolean;
+    debrief_outcome: "landed" | "concern" | "objection" | null; debrief_note: string | null;
     items: { kind: "show" | "prove" | "skip"; title: string; why: string }[]; story: { words: string; who: string; capability: string; proof: string; moment: string }[] }[];
 }
 export interface CustomerRow { id: string; name: string; arr: number; seats: number | null; renewal_date: string | null; health_source: string | null; health_score: number | null; health_label: string | null; csm_name: string | null; at_risk: number; expansion: number }

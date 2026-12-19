@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
+import { TechnicalWin } from "../components/TechnicalWin";
 
 
 const ASK: Record<string, string> = DEFAULT_ASKS;
@@ -133,6 +134,8 @@ export function DealRoom({ me }: { me: Me }) {
           ))}
         </div>
       </div>
+
+      <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />
 
       <section className="card">
         <div className="card-head"><h2>Scored against your methodologies</h2><span className="note">Same evidence and account plan, scored by each methodology your company uses</span></div>

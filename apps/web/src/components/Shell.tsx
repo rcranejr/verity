@@ -6,7 +6,7 @@ import { Avatar, Icon } from "./ui";
 type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][] };
 const SELL: Item[] = [
   { to: "/today", label: "Today", icon: "today", roles: ["rep", "manager", "vp", "revops", "admin"] },
-  { to: "/se", label: "SE Workbench", icon: "today", roles: ["se"] },
+  { to: "/se", label: "SE Workbench", icon: "spark", roles: ["se", "manager", "vp", "revops", "admin"] },
   { to: "/accounts", label: "Accounts", icon: "accounts" },
   { to: "/customers", label: "Customers", icon: "users", roles: ["csm", "manager", "vp", "revops", "admin"] },
   { to: "/deals", label: "Deals", icon: "deals", roles: ["rep", "manager", "vp", "revops", "admin", "se"] },
@@ -18,7 +18,6 @@ const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Cus
 const LEAD: Item[] = [
   { to: "/team-forecast", label: "Team forecast", icon: "team", roles: ["manager", "vp", "revops", "admin"] },
   { to: "/team-pace", label: "Team pace", icon: "forecast", roles: ["manager", "vp", "revops", "admin"] },
-  { to: "/se", label: "SE Workbench", icon: "today", roles: ["manager", "vp", "revops", "admin"] },
   { to: "/coaching", label: "Manager Hub", icon: "coaching", soon: true, roles: ["manager", "vp", "revops", "admin"] },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
