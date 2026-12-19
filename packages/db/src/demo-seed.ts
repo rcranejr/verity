@@ -1,5 +1,6 @@
 import pg from "pg";
 import { provisionTenant } from "./provision.js";
+import { seedPersonalityDemo } from "./demo-personality.js";
 
 export const DEMO_ORG = "demo";
 
@@ -572,6 +573,8 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     ] as const) {
       await db.query("INSERT INTO expansion_signals (tenant_id, account_id, title, source, quote, value) VALUES ($1,$2,$3,$4,$5,$6)", [tenantId, corvane, title, source, quote, value]);
     }
+    // Account personality: CRM company details, a draft vertical, and asks already in flight.
+    await seedPersonalityDemo(db, tenantId, now, { jordan, sam, lena, alex });
     return { created: true, tenantId };
   } finally {
     await db.end();

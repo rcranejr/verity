@@ -46,6 +46,7 @@ export class HubSpotAdapter implements CrmAdapter {
     // Each deal's company becomes its Verity account.
     const companyOf = new Map<string, string>();
     const companyName = new Map<string, string>();
+    const companyInfo = new Map<string, { industry: string | null; employees: number | null; website: string | null }>();
     if (page.results.length) {
       type A = { results: { from: { id: string }; to: { toObjectId: number | string }[] }[] };
       const assoc = await this.call<A>("/crm/v4/associations/deals/companies/batch/read", {
@@ -54,11 +55,15 @@ export class HubSpotAdapter implements CrmAdapter {
       for (const a of assoc.results) if (a.to[0]) companyOf.set(a.from.id, String(a.to[0].toObjectId));
       const ids = [...new Set(companyOf.values())];
       if (ids.length) {
-        type C = { results: { id: string; properties: { name?: string | null } }[] };
+        type C = { results: { id: string; properties: { name?: string | null; industry?: string | null; numberofemployees?: string | null; domain?: string | null } }[] };
         const companies = await this.call<C>("/crm/v3/objects/companies/batch/read", {
-          method: "POST", body: JSON.stringify({ properties: ["name"], inputs: ids.map((id) => ({ id })) }),
+          method: "POST", body: JSON.stringify({ properties: ["name", "industry", "numberofemployees", "domain"], inputs: ids.map((id) => ({ id })) }),
         });
-        for (const c of companies.results) companyName.set(c.id, c.properties.name ?? "Unnamed company");
+        for (const c of companies.results) {
+          companyName.set(c.id, c.properties.name ?? "Unnamed company");
+          const n = Number(c.properties.numberofemployees);
+          companyInfo.set(c.id, { industry: c.properties.industry ?? null, employees: Number.isFinite(n) && n > 0 ? n : null, website: c.properties.domain ?? null });
+        }
       }
     }
     const deals = [];
@@ -70,6 +75,9 @@ export class HubSpotAdapter implements CrmAdapter {
         amount: Number(p[amountField] ?? 0), stage: mapping.stages?.[p.dealstage ?? ""] ?? p.dealstage ?? "",
         closeDate: p.closedate?.slice(0, 10) ?? null, isClosed: p.hs_is_closed === "true", isWon: p.hs_is_closed_won === "true",
         accountCrmId: companyId ? `company:${companyId}` : null, accountName: companyId ? companyName.get(companyId) ?? null : null,
+        accountIndustry: companyId ? companyInfo.get(companyId)?.industry ?? null : null,
+        accountEmployees: companyId ? companyInfo.get(companyId)?.employees ?? null : null,
+        accountWebsite: companyId ? companyInfo.get(companyId)?.website ?? null : null,
       });
     }
     return { deals, nextCursor: page.paging?.next?.after ?? null };
@@ -137,6 +145,15 @@ export class HubSpotAdapter implements CrmAdapter {
     if (f.amount !== undefined) properties[mapping.amountField ?? "amount"] = String(f.amount);
     if (f.nextStep !== undefined) properties.hs_next_step = f.nextStep;
     await this.call(`/crm/v3/objects/deals/${crmId}`, { method: "PATCH", body: JSON.stringify({ properties }) });
+  }
+
+  /** A task on the deal, for the rep's own to-do list in HubSpot (association type 216: task to deal). */
+  async createTask(t: { dealCrmId: string; subject: string; body: string; dueAt: Date }): Promise<{ crmId: string }> {
+    const r = await this.call<{ id: string }>("/crm/v3/objects/tasks", { method: "POST", body: JSON.stringify({
+      properties: { hs_task_subject: t.subject, hs_task_body: t.body, hs_timestamp: t.dueAt.toISOString(), hs_task_status: "NOT_STARTED", hs_task_type: "TODO" },
+      associations: [{ to: { id: t.dealCrmId }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 216 }] }],
+    }) });
+    return { crmId: r.id };
   }
 
   async listOwners(): Promise<CrmOwner[]> {

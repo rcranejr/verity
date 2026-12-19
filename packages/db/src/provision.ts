@@ -1,4 +1,5 @@
 import pg from "pg";
+import { installVerticalLibrary } from "./verticalLibrary.js";
 
 export interface ProvisionInput {
   name: string;
@@ -30,6 +31,7 @@ export async function provisionTenant(adminUrl: string, input: ProvisionInput): 
       "INSERT INTO tenant_settings (tenant_id, fiscal_year_start_month, currency) VALUES ($1, $2, $3)",
       [tenantId, input.fiscalYearStartMonth ?? 1, input.currency ?? "USD"],
     );
+    await installVerticalLibrary(db, tenantId);
     const systemUserId = (await db.query<{ id: string }>(
       `INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Verity system', 'admin', true) RETURNING id`,
       [tenantId, `system+${tenantId}@verity.internal`],

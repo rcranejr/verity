@@ -134,7 +134,7 @@ export interface Momentum {
 }
 export interface BuildBlockData {
   focus: { accountId: string; name: string; total: number; units: { unit: string; product: string; amount: number; note: string | null }[] } | null;
-  accounts: { accountId: string; name: string; signalId: string | null; source: string; kind: string; headline: string; detail: string | null; person: string | null; opener: string | null; at: string }[];
+  accounts: { accountId: string; name: string; signalId: string | null; source: string; kind: string; headline: string; detail: string | null; person: string | null; opener: string | null; at: string; tag?: string | null; label?: string | null }[];
   week: { meetings: number; goal: number } | null;
   today: Partial<Record<"booked" | "sent" | "skip", number>>;
 }
@@ -279,4 +279,49 @@ export interface DealsHome {
     call: "commit" | "best_case" | "pipeline" | "omit"; evidence: "commit" | "best_case" | "pipeline"; truth: number; daysInStage: number | null; quietDays: number | null; isNew: boolean; movedThisWeek: boolean; stuck: boolean }[];
   slips: { id: string; name: string; amount: number; why: string; ask: string }[];
   feed: { dealId: string; deal: string; text: string; tone: "green" | "accent" | "red" }[];
+}
+
+// Account personality and the account plan's moves.
+export type MoveState = "not" | "asked" | "answered" | "verified";
+export type Channel = "email" | "meeting" | "call" | "task";
+export interface AskView { id: string; moveKey: string; person: string | null; channel: Channel; text: string; status: "asked" | "answered" | "verified" | "reopened"; askedAt: string; askedBy: string | null; answer: string | null; answerFrom: string | null; answeredAt: string | null; crmTaskId: string | null }
+export interface MoveItem {
+  key: string; source: "gap" | "trait"; chapter: string; title: string; gain: number | null; stake: string; atRisk: boolean; sprint: boolean;
+  usual: string | null; why: string | null; person: string | null; channel: "email" | "meeting" | "call" | null; subject: string | null; ask: string | null;
+  state: MoveState; lastAsk: AskView | null;
+}
+export interface PersonalityTrait { id: string; kind: string; term: string; text: string; state: "confirmed" | "expected" | "different" | "unknown"; evidence: string; fromNode: string }
+export interface MovesData {
+  account: { id: string; name: string }; deal: { id: string; name: string; amount: number } | null; truth: number; available: number;
+  personality: { label: string; node: string; chain: { id: string; name: string; level: string }[]; confidence: number | null; confirmed: boolean; traits: PersonalityTrait[];
+    warnings: { kind: "timing" | "cycle"; text: string; traitId: string | null }[] } | null;
+  people: { name: string; title: string | null; role: string | null; contacted: boolean; email: string | null }[];
+  moves: MoveItem[]; inFlight: AskView[]; nextCall: { subject: string | null; at: string; kind: string } | null; hubspot: boolean; canSeeEngine: boolean;
+}
+export interface WaitingAsks { asks: { id: string; accountId: string; account: string; person: string | null; channel: Channel; text: string; days: number; nudge: string }[] }
+
+export interface ResolvedTrait extends PersonalityTrait { key: string; strength: string; origin: string; source: string | null; uses: string[]; minSize: number | null }
+export interface EngineData {
+  account: { id: string; name: string; industry: string | null; employees: number | null; size_value: number | null; website: string | null };
+  classification: { confidence: number; clues: { src: string; text: string }[]; options: { nodeId: string; name: string; confidence: number }[]; confirmed_by: string | null } | null;
+  node: { id: string; name: string } | null; chain: { id: string; name: string; level: string }[]; label: string | null;
+  inherited: { total: number; byLevel: { name: string; n: number }[]; yours: number };
+  states: Record<string, number>; traits: ResolvedTrait[]; moves: { id: string; title: string }[];
+  warnings: { kind: string; text: string }[]; norms: { cycleMonths?: [number, number]; groupSize?: [number, number]; pilot?: string; note?: string };
+  benchmarks: { source: "yours" | "research"; closed: number; winRate: number | null; cycleMonths: [number, number] | number | null; pilotShare: number | null; note: string } | null;
+}
+export interface ClassificationQueue { accounts: { id: string; name: string; owner: string | null; confidence: number; current: string | null; options: { nodeId: string; name: string; confidence: number }[] }[]; total: number }
+export interface VerticalSuggestion { traitId: string; nodeId: string; node: string; text: string; head: string; detail: string; cta: string }
+export interface VerticalsData {
+  stats: { verticals: number; sectors: number; covered: number | null; unsure: number; drafts: string[]; suggestions: number; proposedTerms: number };
+  nodes: { id: string; parentId: string | null; name: string; level: "sector" | "vertical" | "sub"; status: "draft" | "published"; traits: number; accounts: number; drafts: number; yours: boolean }[];
+  suggestions: VerticalSuggestion[];
+}
+export interface VerticalDetail {
+  node: { id: string; name: string; level: string; status: "draft" | "published"; draftStep: number; version: number; naics: string[]; synonyms: string[]; sizeUnit: string | null;
+    norms: { cycleMonths?: [number, number]; pilot?: string }; origin: string; publishedAt: string | null };
+  path: string[]; inheritedCount: number;
+  traits: { id: string; kind: string; term: string; termId: string | null; termProposed: boolean; text: string; strength: string; minSize: number | null; source: string | null; origin: string; status: "draft" | "accepted" | "dropped"; changesParent: boolean }[];
+  plays: { id: string; triggerKey: string; product: string; opener: string }[]; triggers: { key: string; text: string }[];
+  impact: { accounts: string[]; reps: number; traits: number; triggers: number }; suggestions: VerticalSuggestion[]; canDraft: boolean;
 }

@@ -18,6 +18,8 @@ import { Accounts } from "./pages/Accounts";
 import { AccountPlanPage } from "./pages/AccountPlan";
 import { Modules } from "./pages/Modules";
 import { BuildBlock } from "./pages/BuildBlock";
+import { VerticalStudio } from "./pages/VerticalStudio";
+import { PersonalityEngine } from "./pages/PersonalityEngine";
 import { TeamPace } from "./pages/TeamPace";
 import { AccountCockpit } from "./pages/AccountCockpit";
 import { MutualPlan } from "./pages/MutualPlan";
@@ -61,6 +63,9 @@ function SignedInApp() {
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
         <Route path="/admin/branding" element={<Branding />} />
+        <Route path="/admin/verticals" element={<VerticalStudio />} />
+        <Route path="/admin/personality" element={<PersonalityEngine />} />
+        <Route path="/admin/personality/:id" element={<PersonalityEngine />} />
         <Route path="/admin/integrations" element={<Integrations me={me.data} />} />
         <Route path="/today" element={<Today />} />
         <Route path="/meetings/:id" element={<MeetingBrief />} />

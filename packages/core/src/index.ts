@@ -12,3 +12,4 @@ export * from "./momentum.js";
 export * from "./accountCockpit.js";
 export * from "./proposal.js";
 export * from "./proposalBuilder.js";
+export * from "./personality.js";

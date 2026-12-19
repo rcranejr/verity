@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { projectRunway } from "@verity/core";
-import { api, money, moneyK, type CrmUpdate, type MoveOutcome, type Runway, type TodayAction, type TodayData } from "../api";
+import { api, money, moneyK, type CrmUpdate, type MoveOutcome, type Runway, type TodayAction, type TodayData , type WaitingAsks } from "../api";
 import { Icon, Skeleton } from "../components/ui";
 
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -148,6 +148,7 @@ export function Today() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["today"], queryFn: () => api<TodayData>(`/today?tz=${encodeURIComponent(tz)}`) });
   const pm = useQuery({ queryKey: ["proposal-moves"], queryFn: () => api<{ proposalId: string; dealName: string; text: string }[]>("/proposals/moves") });
+  const wa = useQuery({ queryKey: ["asks-waiting"], queryFn: () => api<WaitingAsks>("/asks/waiting") });
   const refresh = () => { qc.invalidateQueries({ queryKey: ["today"] }); qc.invalidateQueries({ queryKey: ["forecast"] }); };
   const decide = useMutation({
     mutationFn: ({ ids, approve }: { ids: string[]; approve: boolean }) =>
@@ -370,6 +371,22 @@ export function Today() {
                 <Link key={i} to={`/proposals/${m.proposalId}`} className="tile" style={{ color: "inherit", display: "block" }}>
                   <div className="lbl">{m.dealName}</div><div style={{ fontSize: 14, lineHeight: 1.45 }}>{m.text}</div>
                 </Link>
+              ))}
+            </section>
+          )}
+
+          {(wa.data?.asks.length ?? 0) > 0 && (
+            <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="card-head" style={{ marginBottom: 0 }}><h2>Asks waiting on a reply</h2><span className="note">3 days or more</span></div>
+              {wa.data!.asks.map((a) => (
+                <div key={a.id} className="tile" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div className="lbl">{a.account} · {a.person ?? "buyer"} · {a.days} days</div>
+                  <div style={{ fontSize: 14, lineHeight: 1.45 }}>{a.text}</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button className="btn primary" style={{ padding: "5px 10px", fontSize: 13 }} onClick={() => { void navigator.clipboard?.writeText(a.nudge); }}>Copy the nudge</button>
+                    <Link to={`/accounts/${a.accountId}`} className="btn" style={{ padding: "5px 10px", fontSize: 13 }}>Log their answer</Link>
+                  </div>
+                </div>
               ))}
             </section>
           )}

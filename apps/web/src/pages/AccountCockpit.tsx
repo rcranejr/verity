@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, moneyK, type ClaimStatus, type CockpitData } from "../api";
+import { api, moneyK, type ClaimStatus, type CockpitData, type MovesData } from "../api";
+import { AccountMoves, PersonalityBar } from "../components/AccountMoves";
 import { Skeleton } from "../components/ui";
 
 const LOOK: Record<ClaimStatus, { line: string; color: string; pill: string; label: string }> = {
@@ -22,6 +23,7 @@ export function AccountCockpit() {
   const { id } = useParams();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["cockpit", id], queryFn: () => api<CockpitData>(`/accounts/${id}/cockpit`) });
+  const mv = useQuery({ queryKey: ["moves", id], queryFn: () => api<MovesData>(`/accounts/${id}/moves`) });
   const ask = useMutation({
     mutationFn: (iid: string) => api(`/accounts/${id}/initiatives/${iid}/ask`, { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cockpit", id] }),
@@ -51,6 +53,7 @@ export function AccountCockpit() {
           <div className="crumb"><Link to="/accounts">Accounts</Link> / {d.account.name}</div>
           <h1>{d.account.name}</h1>
           <div className="note">{d.deal ? `${moneyK(d.openAmount)} open` : "No open deal"}{openTotal ? ` · ${moneyK(openTotal)} white space` : ""}</div>
+          {mv.data && <div style={{ marginTop: 8 }}><PersonalityBar data={mv.data} accountId={id!} isLeader={mv.data.canSeeEngine} /></div>}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {d.deal && <Link to={dealLink} className="btn">Deal room</Link>}
@@ -125,22 +128,9 @@ export function AccountCockpit() {
         </div>
       </section>
 
+      <AccountMoves accountId={id!} />
+
       <div className="row" style={{ alignItems: "stretch" }}>
-        <section className="card" style={{ flex: "999 1 560px", minWidth: 0 }}>
-          <div className="card-head"><h2>What's missing</h2><span className="worth">+{k.available} truth available</span></div>
-          {k.gaps.length === 0 ? <div className="empty">Nothing missing. Every part of the story is in the buyer's words.</div> : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
-              {k.gaps.map((g) => (
-                <div key={g.id} className="tile" style={{ borderTop: `4px solid ${g.status === "at_risk" ? "var(--red)" : "#c98a00"}`, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}><span className="lbl">{g.chapter}</span><b style={{ fontSize: 13, color: "var(--green)" }}>+{g.gain} truth</b></div>
-                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.35 }}>{g.title}</div>
-                  <div className="note">{g.stake}</div>
-                  <Link to={target(g.target)} className="btn primary" style={{ alignSelf: "flex-start" }}>{g.cta}</Link>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
         <section className="card" style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
           <h2>Coach</h2>
           <div className="card dark" style={{ padding: 14, boxShadow: "none" }}><div style={{ fontSize: 15, lineHeight: 1.5 }}>{d.cockpit && d.tip.tip}</div></div>

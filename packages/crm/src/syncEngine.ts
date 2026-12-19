@@ -40,9 +40,11 @@ export async function syncDeals(db: Db, ctx: RequestContext, adapter: CrmAdapter
       let accountId: string | null = null;
       if (d.accountCrmId) {
         accountId = (await db.query<{ id: string }>(
-          `INSERT INTO accounts (tenant_id, crm_id, name, owner_id) VALUES ($1,$2,$3,$4)
-           ON CONFLICT (tenant_id, crm_id) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
-          [ctx.tenantId, d.accountCrmId, d.accountName ?? "Unknown account", ownerId],
+          `INSERT INTO accounts (tenant_id, crm_id, name, owner_id, industry, employees, website) VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (tenant_id, crm_id) DO UPDATE SET name = EXCLUDED.name,
+             industry = coalesce(EXCLUDED.industry, accounts.industry), employees = coalesce(EXCLUDED.employees, accounts.employees),
+             website = coalesce(accounts.website, EXCLUDED.website) RETURNING id`,
+          [ctx.tenantId, d.accountCrmId, d.accountName ?? "Unknown account", ownerId, d.accountIndustry ?? null, d.accountEmployees ?? null, d.accountWebsite ?? null],
         )).rows[0]!.id;
       }
       await db.query(

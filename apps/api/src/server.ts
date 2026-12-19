@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createPool, migrate, provisionTenant, seedDemo } from "@verity/db";
+import { createPool, installVerticalLibrary, migrate, provisionTenant, seedDemo } from "@verity/db";
 import { startScheduler, type ConnectionDeps } from "@verity/crm";
 import { AiGateway, researchCompany, type ResearchClient } from "@verity/ai";
 import { buildApp } from "./app.js";
@@ -23,6 +23,17 @@ if (adminUrl && process.env.AUTO_MIGRATE === "true") {
   if (process.env.SEED_DEMO === "true") await seedDemo(adminUrl);
   // A second, empty company for connecting a real (test) CRM, separate from the demo company.
   if (process.env.SANDBOX_ADMIN_EMAIL) await ensureSandbox(adminUrl, process.env.SANDBOX_ADMIN_EMAIL, process.env.SANDBOX_COMPANY_NAME ?? "Sandbox");
+  await installLibraryEverywhere(adminUrl).catch((e) => console.error("Could not install the vertical library", e));
+}
+
+/** Customers created before the vertical library existed get it now. Only adds what's missing. */
+async function installLibraryEverywhere(url: string) {
+  const { default: pg } = await import("pg");
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    for (const t of (await c.query<{ id: string }>("SELECT id FROM tenants")).rows) await installVerticalLibrary(c, t.id);
+  } finally { await c.end(); }
 }
 
 async function ensureSandbox(url: string, email: string, name: string) {

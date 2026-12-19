@@ -61,7 +61,9 @@ export function BuildBlock() {
           </div>
           <div style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 600 }}>{a.name}</div>
           {a.person && <div className="note">{a.person}</div>}
+          {a.label && <div className="note" style={{ fontSize: 12 }}>{a.label}</div>}
           <div style={{ fontSize: 14, lineHeight: 1.5 }}><b>Why now:</b> {a.headline}</div>
+          {a.tag && <div style={{ fontSize: 13, color: "var(--accent-ink)", fontWeight: 600 }}>◆ {a.tag}</div>}
           {a.opener && (
             <div className="tile" style={{ background: "#fbfbf9" }}>
               <div className="lbl">Drafted first line</div>

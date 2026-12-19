@@ -3,6 +3,7 @@ import { z } from "zod";
 import { paceStatus, type PaceStatus, type Runway } from "@verity/core";
 import { audit } from "@verity/db";
 import type { InContext } from "../app.js";
+import { loadLibrary, sprintPersonality } from "./personality.js";
 import { runwayFor, weekStart } from "../momentum.js";
 
 const money = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
@@ -50,7 +51,22 @@ export const momentumRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
             detail: null, person_name: null, person_title: null, suggested_opener: null, occurred_at: at };
         }
       }
-      if (focusEntry) { const id = focusEntry.account_id; accounts.splice(0, accounts.length, focusEntry, ...accounts.filter((a) => a.account_id !== id).slice(0, BLOCK_SIZE - 1)); }
+      // Rank by what matters in each account's vertical: a signal that is a known trigger there goes first, with the play's opener if it has none.
+      const lib = await loadLibrary(db);
+      const extra = new Map<string, { tag: string | null; label: string | null }>();
+      for (const a of accounts) {
+        const sp = await sprintPersonality(db, a.account_id, a.headline, at, lib).catch(() => null);
+        extra.set(a.account_id, { tag: sp?.tag ?? null, label: sp?.label ?? null });
+        if (sp?.play && !a.suggested_opener) a.suggested_opener = sp.play.opener;
+      }
+      accounts.sort((x, y) => Number(!!extra.get(y.account_id)?.tag) - Number(!!extra.get(x.account_id)?.tag));
+      if (focusEntry) {
+        const id = focusEntry.account_id;
+        const sp = await sprintPersonality(db, id, focusEntry.headline, at, lib).catch(() => null);
+        extra.set(id, { tag: sp?.tag ?? null, label: sp?.label ?? null });
+        if (sp?.play && !focusEntry.suggested_opener) focusEntry.suggested_opener = sp.play.opener;
+        accounts.splice(0, accounts.length, focusEntry, ...accounts.filter((a) => a.account_id !== id).slice(0, BLOCK_SIZE - 1));
+      }
       const runway = await runwayFor(db, req.ctx.userId, at);
       const today = (await db.query<{ outcome: string; n: number }>(
         "SELECT outcome, count(*)::int AS n FROM build_block_outcomes WHERE user_id = app_user_id() AND created_at >= $1 GROUP BY outcome",
@@ -59,6 +75,7 @@ export const momentumRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         accounts: accounts.map((a) => ({
           accountId: a.account_id, name: a.account_name, signalId: a.signal_id, source: a.source, kind: a.kind, headline: a.headline, detail: a.detail,
           person: a.person_name ? `${a.person_name}${a.person_title ? ` · ${a.person_title}` : ""}` : null, opener: a.suggested_opener, at: a.occurred_at,
+          tag: extra.get(a.account_id)?.tag ?? null, label: extra.get(a.account_id)?.label ?? null,
         })),
         focus,
         week: runway ? { meetings: runway.meetingsThisWeek, goal: runway.weeklyGoal } : null,

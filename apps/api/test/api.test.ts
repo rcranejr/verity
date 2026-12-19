@@ -8,6 +8,7 @@ import { fiscalQuarterOf } from "@verity/core";
 import { createAuthenticator } from "../src/auth.js";
 import { ADMIN_URL, APP_URL } from "../../../packages/db/test/env.js";
 import { seed, type Seed } from "../../../packages/db/test/seed.js";
+import { installVerticalLibrary } from "../../../packages/db/src/verticalLibrary.js";
 
 const SECRET = "test-secret-at-least-32-characters-long";
 let draftEvidenceId = "";
@@ -22,6 +23,13 @@ const fakeModel = {
           { field: "stage", value: "made_up_stage", reason: "Not a real stage", quote: "If the numbers hold, I sign it.", speaker: "Marcus Lee", at: "0:03" },
         ],
       }) }],
+      usage: { input_tokens: 100, output_tokens: 50 },
+    }) : req.system.includes("one industry vertical") ? ({
+      content: [{ type: "text", text: JSON.stringify({ traits: [
+        { kind: "role", term: "Safety director", text: "The safety director signs off on anything drivers carrying hazmat touch", strength: "usual", changesParent: false, source: "Industry association reports", match: "Safety", months: null },
+        { kind: "trigger", term: "Hazmat incident", text: "A spill, a DOT audit or a new hazmat contract", strength: "usual", changesParent: false, source: "Trade press", match: "spill|audit|hazmat", months: null },
+        { kind: "measure", term: "Incident rate", text: "Incidents per million miles and cost per mile", strength: "always", changesParent: false, source: "Public company filings", match: null, months: null },
+      ] }) }],
       usage: { input_tokens: 100, output_tokens: 50 },
     }) : req.system.includes("proposal that a buyer will read") ? ({
       content: [{ type: "text", text: JSON.stringify({ text: "Every week you wait costs real money." }) }], usage: { input_tokens: 10, output_tokens: 5 },
@@ -803,5 +811,117 @@ describe("accounts and deals landing pages", () => {
     const team = (await app.inject({ url: "/home/deals?scope=team", headers: await as("mgr1") })).json();
     expect(team.isLead).toBe(true);
     expect(team.deals.length).toBeGreaterThanOrEqual(r.deals.length);
+  });
+});
+
+describe("account personality: moves, asks and Vertical Studio", () => {
+  let acc = "", other = "", deal = "", trucking = "", itTrait = "";
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await installVerticalLibrary(admin, s.tenantA);
+    acc = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id, industry, size_value) VALUES ($1,'Haulright Freight',$2,'Regional truckload carrier',800) RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    other = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id, industry, size_value) VALUES ($1,'Smallhaul Trucking',$2,'Trucking',60) RETURNING id", [s.tenantA, s.users.rep2])).rows[0].id;
+    deal = (await admin.query("INSERT INTO deals (tenant_id, owner_id, name, amount, stage, close_date, account_id) VALUES ($1,$2,'Haulright Freight',90000,'proposal','2027-11-20',$3) RETURNING id", [s.tenantA, s.users.rep1, acc])).rows[0].id;
+    const plan = (await admin.query("INSERT INTO account_plans (tenant_id, account_id, priority_text, priority_source) VALUES ($1,$2,'Cut empty miles','call') RETURNING id", [s.tenantA, acc])).rows[0].id;
+    for (const [name, title, role] of [["Pat Lane", "VP Operations", "champion"], ["Sam Cole", "CFO", "economic_buyer"], ["Jo Park", "CIO", null]] as const) {
+      await admin.query("INSERT INTO plan_stakeholders (tenant_id, plan_id, name, title, source, confirmed_role, email) VALUES ($1,$2,$3,$4,'crm',$5,$6)", [s.tenantA, plan, name, title, role, `${name.split(" ")[0]!.toLowerCase()}@haulright.example`]);
+    }
+    await admin.query(`INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
+      VALUES ($1,$2,'why_change','verified','call','call:1','Pat Lane','We run too many empty miles.','Empty miles','2026-12-01','sync')`, [s.tenantA, deal]);
+    trucking = (await admin.query("SELECT id FROM vertical_nodes WHERE tenant_id = $1 AND key = 'trucking'", [s.tenantA])).rows[0].id;
+    itTrait = (await admin.query("SELECT id FROM vertical_traits WHERE node_id = $1 AND key = 'role.it'", [trucking])).rows[0].id;
+    await admin.end();
+  });
+
+  it("places the account in its vertical and turns the profile into moves and warnings", async () => {
+    const r = (await app.inject({ url: `/accounts/${acc}/moves`, headers: await as("rep1") })).json();
+    expect(r.personality.node).toBe("Regional carrier");
+    expect(r.personality.label).toMatch(/^Regional carrier/);
+    expect(r.personality.warnings.some((w: { kind: string }) => w.kind === "timing")).toBe(true);   // Nov 20 is peak season
+    expect(r.moves.map((m: { key: string }) => m.key)).toContain("date");
+    const jo = r.moves.find((m: { source: string; title: string }) => m.source === "trait" && m.title.includes("Jo Park"));
+    expect(jo.person).toBe("Pat Lane");                   // ask the champion for the introduction
+    expect(r.personality.traits.find((t: { text: string }) => /Director of Operations/.test(t.text)).state).toBe("confirmed");
+    expect((await app.inject({ url: `/accounts/${acc}/moves`, headers: await as("rep2") })).statusCode).toBe(404);
+  });
+
+  it("an ask is recorded, and only counts once the buyer's own words are confirmed", async () => {
+    const h = await as("rep1");
+    const sent = await app.inject({ method: "POST", url: `/accounts/${acc}/asks`, headers: h, payload: { moveKey: "date", personName: "Pat Lane", channel: "email", askText: "Pat, who signs and in what order?" } });
+    expect(sent.statusCode).toBe(201);
+    const id = sent.json().id;
+    expect(sent.json().moves.moves.find((m: { key: string }) => m.key === "date").state).toBe("asked");
+    expect((await app.inject({ method: "POST", url: `/asks/${id}/verify`, headers: h })).statusCode).toBe(409);
+    expect((await app.inject({ method: "POST", url: `/asks/${id}/answer`, headers: await as("rep2"), payload: { text: "Ops, then Sam.", from: "Pat Lane" } })).statusCode).toBe(404);
+    const ans = (await app.inject({ method: "POST", url: `/asks/${id}/answer`, headers: h, payload: { text: "Ops signs first, then Sam. Legal takes two weeks.", from: "Pat Lane" } })).json();
+    expect(ans.moves.find((m: { key: string }) => m.key === "date").state).toBe("answered");
+    const after = (await app.inject({ method: "POST", url: `/asks/${id}/verify`, headers: h })).json();
+    expect(after.moves.some((m: { key: string }) => m.key === "date")).toBe(false);
+    const ev = (await app.inject({ url: `/deals/${deal}`, headers: h })).json();
+    expect(JSON.stringify(ev)).toContain("Legal takes two weeks");
+    const task = (await app.inject({ method: "POST", url: `/accounts/${acc}/asks`, headers: h, payload: { moveKey: "signs", personName: "Sam Cole", channel: "task", askText: "Sam, who signs?" } })).json();
+    expect(task.crmTask.ok).toBe(false);                 // no HubSpot here: saved as a Verity task
+  });
+
+  it("a rep can mark a trait as not true at their account, and take it back", async () => {
+    const h = await as("rep1");
+    const t = (await app.inject({ url: `/accounts/${acc}/moves`, headers: h })).json().personality.traits.find((x: { kind: string }) => x.kind === "calendar");
+    const diff = (await app.inject({ method: "POST", url: `/accounts/${acc}/traits/${t.id}`, headers: h, payload: { state: "different" } })).json();
+    expect(diff.personality.traits.find((x: { id: string }) => x.id === t.id).state).toBe("different");
+    expect((await app.inject({ method: "POST", url: `/accounts/${acc}/traits/${t.id}`, headers: await as("rep2"), payload: { state: "different" } })).statusCode).toBe(404);
+    const back = (await app.inject({ method: "POST", url: `/accounts/${acc}/traits/${t.id}`, headers: h, payload: { state: "clear" } })).json();
+    expect(back.personality.traits.find((x: { id: string }) => x.id === t.id).state).not.toBe("different");
+  });
+
+  it("Vertical Studio is for admins and RevOps; the engine view is for leaders", async () => {
+    expect((await app.inject({ url: "/admin/verticals", headers: await as("rep1") })).statusCode).toBe(403);
+    expect((await app.inject({ url: "/admin/verticals", headers: await as("mgr1") })).statusCode).toBe(403);
+    expect((await app.inject({ url: `/admin/personality/${acc}`, headers: await as("rep1") })).statusCode).toBe(403);
+    const eng = (await app.inject({ url: `/admin/personality/${acc}`, headers: await as("admin") })).json();
+    expect(eng.node.name).toBe("Regional carrier");
+    expect(eng.benchmarks.source).toBe("research");
+    const v = (await app.inject({ url: "/admin/verticals", headers: await as("admin") })).json();
+    expect(v.stats.verticals).toBeGreaterThan(20);
+  });
+
+  it("adding a vertical: Verity drafts, an admin reviews every trait, then publishes", async () => {
+    const h = await as("admin");
+    const made = await app.inject({ method: "POST", url: "/admin/verticals", headers: h, payload: { parentId: trucking, name: "Tanker carrier", synonyms: ["tanker", "hazmat carrier"], sizeUnit: "trucks" } });
+    expect(made.statusCode).toBe(201);
+    expect(made.json().drafted.count).toBe(3);
+    const id = made.json().id;
+    const d = (await app.inject({ url: `/admin/verticals/${id}`, headers: h })).json();
+    expect(d.traits.every((t: { status: string }) => t.status === "draft")).toBe(true);
+    expect(d.traits.some((t: { termProposed: boolean }) => t.termProposed)).toBe(true);   // "Safety director" is new to this library
+    expect((await app.inject({ method: "POST", url: `/admin/verticals/${id}/publish`, headers: h })).statusCode).toBe(409);
+    for (const t of d.traits) await app.inject({ method: "PATCH", url: `/admin/traits/${t.id}`, headers: h, payload: { status: t.kind === "measure" ? "dropped" : "accepted" } });
+    const pub = await app.inject({ method: "POST", url: `/admin/verticals/${id}/publish`, headers: h });
+    expect(pub.json()).toMatchObject({ ok: true, version: 1 });
+    expect((await app.inject({ method: "POST", url: "/admin/verticals", headers: h, payload: { parentId: trucking, name: "Tanker carrier" } })).statusCode).toBe(409);
+  });
+
+  it("when two reps mark the same trait not true, the Studio suggests a change; nothing changes until an admin approves", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query("INSERT INTO account_trait_states (tenant_id, account_id, trait_id, state, set_by) VALUES ($1,$2,$3,'different',$4),($1,$5,$3,'different',$6)", [s.tenantA, acc, itTrait, s.users.rep1, other, s.users.rep2]);
+    await admin.end();
+    const h = await as("admin");
+    const v = (await app.inject({ url: "/admin/verticals", headers: h })).json();
+    const sug = v.suggestions.find((x: { traitId: string }) => x.traitId === itTrait);
+    expect(sug.head).toMatch(/^2 reps/);
+    expect((await app.inject({ method: "POST", url: `/admin/vertical-suggestions/${itTrait}`, headers: await as("rep1"), payload: { decision: "accepted" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: `/admin/vertical-suggestions/${itTrait}`, headers: h, payload: { decision: "accepted" } })).statusCode).toBe(200);
+    const again = (await app.inject({ url: "/admin/verticals", headers: h })).json();
+    expect(again.suggestions.some((x: { traitId: string }) => x.traitId === itTrait)).toBe(false);
+  });
+
+  it("the starter library only adds what is missing, so a customer's edits are kept", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const again = await installVerticalLibrary(admin, s.tenantA);
+    expect(again).toEqual({ nodes: 0, traits: 0 });
+    expect((await admin.query("SELECT strength FROM vertical_traits WHERE id = $1", [itTrait])).rows[0].strength).toBe("sometimes");
+    await admin.end();
   });
 });

@@ -10,6 +10,10 @@ export interface CrmDeal {
   isWon: boolean;
   accountCrmId: string | null;
   accountName: string | null;
+  /** Company details used to place the account in a vertical. Optional: not every CRM fills them. */
+  accountIndustry?: string | null;
+  accountEmployees?: number | null;
+  accountWebsite?: string | null;
 }
 
 export interface CrmPriceBookEntry {
@@ -73,6 +77,8 @@ export interface CrmAdapter {
   updateDealAmount(crmId: string, amount: number): Promise<void>;
   /** Writes approved changes back. `stage` is the CRM's own stage value (already mapped back from Verity's key). */
   updateDealFields(crmId: string, fields: DealFieldUpdate, mapping: FieldMapping): Promise<void>;
+  /** Creates a to-do for the deal owner, linked to the deal. Optional: adapters that can't do it leave it out. */
+  createTask?(t: { dealCrmId: string; subject: string; body: string; dueAt: Date }): Promise<{ crmId: string }>;
 }
 
 /** Thrown by adapters for HTTP errors so the sync engine can decide whether to retry. */

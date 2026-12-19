@@ -25,7 +25,7 @@ export class SalesforceAdapter implements CrmAdapter {
   async listChangedDeals(since: Date | null, cursor: string | null, mapping: FieldMapping): Promise<ChangedDealsPage> {
     const amountField = mapping.amountField ?? "Amount";
     const where = since ? ` WHERE SystemModstamp > ${since.toISOString()}` : "";
-    const soql = `SELECT Id, Name, ${amountField}, StageName, CloseDate, IsClosed, IsWon, Owner.Email, AccountId, Account.Name FROM Opportunity${where} ORDER BY SystemModstamp`;
+    const soql = `SELECT Id, Name, ${amountField}, StageName, CloseDate, IsClosed, IsWon, Owner.Email, AccountId, Account.Name, Account.Industry, Account.NumberOfEmployees, Account.Website FROM Opportunity${where} ORDER BY SystemModstamp`;
     const path = cursor ?? `/services/data/${API}/query?q=${encodeURIComponent(soql)}`;
     type Rec = Record<string, any>;
     const page = await this.get<{ records: Rec[]; nextRecordsUrl?: string }>(path);
@@ -34,6 +34,7 @@ export class SalesforceAdapter implements CrmAdapter {
         crmId: r.Id, name: r.Name, ownerEmail: r.Owner?.Email ?? "", amount: Number(r[amountField] ?? 0),
         stage: mapping.stages?.[r.StageName] ?? r.StageName, closeDate: r.CloseDate ?? null,
         isClosed: !!r.IsClosed, isWon: !!r.IsWon, accountCrmId: r.AccountId ?? null, accountName: r.Account?.Name ?? null,
+        accountIndustry: r.Account?.Industry ?? null, accountEmployees: r.Account?.NumberOfEmployees ?? null, accountWebsite: r.Account?.Website ?? null,
       })),
       nextCursor: page.nextRecordsUrl ?? null,
     };
