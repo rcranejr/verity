@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "../api";
 import { NavLink } from "react-router-dom";
 import type { Me } from "../api";
 import { Avatar, Icon } from "./ui";
@@ -32,6 +34,13 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
     </NavLink>
   );
   const lead = LEAD.filter((i) => !i.roles || i.roles.includes(me.role));
+  const qc = useQueryClient();
+  const [rebuild, setRebuild] = useState<"idle" | "busy" | "done" | "error">("idle");
+  const rebuildDemo = async () => {
+    setRebuild("busy");
+    try { await api("/demo/rebuild", { method: "POST" }); setRebuild("done"); await qc.invalidateQueries(); }
+    catch { setRebuild("error"); }
+  };
   return (
     <div className="shell">
       <nav className="nav" aria-label="Main">
@@ -39,13 +48,28 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
         {SELL.filter((i) => !i.roles || i.roles.includes(me.role)).map(link)}
         {lead.length > 0 && <div className="section">Leadership</div>}
         {lead.map(link)}
+        {me.demo?.canRebuild && (
+          <button className="rebuild" disabled={rebuild === "busy"} onClick={rebuildDemo}>
+            {rebuild === "busy" ? "Rebuilding demo…" : rebuild === "done" ? "Demo rebuilt for today" : "Rebuild demo for today"}
+          </button>
+        )}
         <div className="me">
           <Avatar name={me.name} size={34} />
           <div><div className="who">{me.name}</div><div className="role">{ROLE_NAMES[me.role] ?? me.role}</div></div>
           <button onClick={onSignOut} aria-label="Sign out" title="Sign out"><Icon name="signout" /></button>
         </div>
       </nav>
-      <main>{children}</main>
+      <main>
+        {me.demo?.outdated && rebuild !== "done" && (
+          <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", background: "#fff8ea", borderColor: "#ecd3a3" }}>
+            <div style={{ flex: "1 1 360px" }}><b>This demo was built before the latest features, so some screens are empty.</b>
+              <div className="note">Rebuilding loads today's demo data: SE Workbench, customers, account signals and more. Your test company isn't touched.</div></div>
+            <button className="btn primary" disabled={rebuild === "busy"} onClick={rebuildDemo}>{rebuild === "busy" ? "Rebuilding…" : "Rebuild the demo now"}</button>
+            {rebuild === "error" && <span className="error">Couldn't rebuild. Try again in a minute.</span>}
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

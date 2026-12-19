@@ -84,7 +84,8 @@ describe("sign-in", () => {
   });
   it("returns the signed-in user", async () => {
     const r = await app.inject({ url: "/me", headers: await as("mgr1") });
-    expect(r.json()).toMatchObject({ id: s.users.mgr1, role: "manager" });
+    expect(r.json()).toMatchObject({ id: s.users.mgr1, role: "manager", demo: null });
+    expect((await app.inject({ method: "POST", url: "/demo/rebuild", headers: await as("admin") })).statusCode).toBe(404); // only staging offers a rebuild
   });
 });
 

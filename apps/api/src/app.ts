@@ -114,8 +114,26 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       });
 
       secured.get("/me", (req) =>
-        inContext(req, async (db) => (await db.query("SELECT id, name, email, role, manager_id FROM users WHERE id = app_user_id()")).rows[0]),
+        inContext(req, async (db) => {
+          const me = (await db.query("SELECT id, name, email, role, manager_id FROM users WHERE id = app_user_id()")).rows[0];
+          const isDemo = (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0;
+          // A demo built before the latest features is missing their data; the app offers to rebuild it.
+          const outdated = isDemo && (await db.query("SELECT 1 FROM se_requests WHERE status = 'done' LIMIT 1")).rowCount === 0;
+          return { ...me, demo: isDemo && deps.resetDemo ? { canRebuild: true, outdated } : null };
+        }),
       );
+      if (deps.resetDemo) {
+        const resetDemo = deps.resetDemo;
+        /** Staging only: anyone signed in to the demo company can rebuild it for today. Other companies are never touched. */
+        secured.post("/demo/rebuild", (req, reply) =>
+          inContext(req, async (db) => (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0)
+            .then(async (isDemo) => {
+              if (!isDemo) return reply.code(403).send({ error: "Only the demo company can be rebuilt" });
+              await resetDemo();
+              return { ok: true };
+            }),
+        );
+      }
       secured.register(dealRoutes, { inContext, now });
       secured.register(forecastRoutes, { inContext, now });
       secured.register(teamForecastRoutes, { inContext, now });

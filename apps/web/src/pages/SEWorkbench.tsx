@@ -30,7 +30,7 @@ export function SEWorkbench() {
     <>
       <div className="page-head"><div>
         <div className="crumb">SE Workbench</div>
-        <h1>{w.atRisk.length ? `${w.atRisk.length} technical win${w.atRisk.length === 1 ? " is" : "s are"} at risk${prep ? ", and the next demo is prepped" : ""}.` : "Every forecast deal has its technical win."}</h1>
+        <h1>{w.supported.deals === 0 ? "No deals with an SE yet." : w.atRisk.length ? `${w.atRisk.length} technical win${w.atRisk.length === 1 ? " is" : "s are"} at risk${prep ? ", and the next demo is prepped" : ""}.` : "Every forecast deal has its technical win."}</h1>
       </div></div>
       <div className="grid4">
         <div className="card"><div className="lbl">{w.isLead ? "Pipeline your SEs support" : "Pipeline you support"}</div><div className="big">{moneyK(w.supported.pipeline)}</div><div className="note">across {w.supported.deals} deals and {w.supported.aes} AE{w.supported.aes === 1 ? "" : "s"}</div></div>
@@ -41,7 +41,7 @@ export function SEWorkbench() {
 
       <section className="card" style={{ overflowX: "auto" }}>
         <div className="card-head"><h2>Request queue</h2><span className="note">{w.requests.filter((r) => r.status === "open").length} open, {w.requests.filter((r) => r.mine).length} yours · sorted by dollars at stake, then due date</span></div>
-        {w.requests.length === 0 ? <div className="empty">No open requests.</div> : (
+        {w.requests.length === 0 ? <div className="empty">No open requests. Reps send them from a deal with <b>Ask an SE</b>; they land here sorted by deal value.</div> : (
           <table>
             <thead><tr><th>Deal</th><th>Ask</th><th>Value</th><th>Forecast</th><th>Due</th><th /></tr></thead>
             <tbody>{w.requests.map((r) => (
@@ -71,6 +71,19 @@ export function SEWorkbench() {
       )}
 
       <div className="row" style={{ alignItems: "flex-start" }}>
+        {!win && (
+          <section className="card" style={{ flex: "1 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+            <h2>Technical win</h2>
+            <div className="note">No deal has a technical win checklist yet. Open a deal you're on and click <b>Start the technical win</b>: decision maker, integration, success criteria, security and proof of value. Only the buyer's words or actions verify an item.</div>
+            <Link to="/deals" className="btn" style={{ alignSelf: "flex-start" }}>Open deals</Link>
+          </section>
+        )}
+        {!prep && (
+          <section className="card" style={{ flex: "999 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+            <h2>Demo prep</h2>
+            <div className="note">No demo is prepped yet. Demo prep is built from the deal's discovery calls: what to show, what to prove, what to skip, and the question to close with. After the demo, a 3-tap debrief records what landed.</div>
+          </section>
+        )}
         {win && (
           <section className="card" style={{ flex: "1 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
             <div className="card-head" style={{ marginBottom: 0 }}>
