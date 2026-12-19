@@ -36,7 +36,7 @@ export function BuildBlock() {
   return (
     <div className="phone">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1>Build block</h1>
+        <h1>Signal Sprint</h1>
         <Link to={f ? `/accounts/${f.accountId}` : "/today"} className="btn">Done</Link>
       </div>
       <div className="note" style={{ marginTop: -6 }}>Thirty minutes opening new doors: one account at a time, each with a reason to reach out now and a drafted first line.</div>

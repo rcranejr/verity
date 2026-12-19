@@ -16,7 +16,7 @@ export const weekStart = (at: Date) => {
 
 /**
  * First meetings per week for one person: the earliest meeting on each deal, meetings not tied to a deal yet
- * (a first conversation usually comes before the deal exists), and meetings booked in a build block.
+ * (a first conversation usually comes before the deal exists), and meetings booked in a Signal Sprint.
  */
 async function firstMeetingsByWeek(db: Db, userId: string, from: Date, to: Date) {
   const meetings = (await db.query<{ occurred_at: Date; first: boolean }>(

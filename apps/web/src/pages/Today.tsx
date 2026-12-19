@@ -48,7 +48,7 @@ function PaceRing({ value, goal }: { value: number; goal: number }) {
   );
 }
 
-/** Next quarter's runway: the goal worked back from quota, the pace, a what-if slider and the build block. */
+/** Next quarter's runway: the goal worked back from quota, the pace, a what-if slider and the Signal Sprint. */
 function RunwayCard({ r }: { r: Runway }) {
   const [m, setM] = useState(r.pace);
   const p = projectRunway(r, m);
@@ -94,8 +94,8 @@ function RunwayCard({ r }: { r: Runway }) {
         </div>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 14 }}>
-        <div><b>Build block · 30 minutes</b><div className="note">Accounts with a reason to talk now, each with a drafted first line.</div></div>
-        <Link to="/build-block" className="btn primary">Start build block</Link>
+        <div><b>Signal Sprint · 30 minutes</b><div className="note">Accounts with a reason to talk now, each with a drafted first line.</div></div>
+        <Link to="/build-block" className="btn primary">Start a Signal Sprint</Link>
       </div>
     </section>
   );

@@ -12,7 +12,7 @@ const outcome = z.object({ accountId: z.string().uuid(), signalId: z.string().uu
 
 export const momentumRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   /**
-   * The build block: up to five of the rep's accounts with no open deal and a recent reason to talk,
+   * The Signal Sprint (route: build-block): up to five of the rep's accounts with no open deal and a recent reason to talk,
    * each with the signal and a drafted first line. Accounts already worked today drop off.
    */
   app.get("/build-block", (req) =>
@@ -105,7 +105,7 @@ export const momentumRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
           const best = [...rows].sort((a, b) => (b.runway.landedRate ?? 0) - (a.runway.landedRate ?? 0))[0];
           return x.status === "living_off_quarter"
             ? { repId: x.id, name: x.name, headline: `${x.name.split(" ")[0]} is building almost nothing for next quarter.`,
-                detail: `${x.runway.meetingsThisWeek} first meeting${x.runway.meetingsThisWeek === 1 ? "" : "s"} this week against a goal of ${x.runway.weeklyGoal}. At this pace next quarter starts at ${x.runway.atPace.coverage ?? 0}x, about ${money(x.runway.atPace.short)} short. Protect two build blocks on the calendar and review first lines together.` }
+                detail: `${x.runway.meetingsThisWeek} first meeting${x.runway.meetingsThisWeek === 1 ? "" : "s"} this week against a goal of ${x.runway.weeklyGoal}. At this pace next quarter starts at ${x.runway.atPace.coverage ?? 0}x, about ${money(x.runway.atPace.short)} short. Protect two Signal Sprints on the calendar and review first lines together.` }
             : { repId: x.id, name: x.name, headline: `${x.name.split(" ")[0]} is busy, but only ${x.runway.landedRate}% of touches land.`,
                 detail: `${x.runway.touches7d} touches in 7 days, ${x.runway.landed7d} conversations.${best && best.id !== x.id ? ` ${best.name.split(" ")[0]} lands ${best.runway.landedRate}%. Share their best openers.` : ""}` };
         });

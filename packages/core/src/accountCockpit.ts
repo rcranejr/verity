@@ -145,7 +145,7 @@ export function accountCockpit(i: CockpitInput, now: Date) {
     cost: { title: "What the problem costs them", cta: "Ask the economic buyer", target: "deal" },
     champ: { title: "A champion who acts for you", cta: "Test the champion", target: "deal" },
     signs: { title: "Who signs, in what order", cta: "Ask the champion", target: "deal" },
-    expand: { title: "A second business unit", cta: "Start a build block", target: "build" },
+    expand: { title: "A second business unit", cta: "Start a Signal Sprint", target: "build" },
   };
   const gaps: Gap[] = (Object.keys(claims) as ClaimId[])
     .filter((k) => claims[k].status !== "verified" && (i.deal || k !== "date"))

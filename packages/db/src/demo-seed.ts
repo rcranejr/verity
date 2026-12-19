@@ -368,7 +368,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
           [tenantId, owner, j < calls ? "call" : "email", new Date(now.getTime() - ((j % 6) + 0.5) * DAY), `demo-touch-${++tc}`]);
       }
     }
-    // Prospects with a reason to talk now, for Jordan's build block.
+    // Prospects with a reason to talk now, for Jordan's Signal Sprint.
     const prospects: [string, string, string, string, string | null, string | null, string, number][] = [
       ["Larkspur Logistics", "linkedin", "person_move", "New VP of Sales started three weeks ago", "Erin Vale", "VP Sales",
         "Congrats on the move, Erin. New sales leaders usually inherit a forecast they can't trust. Worth 20 minutes on how teams like Halcyon fixed theirs?", 2],
