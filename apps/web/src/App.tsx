@@ -17,6 +17,8 @@ import { ComingSoon } from "./pages/ComingSoon";
 import { Accounts } from "./pages/Accounts";
 import { AccountPlanPage } from "./pages/AccountPlan";
 import { Modules } from "./pages/Modules";
+import { BuildBlock } from "./pages/BuildBlock";
+import { TeamPace } from "./pages/TeamPace";
 
 export function App() {
   const [token, setToken] = useState(session.get());
@@ -50,6 +52,8 @@ export function App() {
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:id" element={<AccountPlanPage />} />
         <Route path="/team-forecast" element={<TeamForecast />} />
+        <Route path="/team-pace" element={<TeamPace />} />
+        <Route path="/build-block" element={<BuildBlock />} />
         <Route path="/proposals" element={<ComingSoon title="Proposal builder" week="12–13" />} />
         <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
         <Route path="/coaching" element={<ComingSoon title="Manager Hub" week="11" />} />

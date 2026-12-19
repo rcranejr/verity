@@ -4,6 +4,7 @@ import { SignJWT } from "jose";
 import { createPool, withContext } from "@verity/db";
 import { AiGateway } from "@verity/ai";
 import { buildApp } from "../src/app.js";
+import { fiscalQuarterOf } from "@verity/core";
 import { createAuthenticator } from "../src/auth.js";
 import { ADMIN_URL, APP_URL } from "../../../packages/db/test/env.js";
 import { seed, type Seed } from "../../../packages/db/test/seed.js";
@@ -434,5 +435,77 @@ describe("today", () => {
     expect((await app.inject({ method: "PATCH", url: `/follow-ups/${id}`, headers: await as("mgr1"), payload: { status: "sent" } })).statusCode).toBe(404);
     expect((await app.inject({ method: "PATCH", url: `/follow-ups/${id}`, headers: await as("rep1"), payload: { body: "Marcus, thanks again.", status: "sent" } })).json().status).toBe("sent");
     expect((await app.inject({ url: "/today", headers: await as("rep1") })).json().followUps).toHaveLength(0);
+  });
+});
+
+describe("momentum: Today v2, build block and team pace", () => {
+  let meetingId = "";
+  let prospect = "";
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const fy = (await admin.query("SELECT fiscal_year_start_month, sales_cycle_days FROM tenant_settings WHERE tenant_id = $1", [s.tenantA])).rows[0];
+    const target = fiscalQuarterOf(new Date(new Date("2027-01-06T15:00:00Z").getTime() + fy.sales_cycle_days * 86_400_000), fy.fiscal_year_start_month);
+    for (const u of [s.users.rep1, s.users.rep2, s.users.rep3]) {
+      await admin.query("INSERT INTO quotas (tenant_id, user_id, fiscal_year, fiscal_quarter, amount) VALUES ($1,$2,$3,$4,400000) ON CONFLICT DO NOTHING",
+        [s.tenantA, u, target.fiscalYear, target.quarter]);
+    }
+    meetingId = (await admin.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at) VALUES ($1,$2,$3,'meeting','Discovery','2027-01-06T13:00:00Z') RETURNING id",
+      [s.tenantA, s.users.rep1, s.deals.rep1])).rows[0].id;
+    prospect = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id) VALUES ($1,'Larkspur Logistics',$2) RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    await admin.query("INSERT INTO account_signals (tenant_id, account_id, source, kind, headline, suggested_opener, occurred_at) VALUES ($1,$2,'linkedin','person_move','New VP of Sales','Congrats on the move.','2027-01-04T12:00:00Z')",
+      [s.tenantA, prospect]);
+    await admin.end();
+  });
+
+  it("Today carries the dial, streak, runway, leader tip and a dollar value on each move", async () => {
+    const t = (await app.inject({ url: "/today?tz=America/New_York", headers: await as("rep1") })).json();
+    expect(t.momentum.dial).toHaveProperty("evidenceBacked");
+    expect(t.momentum.streak.week).toHaveLength(5);
+    expect(t.momentum.runway.weeklyGoal).toBeGreaterThanOrEqual(0);
+    expect(t.momentum.tip.tip).toBeTruthy();
+    for (const a of t.actions) expect(typeof a.worth).toBe("number");
+    expect(t.meetings.find((m: { id: string }) => m.id === meetingId)).toMatchObject({ ended: true, debrief: null });
+  });
+
+  it("a move outcome saves the rep's claim, never a verified answer, and only on the rep's own deal", async () => {
+    const payload = { dealId: s.deals.rep1, actionKind: "close_gap", questionKey: "why_now", outcome: "answered", worth: 5000 };
+    expect((await app.inject({ method: "POST", url: "/moves/outcome", headers: await as("rep2"), payload })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: "/moves/outcome", headers: await as("rep1"), payload })).statusCode).toBe(201);
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const ev = (await admin.query("SELECT status, created_by FROM evidence WHERE deal_id = $1 AND question_key = 'why_now' ORDER BY created_at DESC LIMIT 1", [s.deals.rep1])).rows[0];
+    await admin.end();
+    expect(ev).toEqual({ status: "claimed", created_by: "user" });
+    expect((await app.inject({ url: "/today", headers: await as("rep1") })).json().momentum.movedToday).toBe(5000);
+  });
+
+  it("a meeting gets one debrief, from its owner", async () => {
+    const payload = { outcome: "yes", questionKey: "decider" };
+    expect((await app.inject({ method: "POST", url: `/meetings/${meetingId}/debrief`, headers: await as("rep2"), payload })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/meetings/${meetingId}/debrief`, headers: await as("rep1"), payload })).statusCode).toBe(201);
+    expect((await app.inject({ method: "POST", url: `/meetings/${meetingId}/debrief`, headers: await as("rep1"), payload })).statusCode).toBe(409);
+  });
+
+  it("the build block lists the rep's own prospects with a reason to talk, and drops one once it's worked", async () => {
+    const b = (await app.inject({ url: "/build-block", headers: await as("rep1") })).json();
+    expect(b.accounts.map((a: { name: string }) => a.name)).toContain("Larkspur Logistics");
+    expect((await app.inject({ url: "/build-block", headers: await as("rep2") })).json().accounts).toHaveLength(0);
+    const signalId = b.accounts.find((a: { name: string }) => a.name === "Larkspur Logistics").signalId;
+    expect((await app.inject({ method: "POST", url: "/build-block/outcome", headers: await as("rep2"), payload: { accountId: prospect, signalId, outcome: "booked" } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: "/build-block/outcome", headers: await as("rep1"), payload: { accountId: prospect, signalId, outcome: "booked" } })).statusCode).toBe(201);
+    expect((await app.inject({ url: "/build-block", headers: await as("rep1") })).json().accounts).toHaveLength(0);
+  });
+
+  it("team pace is for managers, and each manager sees only their own reps", async () => {
+    expect((await app.inject({ url: "/team-pace", headers: await as("rep1") })).statusCode).toBe(403);
+    const t = (await app.inject({ url: "/team-pace", headers: await as("mgr1") })).json();
+    const names = t.reps.map((r: { name: string }) => r.name).sort();
+    expect(names).toEqual(["rep1", "rep2"]);
+    expect(t.reps[0]).toHaveProperty("label");
+    expect(t.team.reps).toBe(2);
+    // The VP sees across managers; rep3 (mgr2's team) was deactivated earlier, so drops off.
+    expect((await app.inject({ url: "/team-pace", headers: await as("vp") })).json().reps.map((r: { name: string }) => r.name).sort()).toEqual(["rep1", "rep2"]);
+    expect((await app.inject({ url: "/team-pace", headers: await as("mgr2") })).json().reps).toHaveLength(0);
   });
 });

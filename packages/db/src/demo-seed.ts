@@ -189,6 +189,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       [maya, "Maya", [[300000, 280000], [320000, 300000], [280000, 300000], [300000, 270000]]],
     ];
     const alreadyBooked: Record<string, number> = { [jordan]: 270000, [lena]: 180000 };
+    const winRates: Record<string, number> = { Jordan: 0.3, Lena: 0.32, Sam: 0.25, Maya: 0.3 };
     for (let k = 1; k <= 4; k++) {
       const pq = ((fq - 1 - k) % 4 + 4) % 4 + 1;
       const pfy = fy + Math.floor((fq - 1 - k) / 4);
@@ -200,10 +201,22 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
           `INSERT INTO forecast_submissions (tenant_id, user_id, scope, fiscal_year, fiscal_quarter, checkpoint_week, worst_case, commit_amount, best_case,
              crm_numbers, evidence_numbers, deal_snapshot, submitted_at) VALUES ($1,$2,'self',$3,$4,8,$5,$5,$6,'{}','{}','[]',$7)`,
           [tenantId, userId, pfy, pq, call, Math.round(call * 1.2), new Date(Date.UTC(pfy, (pq - 1) * 3 + 1, 25))]);
+        // Booked in deals of about $55K, plus the deals they lost, so win rate and typical deal size are realistic.
         const booked = actual - (k === 1 ? alreadyBooked[userId] ?? 0 : 0);
-        await db.query(
-          `INSERT INTO deals (tenant_id, owner_id, name, amount, stage, close_date, is_closed, is_won, crm_id) VALUES ($1,$2,$3,$4,'closed_won',$5,true,true,$6)`,
-          [tenantId, userId, `${first}'s other Q${pq} ${pfy} bookings`, booked, new Date(Date.UTC(pfy, (pq - 1) * 3 + 2, 20)).toISOString().slice(0, 10), `demo-hist-${first}-${k}`]);
+        const closeOn = new Date(Date.UTC(pfy, (pq - 1) * 3 + 2, 20)).toISOString().slice(0, 10);
+        const pieces = Math.max(1, Math.round(booked / 55000));
+        for (let j = 0; j < pieces; j++) {
+          await db.query(
+            `INSERT INTO deals (tenant_id, owner_id, name, amount, stage, close_date, is_closed, is_won, crm_id) VALUES ($1,$2,$3,$4,'closed_won',$5,true,true,$6)`,
+            [tenantId, userId, `${first}'s Q${pq} ${pfy} win ${j + 1}`, Math.round(booked / pieces), closeOn, `demo-hist-${first}-${k}-${j}`]);
+        }
+        const lost = Math.round(actual * (1 / (winRates[first] ?? 0.3) - 1));
+        const lostPieces = Math.max(1, Math.round(lost / 55000));
+        for (let j = 0; j < lostPieces; j++) {
+          await db.query(
+            `INSERT INTO deals (tenant_id, owner_id, name, amount, stage, close_date, is_closed, is_won, crm_id) VALUES ($1,$2,$3,$4,'closed_lost',$5,true,false,$6)`,
+            [tenantId, userId, `${first}'s Q${pq} ${pfy} loss ${j + 1}`, Math.round(lost / lostPieces), closeOn, `demo-lost-${first}-${k}-${j}`]);
+        }
       }
       await db.query(
         `INSERT INTO forecast_submissions (tenant_id, user_id, scope, fiscal_year, fiscal_quarter, checkpoint_week, worst_case, commit_amount, best_case,
@@ -289,6 +302,91 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       }
       await db.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,$3,'meeting',$4,$5,$6)",
         [tenantId, d.owner_id, d.id, `${d.name} first meeting`, daysAgo(30), `demo-act-${++n}`]);
+    }
+
+    // Momentum (Today v2 and Team pace): next quarters' quotas, pipeline for the quarter today's meetings close in,
+    // first meetings week by week, recent touches, verified buyer answers on recent working days, and prospects with signals.
+    const DAY = 86_400_000;
+    const cycleDays = 75;
+    const target = new Date(now.getTime() + cycleDays * DAY);
+    const tq0 = Math.floor(target.getUTCMonth() / 3) * 3;
+    for (let k = 1; k <= 2; k++) {
+      const qy = now.getUTCFullYear() + Math.floor((fq - 1 + k) / 4);
+      const qq = ((fq - 1 + k) % 4) + 1;
+      for (const [userId, amount] of [[jordan, 600000], [lena, 450000], [sam, 450000], [maya, 400000]] as const) {
+        await db.query("INSERT INTO quotas (tenant_id, user_id, fiscal_year, fiscal_quarter, amount) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [tenantId, userId, qy, qq, amount]);
+      }
+    }
+    const inTarget = (day: number) => new Date(Date.UTC(target.getUTCFullYear(), tq0 + 1, day)).toISOString().slice(0, 10);
+    const workdaysAgo = (n: number) => { const d = new Date(now); let left = n; while (left > 0) { d.setUTCDate(d.getUTCDate() - 1); if (d.getUTCDay() % 6 !== 0) left--; } return d; };
+    const pipeline: [string, [string, number, boolean][]][] = [
+      [jordan, [["Tidewater Cold Chain", 260000, true], ["Blue Mesa Freight", 220000, true], ["Cascade Distributors", 240000, true], ["Ironwood Carriers", 180000, true],
+        ["Prairie Fleet Services", 240000, true], ["Juniper Transport", 150000, false], ["Redline Couriers", 140000, false], ["Sawtooth Haulers", 130000, false]]],
+      [lena, [["Riverbend Grocers", 260000, true], ["Copper Hill Foods", 240000, true], ["Westport Market", 230000, true], ["Aldergrove Co-op", 220000, true],
+        ["Granite Bay Bakeries", 220000, true], ["Meadowlark Dairy", 300000, false]]],
+      [sam, [["Lakeshore Clinics", 280000, true], ["Northfield Health", 260000, true], ["Bayview Medical", 220000, false], ["Elm Street Dental", 180000, false]]],
+      [maya, [["Highland Orchards", 300000, true], ["Sunrise Farms", 280000, true], ["Valley Produce", 270000, true], ["Clearwater Growers", 260000, true],
+        ["Red Barn Supply", 250000, true], ["Hilltop Feed", 220000, false]]],
+    ];
+    let w = 0;
+    for (const [owner, list] of pipeline) {
+      for (const [i, [name, amount, backed]] of list.entries()) {
+        const id = await deal(owner, name, amount, i % 2 ? "qualification" : "discovery", inTarget(5 + i * 3));
+        await db.query("UPDATE deals SET rep_category = 'pipeline' WHERE id = $1", [id]);
+        if (backed) await ev(id, "why_change", "verified", "call", `call:${name.toLowerCase().replace(/\W+/g, "-")}-discovery`, "Buyer described the problem in their own words", 0, "Buyer");
+        if (backed && owner === jordan) {
+          await db.query("UPDATE evidence SET occurred_at = $1 WHERE deal_id = $2", [workdaysAgo(1 + (w++ % 5)), id]);
+        }
+      }
+    }
+    const weekMonday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    weekMonday.setUTCDate(weekMonday.getUTCDate() - ((weekMonday.getUTCDay() + 6) % 7));
+    const firstMeetings: [string, number[], number][] = [
+      [jordan, [8, 9, 8, 8, 5, 5, 5, 5], 4], [lena, [7, 8, 7, 7, 8, 7, 7, 8], 7], [sam, [3, 2, 2, 1, 1, 0, 1, 0], 1], [maya, [9, 8, 9, 9, 8, 9, 9, 8], 9],
+    ];
+    let fm = 0;
+    for (const [owner, weeks, thisWeek] of firstMeetings) {
+      for (const [i, count] of weeks.entries()) {
+        const start = weekMonday.getTime() - (weeks.length - i) * 7 * DAY;
+        for (let j = 0; j < count; j++) {
+          await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting','First meeting',$3,$4)",
+            [tenantId, owner, new Date(start + (j % 5) * DAY + (10 + j) * 3_600_000), `demo-first-${++fm}`]);
+        }
+      }
+      const soFar = Math.max(now.getTime() - weekMonday.getTime(), 3_600_000);
+      for (let j = 0; j < thisWeek; j++) {
+        await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting','First meeting',$3,$4)",
+          [tenantId, owner, new Date(weekMonday.getTime() + (soFar * (j + 1)) / (thisWeek + 1)), `demo-first-${++fm}`]);
+      }
+    }
+    // Touches in the last week: Jordan's land at about 31%, Sam's at about 10%.
+    const touches: [string, number, number][] = [[jordan, 40, 8], [lena, 30, 10], [sam, 18, 2], [maya, 28, 12]];
+    let tc = 0;
+    for (const [owner, emails, calls] of touches) {
+      for (let j = 0; j < emails + calls; j++) {
+        await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,$3,'Prospecting',$4,$5)",
+          [tenantId, owner, j < calls ? "call" : "email", new Date(now.getTime() - ((j % 6) + 0.5) * DAY), `demo-touch-${++tc}`]);
+      }
+    }
+    // Prospects with a reason to talk now, for Jordan's build block.
+    const prospects: [string, string, string, string, string | null, string | null, string, number][] = [
+      ["Larkspur Logistics", "linkedin", "person_move", "New VP of Sales started three weeks ago", "Erin Vale", "VP Sales",
+        "Congrats on the move, Erin. New sales leaders usually inherit a forecast they can't trust. Worth 20 minutes on how teams like Halcyon fixed theirs?", 2],
+      ["Tidewell Foods", "jobs", "trigger", "Hiring 12 sales reps this quarter", "Marco Reyes", "Head of Sales",
+        "Saw you're adding 12 reps. How are you planning to ramp them without your managers living on calls?", 3],
+      ["Corvane Systems", "call", "initiative", "EMEA team runs a different process from the US rollout", "Paul Okafor", "Customer champion",
+        "Your EMEA team runs a different process from the US one you rolled out. Who leads sales ops over there?", 6],
+      ["Meridale Apparel", "filing", "trigger", "Last earnings call blamed forecast misses for a soft quarter", "Jess Hart", "CRO",
+        "Your last call mentioned forecast misses. Would it help to see what evidence-based forecasting looks like on your own deals?", 9],
+      ["Ashgrove Health Partners", "web", "trigger", "Visited the pricing page twice this week", "Dee Lin", "RevOps Director",
+        "Noticed your team looking at how we price. Happy to walk through what a rollout for 40 reps would look like.", 1],
+    ];
+    for (const [name, source, kind, headline, person, title, opener, ago] of prospects) {
+      const acc = (await db.query<{ id: string }>("INSERT INTO accounts (tenant_id, name, owner_id, crm_id) VALUES ($1,$2,$3,$4) RETURNING id",
+        [tenantId, name, jordan, `demo-prospect-${name.toLowerCase().replace(/\W+/g, "-")}`])).rows[0]!.id;
+      await db.query(
+        `INSERT INTO account_signals (tenant_id, account_id, source, kind, headline, person_name, person_title, suggested_opener, occurred_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [tenantId, acc, source, kind, headline, person, title, opener, daysAgo(ago)]);
     }
     return { created: true, tenantId };
   } finally {

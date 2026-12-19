@@ -8,3 +8,4 @@ export * from "./modules.js";
 export * from "./proposalContent.js";
 export * from "./volume.js";
 export * from "./today.js";
+export * from "./momentum.js";

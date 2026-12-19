@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { buildActions, meetingBrief, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { runwayFor, verifiedDays } from "../momentum.js";
 import type pg from "pg";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
 import { runSync, type Provider } from "@verity/crm";
@@ -9,6 +10,8 @@ import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { currentForecast, forecastContext } from "./forecast.js";
 
+const MEETING_MINUTES = 45;
+const kfmt = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
 const FIELD_LABELS: Record<string, string> = { close_date: "Close date", stage: "Stage", amount: "Amount", next_step: "Next step" };
 
 const validZone = (tz: string | undefined) => {
@@ -51,6 +54,21 @@ async function briefFor(db: Db, dealId: string, now: Date) {
     steps,
     lastHeard: ev.filter((e) => e.quote).slice(0, 3).map((e) => ({ quote: e.quote, speaker: e.speaker, at: e.occurred_at })),
   };
+}
+
+const questionKey = z.enum(QUESTION_KEYS as [QuestionKey, ...QuestionKey[]]);
+const moveOutcome = z.object({
+  dealId: z.string().uuid().nullable().optional(), actionKind: z.string().min(1).max(40), questionKey: questionKey.nullable().optional(),
+  outcome: z.enum(["answered", "not_yet", "new_risk"]), worth: z.number().min(0).max(1e10).optional(), note: z.string().max(1000).optional(),
+});
+const debrief = z.object({ outcome: z.enum(["yes", "not_yet", "new_risk"]), questionKey: questionKey.nullable().optional(), note: z.string().max(1000).optional() });
+
+/** The rep's word that a buyer answered: saved as the rep's claim. It counts as verified only when the buyer's own words back it. */
+async function recordClaim(db: Db, ctx: RequestContext, dealId: string, key: QuestionKey, summary: string, at: Date) {
+  await db.query(
+    `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, summary, occurred_at, created_by)
+     VALUES ($1, $2, $3, 'claimed', 'rep_entry', $4, $5, $6, 'user')`,
+    [ctx.tenantId, dealId, key, `user:${ctx.userId}`, summary, at]);
 }
 
 const decide = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
@@ -99,7 +117,7 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
           return {
             id: d.id, name: d.name, amount: d.amount, closeDate: m.close_date ? new Date(m.close_date).toISOString().slice(0, 10) : null,
             repCategory: d.repCategory, evidenceCategory: d.evidenceCategory,
-            questions: truth.get(d.id)!.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status })),
+            questions: truth.get(d.id)!.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status, value: q.value })),
             recentActivities: ctx.recentActivities[d.id] ?? 0, accountId: m.account_id, planStatus: m.account_id ? plans.get(m.account_id) ?? "none" : "none",
           };
         }),
@@ -112,17 +130,76 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
         `SELECT a.id, a.subject, a.occurred_at, a.deal_id, d.name AS deal_name, d.amount FROM activities a LEFT JOIN deals d ON d.id = a.deal_id
          WHERE a.owner_id = app_user_id() AND a.kind = 'meeting' AND a.occurred_at >= $1 AND a.occurred_at < $2 ORDER BY a.occurred_at`,
         [day.start, day.end])).rows;
+      const debriefs = new Map((await db.query<{ activity_id: string; outcome: string }>(
+        "SELECT activity_id, outcome FROM meeting_debriefs WHERE activity_id = ANY($1::uuid[])", [meetings.map((m) => m.id)])).rows.map((r) => [r.activity_id, r.outcome]));
       const withGoals = [];
       for (const m of meetings) {
         const b = m.deal_id ? await briefFor(db, m.deal_id, at) : null;
+        const ended = new Date(m.occurred_at).getTime() + MEETING_MINUTES * 60_000 <= at.getTime();
+        const top = b?.questions[0];
         withGoals.push({ id: m.id, title: m.subject ?? "Meeting", at: m.occurred_at, dealId: m.deal_id, dealName: m.deal_name, amount: m.amount ? Number(m.amount) : null,
-          goal: b?.goal ?? null, questionCount: b?.questions.length ?? 0 });
+          goal: b?.goal ?? null, questionCount: b?.questions.length ?? 0,
+          ended, debrief: debriefs.get(m.id) ?? null, debriefKey: top?.key ?? null,
+          debriefQuestion: top ? `Did the buyer answer "${top.label}"?` : "Did you get a next step with a date?" });
       }
+
+      // Momentum: moves already logged today, the truth streak, next quarter's runway, the leader tip and the end-of-day wrap.
+      const logged = (await db.query<{ deal_id: string | null; action_kind: string; question_key: string | null; outcome: string; worth: string }>(
+        "SELECT deal_id, action_kind, question_key, outcome, worth FROM move_outcomes WHERE user_id = app_user_id() AND created_at >= $1 AND created_at < $2",
+        [day.start, day.end])).rows;
+      const moveKey = (a: { kind?: string; action_kind?: string; dealId?: string | null; deal_id?: string | null; questionKey?: string | null; question_key?: string | null }) =>
+        `${a.kind ?? a.action_kind}|${a.dealId ?? a.deal_id ?? ""}|${a.questionKey ?? a.question_key ?? ""}`;
+      const done = new Map(logged.map((l) => [moveKey(l), l.outcome]));
+      const movedToday = logged.filter((l) => l.outcome === "answered").reduce((a, l) => a + Number(l.worth), 0);
+      const streak = truthStreak(await verifiedDays(db, req.ctx.userId, at, tz), dayKey(at, tz));
+      const runway = await runwayFor(db, req.ctx.userId, at);
+
+      const speakers = new Map((await db.query<{ deal_id: string; n: number }>(
+        "SELECT deal_id, count(DISTINCT speaker)::int AS n FROM evidence WHERE deal_id = ANY($1::uuid[]) AND speaker IS NOT NULL AND status <> 'claimed' GROUP BY deal_id",
+        [open.map((d) => d.id)])).rows.map((r) => [r.deal_id, r.n]));
+      const unmet = new Map((await db.query<{ account_id: string; who: string }>(
+        `SELECT p.account_id, s.name || ', ' || s.title AS who FROM plan_stakeholders s JOIN account_plans p ON p.id = s.plan_id
+         WHERE s.confirmed_role IS NULL AND s.title ILIKE '%joined%' AND p.account_id = ANY($1::uuid[])`,
+        [[...meta.values()].map((m) => m.account_id).filter((x): x is string => !!x)])).rows.map((r) => [r.account_id, r.who]));
+      const lastTouch = new Map((await db.query<{ deal_id: string; at: Date }>(
+        "SELECT deal_id, max(occurred_at) AS at FROM activities WHERE deal_id = ANY($1::uuid[]) AND occurred_at <= $2 GROUP BY deal_id",
+        [open.map((d) => d.id), at])).rows.map((r) => [r.deal_id, new Date(r.at)]));
+      const quiet = (id: string) => { const t = lastTouch.get(id); return t ? Math.floor((at.getTime() - t.getTime()) / 86_400_000) : 99; };
+      const tip = leaderTip({ deals: open.map((d) => ({
+        name: d.name, amount: d.amount, repCategory: d.repCategory, buyerVoices: speakers.get(d.id) ?? 0,
+        unmetExecutive: unmet.get(meta.get(d.id)!.account_id ?? "") ?? null, quietDays: quiet(d.id),
+      })) });
+      const forecastDeals = open.filter((d) => d.repCategory === "commit" || d.repCategory === "best_case");
+      const slipped = forecastDeals.map((d) => ({ name: d.name, days: quiet(d.id) })).filter((d) => d.days >= 7).sort((a, b) => b.days - a.days)[0] ?? null;
+      const take = open.filter((d) => d.evidenceCategory !== "commit" && d.repCategory !== "omit")
+        .sort((a, b) => b.amount - a.amount)
+        .map((d) => whatWouldItTake({ id: d.id, name: d.name, amount: d.amount, evidenceCategory: d.evidenceCategory,
+          questions: truth.get(d.id)!.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status, value: q.value })) }));
+      const visionCount = forecastDeals.filter((d) => truth.get(d.id)!.questions.find((q) => q.key === "why_change")?.status === "verified").length;
+      const closingSoon = open.filter((d) => { const c = meta.get(d.id)!.close_date; return c && new Date(c).getTime() - at.getTime() <= 30 * 86_400_000; }).length;
+      const withDone = actions.map((a) => ({ ...a, done: done.get(moveKey(a)) ?? null }));
+      const nextUp = withDone.find((a) => !a.done);
+      const evidenceBacked = Math.max(f.evidence.commit - ctx.closedWon, 0);
 
       return {
         name: me.name, dateLabel: day.label, timeZone: tz,
-        actions: actions.slice(0, 3), alsoToday: actions.slice(3, 6),
+        actions: withDone.slice(0, 3), alsoToday: withDone.slice(3, 6),
         meetings: withGoals,
+        momentum: {
+          dial: { quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked, toGo: ctx.quota === null ? null : Math.max(ctx.quota - ctx.closedWon - evidenceBacked, 0) },
+          movedToday, streak, runway, tip, take,
+          fourVs: {
+            value: `${kfmt(evidenceBacked)} backed`,
+            vision: `${visionCount} of ${forecastDeals.length} in their words`,
+            velocity: `${closingSoon} closing in 30 days`,
+            volume: runway ? `${runway.meetingsThisWeek} of ${runway.weeklyGoal} meetings` : `${open.length} open deals`,
+          },
+          wrap: {
+            moved: movedToday > 0 ? `${kfmt(movedToday)} of evidence across ${new Set(logged.filter((l) => l.outcome === "answered").map((l) => l.deal_id)).size} deal(s)` : null,
+            slipped: slipped ? `${slipped.name}, no buyer contact in ${slipped.days} days` : null,
+            tomorrow: nextUp ? `${nextUp.title} (${nextUp.context})` : null,
+          },
+        },
         quarter: {
           quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked: Math.max(f.evidence.commit - ctx.closedWon, 0),
           coverage: ctx.volume.coverage, checkpoint: f.checkpoint, submitted,
@@ -180,6 +257,53 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
          FROM deals d WHERE p.id = ANY($1::uuid[]) AND p.status = 'pending' AND d.id = p.deal_id AND d.owner_id = app_user_id()`, [b.data.ids])).rowCount;
       await audit(db, req.ctx, { actorType: "user", action: "crm_update.reject", entityType: "crm_update_proposal", entityId: b.data.ids[0]!, details: { ids: b.data.ids } });
       return { rejected: n };
+    }),
+  );
+
+  /** One-tap outcome on a Today move. "They answered" also saves the rep's claim on the deal. */
+  app.post("/moves/outcome", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = moveOutcome.safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "Invalid outcome" });
+      const at = now();
+      if (b.data.dealId) {
+        const mine = (await db.query("SELECT 1 FROM deals WHERE id = $1 AND owner_id = app_user_id()", [b.data.dealId])).rowCount;
+        if (!mine) return reply.code(404).send({ error: "Deal not found, or it isn't yours" });
+      }
+      const row = (await db.query<{ id: string }>(
+        `INSERT INTO move_outcomes (tenant_id, user_id, deal_id, action_kind, question_key, outcome, worth, note, created_at)
+         VALUES ($1, app_user_id(), $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [req.ctx.tenantId, b.data.dealId ?? null, b.data.actionKind, b.data.questionKey ?? null, b.data.outcome, b.data.outcome === "answered" ? b.data.worth ?? 0 : 0, b.data.note ?? null, at])).rows[0]!;
+      if (b.data.outcome === "answered" && b.data.dealId && b.data.questionKey) {
+        await recordClaim(db, req.ctx, b.data.dealId, b.data.questionKey, "Rep logged that the buyer answered. Waiting for the buyer's own words.", at);
+      }
+      await audit(db, req.ctx, { actorType: "user", action: "move.outcome", entityType: "move_outcome", entityId: row.id, details: { ...b.data } });
+      return reply.code(201).send({ id: row.id });
+    }),
+  );
+
+  /** The 3-tap debrief after a meeting. Once per meeting, by the meeting's owner. */
+  app.post<{ Params: { id: string } }>("/meetings/:id/debrief", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = debrief.safeParse(req.body);
+      if (!b.success || !z.string().uuid().safeParse(req.params.id).success) return reply.code(400).send({ error: "Invalid debrief" });
+      const m = (await db.query<{ id: string; deal_id: string | null }>(
+        "SELECT id, deal_id FROM activities WHERE id = $1 AND kind = 'meeting' AND owner_id = app_user_id()", [req.params.id])).rows[0];
+      if (!m) return reply.code(404).send({ error: "Meeting not found, or it isn't yours" });
+      const at = now();
+      try {
+        await db.query(
+          "INSERT INTO meeting_debriefs (tenant_id, activity_id, user_id, question_key, outcome, note) VALUES ($1, $2, app_user_id(), $3, $4, $5)",
+          [req.ctx.tenantId, m.id, b.data.questionKey ?? null, b.data.outcome, b.data.note ?? null]);
+      } catch (err) {
+        if ((err as { code?: string }).code === "23505") return reply.code(409).send({ error: "This meeting already has a debrief" });
+        throw err;
+      }
+      if (b.data.outcome === "yes" && m.deal_id && b.data.questionKey) {
+        await recordClaim(db, req.ctx, m.deal_id, b.data.questionKey, "Rep's meeting debrief: the buyer answered. Waiting for the buyer's own words.", at);
+      }
+      await audit(db, req.ctx, { actorType: "user", action: "meeting.debrief", entityType: "activity", entityId: m.id, details: { ...b.data } });
+      return reply.code(201).send({ ok: true });
     }),
   );
 

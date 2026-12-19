@@ -96,3 +96,28 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 900px) { .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid3 { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { main { padding: 20px 16px; } .nav { position: static; height: auto; max-width: none; } }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
+
+/* Today v2 */
+.hero { background: linear-gradient(160deg, #1b1f2b 0%, #15171c 100%); color: #fff; border-radius: 18px; padding: 24px 26px; display: flex; flex-wrap: wrap; gap: 26px; align-items: center; }
+.hero-sub { font-size: 13px; color: #b8bcc8; }
+.dial, .pace-ring { position: relative; flex: 0 0 auto; }
+.dial-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.dial-num { font-family: var(--display); font-size: 34px; font-weight: 700; }
+.dial-sub { font-size: 12px; color: #b8bcc8; }
+.ring { transition: stroke-dasharray .6s ease; }
+.streak { flex: 0 1 230px; display: flex; flex-direction: column; gap: 10px; border-left: 1px solid #2a2e38; padding-left: 24px; }
+.move { display: flex; flex-direction: column; gap: 10px; }
+.move.done { background: #f4fbf6; border-color: #bfe3cd; }
+.worth { font-size: 13px; font-weight: 700; color: var(--green); background: var(--green-bg); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.tile { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #fff; }
+.tile.accent { border-color: #c9cef5; background: #f5f6fe; }
+.debrief { border: 1px solid var(--line); border-radius: 12px; background: #fbfbf9; margin: 6px 0; }
+.focus { position: fixed; inset: 0; background: rgba(15, 17, 22, .92); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 20; }
+.focus-card { width: 100%; max-width: 620px; background: #fff; border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
+.phone { max-width: 460px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+@media (max-width: 760px) {
+  .streak { border-left: 0; padding-left: 0; }
+  .focus { padding: 0; align-items: stretch; }
+  .focus-card { border-radius: 0; max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ring { transition: none; } }

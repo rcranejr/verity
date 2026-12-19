@@ -4,6 +4,7 @@
  * Everything here is rules, not AI, so the ranking is explainable and the same every time.
  */
 import { QUESTIONS, type QuestionKey } from "./dealTruth.js";
+import { evidenceGain } from "./momentum.js";
 
 /** Default playbook: the question to ask when a Deal Truth answer is missing or at risk. Editable later in Playbook Studio. */
 export const DEFAULT_ASKS: Record<QuestionKey, string> = {
@@ -20,7 +21,7 @@ export const DEFAULT_ASKS: Record<QuestionKey, string> = {
 export const GAP_PRIORITY: QuestionKey[] = ["decider", "worth", "why_now", "process", "champion", "competition", "criteria", "why_change"];
 
 export type GapStatus = "verified" | "claimed" | "missing" | "at_risk";
-export interface TruthQuestion { key: QuestionKey; status: GapStatus }
+export interface TruthQuestion { key: QuestionKey; status: GapStatus; value?: number }
 
 const label = (k: QuestionKey) => QUESTIONS.find((q) => q.key === k)!.label;
 
@@ -43,6 +44,11 @@ export interface TodayAction {
   button: string;
   value: number;        // dollars this action protects or moves; used only for ranking
   why: string;          // why it ranked where it did, in plain English
+  worth: number;        // evidence-backed dollars a buyer answer adds (0 when the move protects rather than adds)
+  atStake: number;      // the deal or deals this move touches
+  dealId: string | null;
+  questionKey: QuestionKey | null;
+  ask: string | null;   // the exact question to ask, when there is one
 }
 
 export interface TodayDeal {
@@ -79,6 +85,7 @@ export function buildActions(input: TodayInput): TodayAction[] {
       title: `Submit your week ${input.forecast.checkpoint} call`, detail: "Your manager rolls it up today. Worst, commit and best, against the evidence.",
       link: "/forecast", button: "Open forecast", value: input.forecast.atStake * 0.5,
       why: "An open forecast checkpoint that hasn't been submitted",
+      worth: 0, atStake: input.forecast.atStake, dealId: null, questionKey: null, ask: null,
     });
   }
 
@@ -96,6 +103,7 @@ export function buildActions(input: TodayInput): TodayAction[] {
         detail: `${only ? `"${label(gap.key)}" is the only gap left` : `${gaps.length} questions aren't confirmed by the buyer; this one matters most`}${d.repCategory === "commit" && d.evidenceCategory !== "commit" ? ", and it's why the evidence doesn't back your Commit" : ""}. Ask: "${DEFAULT_ASKS[gap.key]}"`,
         link: `/deals/${d.id}`, button: "Open deal", value: d.amount * weight * urgency * backed,
         why: `${kfmt(d.amount)} deal in your ${d.repCategory?.replace("_", " ") ?? "pipeline"}${urgency === 1 ? ", closing within 30 days" : ""}`,
+        worth: evidenceGain(d.amount, gap.value ?? 0), atStake: d.amount, dealId: d.id, questionKey: gap.key, ask: DEFAULT_ASKS[gap.key],
       });
     }
     if (d.recentActivities === 0 && (d.repCategory === "commit" || d.repCategory === "best_case")) {
@@ -104,6 +112,7 @@ export function buildActions(input: TodayInput): TodayAction[] {
         title: "Get back in front of the buyer", detail: "No calls, emails or meetings in the last 14 days on a deal you're counting on.",
         link: `/deals/${d.id}`, button: "Open deal", value: d.amount * weight * 0.9,
         why: "A forecast deal with no recent activity",
+        worth: 0, atStake: d.amount, dealId: d.id, questionKey: null, ask: null,
       });
     }
     if (d.accountId && d.planStatus !== "ready" && d.amount >= 100_000 && d.repCategory === "commit") {
@@ -112,6 +121,7 @@ export function buildActions(input: TodayInput): TodayAction[] {
         title: d.planStatus === "none" ? "Start the account plan" : "Finish the account plan",
         detail: "Your biggest deals need a plan the proposal can be built from.", link: `/accounts/${d.accountId}`, button: "Open plan",
         value: d.amount * 0.2, why: "A large commit deal without a ready account plan",
+        worth: 0, atStake: d.amount, dealId: d.id, questionKey: null, ask: null,
       });
     }
   }
@@ -123,6 +133,7 @@ export function buildActions(input: TodayInput): TodayAction[] {
       detail: `Draft ready${f.nextSteps ? `, with the ${f.nextSteps} next step${f.nextSteps === 1 ? "" : "s"} they agreed to` : ""}.`,
       link: `/follow-ups/${f.id}`, button: "Review draft", value: f.amount * 0.8,
       why: "A recap is worth most within a day of the meeting",
+      worth: 0, atStake: f.amount, dealId: null, questionKey: null, ask: null,
     });
   }
 
@@ -134,6 +145,7 @@ export function buildActions(input: TodayInput): TodayAction[] {
       detail: `${[...new Set(input.pendingUpdates.fields)].join(", ")}. About ${Math.max(10, n * 7)} seconds.`,
       link: "#crm-updates", button: "Review", value: input.pendingUpdates.amount * 0.25,
       why: "Keeps your CRM, and your manager's view, accurate without typing",
+      worth: 0, atStake: input.pendingUpdates.amount, dealId: null, questionKey: null, ask: null,
     });
   }
 

@@ -109,12 +109,44 @@ export const PROPOSAL_SECTIONS: [string, string][] = [
   ["financialImpact", "Financial impact (ROI)"], ["solution", "Solution and capabilities"], ["entryAndExit", "Entry POV and exit"], ["mutualActionPlan", "Mutual action plan"],
 ];
 
-export interface TodayAction { kind: string; context: string; title: string; detail: string; link: string; button: string; value: number; why: string }
+export interface TodayAction { kind: string; context: string; title: string; detail: string; link: string; button: string; value: number; why: string;
+  worth: number; atStake: number; dealId: string | null; questionKey: string | null; ask: string | null; done: MoveOutcome | null }
+export type MoveOutcome = "answered" | "not_yet" | "new_risk";
+export interface Projection { meetingsPerWeek: number; pipeline: number; coverage: number | null; short: number; extraMeetings: number }
+export interface Runway {
+  quarterLabel: string; nextQuota: number; winRate: number; avgDeal: number; meetingToDeal: number; weeksLeft: number; targetCoverage: number;
+  needed: number; backed: number; unverified: number; toBuild: number; dealsPerWeek: number; weeklyGoal: number; meetingsThisWeek: number;
+  pace: number; weeksOnPace: number; coverageNow: number | null; atPace: Projection; perMeeting: number; touches7d: number; landed7d: number; landedRate: number | null;
+}
+export interface TakeNeed { key: string; label: string; status: QuestionStatus; worth: number; forCommit: boolean }
+export interface Momentum {
+  dial: { quota: number | null; closedWon: number; evidenceBacked: number; toGo: number | null };
+  movedToday: number;
+  streak: { days: number; today: boolean; week: { day: string; date: string; hit: boolean; future: boolean }[] };
+  runway: Runway | null;
+  tip: { tip: string; because: string };
+  take: { dealId: string; name: string; amount: number; isCommit: boolean; commitNeeds: TakeNeed[]; alsoOpen: TakeNeed[] }[];
+  fourVs: { value: string; vision: string; velocity: string; volume: string };
+  wrap: { moved: string | null; slipped: string | null; tomorrow: string | null };
+}
+export interface BuildBlockData {
+  accounts: { accountId: string; name: string; signalId: string; source: string; kind: string; headline: string; detail: string | null; person: string | null; opener: string | null; at: string }[];
+  week: { meetings: number; goal: number } | null;
+  today: Partial<Record<"booked" | "sent" | "skip", number>>;
+}
+export interface TeamPaceData {
+  manager: string; weekOf: string;
+  team: { quarterLabel: string | null; quota: number; needed: number; backed: number; coverage: number | null; targetCoverage: number | null; short: number; meetings: number; goal: number; onPace: number; reps: number; unverified: number; weeksLeft: number | null };
+  reps: { id: string; name: string; runway: Runway; status: "building" | "behind_week" | "busy_not_landing" | "living_off_quarter"; label: string }[];
+  coach: { repId: string; name: string; headline: string; detail: string }[];
+}
 export interface CrmUpdate { id: string; dealId: string; dealName: string; field: string; fieldLabel: string; current: string | null; proposed: string; reason: string; quote: string; speaker: string | null; sourceRef: string }
 export interface TodayData {
   name: string; dateLabel: string; timeZone: string;
   actions: TodayAction[]; alsoToday: TodayAction[];
-  meetings: { id: string; title: string; at: string; dealId: string | null; dealName: string | null; amount: number | null; goal: string | null; questionCount: number }[];
+  meetings: { id: string; title: string; at: string; dealId: string | null; dealName: string | null; amount: number | null; goal: string | null; questionCount: number;
+    ended: boolean; debrief: "yes" | "not_yet" | "new_risk" | null; debriefKey: string | null; debriefQuestion: string }[];
+  momentum: Momentum;
   quarter: { quota: number | null; closedWon: number; evidenceBacked: number; coverage: number | null; checkpoint: number; submitted: boolean };
   crmUpdates: CrmUpdate[];
   followUps: { id: string; dealName: string; meetingTitle: string; subject: string }[];
