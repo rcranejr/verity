@@ -30,7 +30,7 @@ export function Icon({ name, size = 18, label }: { name: keyof typeof PATHS | st
   );
 }
 
-const AVATAR_COLORS = ["#3442b8", "#1c6b45", "#8a4f00", "#7a3fa8", "#b3261e", "#0f6e7a"];
+const AVATAR_COLORS = ["#0f2a4a", "#115e59", "#92400e", "#7a3fa8", "#b91c1c", "#0f6e7a"];
 export function Avatar({ name, size = 30 }: { name: string; size?: number }) {
   const initials = name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   const color = AVATAR_COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
@@ -45,7 +45,7 @@ export function ScoreRing({ score, size = 112, stroke = 10, label = "Truth score
   const c = 2 * Math.PI * r;
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${label}: ${score} out of 100`}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#efefea" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#f1f5f9" strokeWidth={stroke} />
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={scoreColor(score)} strokeWidth={stroke} strokeLinecap="round"
         strokeDasharray={`${(score / 100) * c} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
       <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" style={{ fontFamily: "var(--display)", fontWeight: 600, fontSize: size * 0.3, fill: "var(--ink)" }}>{score}</text>

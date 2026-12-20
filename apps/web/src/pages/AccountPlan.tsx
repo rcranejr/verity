@@ -123,18 +123,18 @@ function ResearchCard({ name, website, research, accountId, onDone, compact, res
   });
   return (
     <section className="card dark" style={{ flex: compact ? "0 0 auto" : "1 1 400px", display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="lbl" style={{ color: "#9aa3ff" }}>Research and draft</div>
-      <div style={{ fontSize: 14, lineHeight: 1.5, color: "#c9ccd6" }}>
+      <div className="lbl" style={{ color: "#7fa1c9" }}>Research and draft</div>
+      <div style={{ fontSize: 14, lineHeight: 1.5, color: "#cbd5e1" }}>
         Verity researches {name}{website ? ` (${website})` : ""} on the web: annual reports, earnings calls, news, leadership and job posts. It combines that with your calls and emails and fills the empty sections, with a source link for every fact. Nothing you entered is overwritten.
       </div>
-      {researchedAt && <div style={{ fontSize: 12, color: "#9aa3ff" }}>Last researched {shortDate(researchedAt)}</div>}
+      {researchedAt && <div style={{ fontSize: 12, color: "#7fa1c9" }}>Last researched {shortDate(researchedAt)}</div>}
       <button className="btn light" onClick={() => research.mutate()} disabled={research.isPending}><Icon name="spark" />{research.isPending ? "Researching…" : researchedAt ? "Research again" : `Research ${name}`}</button>
-      <button type="button" onClick={() => setShowPaste(!showPaste)} style={{ background: "none", border: 0, color: "#9aa3ff", fontSize: 13, textAlign: "left", padding: 0 }}>
+      <button type="button" onClick={() => setShowPaste(!showPaste)} style={{ background: "none", border: 0, color: "#7fa1c9", fontSize: 13, textAlign: "left", padding: 0 }}>
         {showPaste ? "Hide" : "Or paste your own research (Sales Navigator, notes)"}
       </button>
       {showPaste && <>
         <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Research notes"
-          placeholder="Paste LinkedIn profiles, notes from a call, anything public…" style={{ background: "#232733", color: "#fff", borderColor: "#3a3f4d" }} />
+          placeholder="Paste LinkedIn profiles, notes from a call, anything public…" style={{ background: "#163a60", color: "#fff", borderColor: "#2e5a8e" }} />
         <button className="btn" onClick={() => draft.mutate()} disabled={draft.isPending || !notes.trim()}>{draft.isPending ? "Drafting…" : "Draft from these notes"}</button>
       </>}
       {draft.error && <div className="error">{(draft.error as Error).message}</div>}
@@ -192,7 +192,7 @@ function Guide({ step, p }: { step: number; p: AccountPlan }) {
   ];
   const [title, checks, tip] = G[step]!;
   return (
-    <section className="card" style={{ display: "flex", flexWrap: "wrap", gap: 20, background: "var(--accent-soft)", borderColor: "#d9ddfa" }}>
+    <section className="card" style={{ display: "flex", flexWrap: "wrap", gap: 20, background: "var(--accent-soft)", borderColor: "#d6e2f0" }}>
       <div style={{ flex: "1 1 280px", display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="lbl" style={{ color: "var(--accent)" }}>{title}</div>
         {checks.map(([label, ok]) => (

@@ -67,7 +67,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
       <main>
         <UpdateBanner />
         {me.demo?.outdated && rebuild !== "done" && (
-          <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", background: "#fff8ea", borderColor: "#ecd3a3" }}>
+          <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", background: "#fffbeb", borderColor: "#fde68a" }}>
             <div style={{ flex: "1 1 360px" }}><b>This demo was built before the latest features, so some screens are empty.</b>
               <div className="note">Rebuilding loads today's demo data: SE Workbench, customers, account signals and more. Your test company isn't touched.</div></div>
             <button className="btn primary" disabled={rebuild === "busy"} onClick={rebuildDemo}>{rebuild === "busy" ? "Rebuilding…" : "Rebuild the demo now"}</button>

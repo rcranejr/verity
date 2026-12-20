@@ -143,7 +143,7 @@ export function SEWorkbench() {
                 <div className="note">Built from discovery calls: their words, then what to do about them.</div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
                   {prep.items.map((i) => (
-                    <div key={i.title} className="tile" style={{ background: i.kind === "show" ? "#f4fbf6" : i.kind === "prove" ? "#f5f6fe" : "#fbfbf9", borderColor: i.kind === "show" ? "#bfe3cd" : i.kind === "prove" ? "#c9cef5" : "var(--line)" }}>
+                    <div key={i.title} className="tile" style={{ background: i.kind === "show" ? "#f0fdfa" : i.kind === "prove" ? "#f4f7fb" : "#f8fafc", borderColor: i.kind === "show" ? "#99f6e4" : i.kind === "prove" ? "#afc5e0" : "var(--line)" }}>
                       <div className="lbl" style={{ color: i.kind === "show" ? "var(--green)" : i.kind === "prove" ? "var(--accent)" : "var(--muted)" }}>{i.kind}</div>
                       <div style={{ fontSize: 14, fontWeight: 600, margin: "6px 0" }}>{i.title}</div><div className="note">{i.why}</div>
                     </div>

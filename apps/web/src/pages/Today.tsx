@@ -25,8 +25,8 @@ function Dial({ quota, closed, backed }: { quota: number | null; closed: number;
   return (
     <div className="dial">
       <svg width="168" height="168" viewBox="0 0 168 168" role="img" aria-label={pct === null ? "No quota set" : `${pct}% of quota: ${moneyK(closed)} closed and ${moneyK(backed)} backed by buyer evidence`}>
-        <circle cx="84" cy="84" r={r} fill="none" stroke="#2a2e38" strokeWidth="14" />
-        <circle className="ring" cx="84" cy="84" r={r} fill="none" stroke="#7c8cff" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${len(closed + backed)} ${c}`} transform="rotate(-90 84 84)" />
+        <circle cx="84" cy="84" r={r} fill="none" stroke="#1e4976" strokeWidth="14" />
+        <circle className="ring" cx="84" cy="84" r={r} fill="none" stroke="#2dd4bf" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${len(closed + backed)} ${c}`} transform="rotate(-90 84 84)" />
         <circle className="ring" cx="84" cy="84" r={r} fill="none" stroke="#fff" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${len(closed)} ${c}`} transform="rotate(-90 84 84)" />
       </svg>
       <div className="dial-mid"><div className="dial-num">{pct === null ? "—" : `${pct}%`}</div><div className="dial-sub">{quota ? `of ${moneyK(quota)} quota` : "no quota yet"}</div></div>
@@ -40,7 +40,7 @@ function PaceRing({ value, goal }: { value: number; goal: number }) {
   return (
     <div className="pace-ring">
       <svg width="104" height="104" viewBox="0 0 104 104" role="img" aria-label={`${value} of ${goal} first meetings this week`}>
-        <circle cx="52" cy="52" r={r} fill="none" stroke="#efefea" strokeWidth="12" />
+        <circle cx="52" cy="52" r={r} fill="none" stroke="#f1f5f9" strokeWidth="12" />
         <circle className="ring" cx="52" cy="52" r={r} fill="none" stroke="var(--accent)" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 52 52)" />
       </svg>
       <div className="dial-mid"><div style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 700 }}>{value}/{goal}</div><div className="note" style={{ fontSize: 11 }}>this week</div></div>
@@ -118,7 +118,7 @@ function FocusMode({ moves, onClose, onOutcome, busy }: { moves: TodayAction[]; 
           <button className="btn" onClick={onClose}>Close</button>
         </div>
         <div style={{ display: "flex", gap: 6 }} aria-hidden="true">
-          {moves.map((x, i) => <div key={i} style={{ flex: 1, height: 6, borderRadius: 3, background: x.done === "answered" ? "var(--green)" : x.done === "new_risk" ? "var(--red)" : x.done ? "#9aa0ae" : x === a ? "var(--accent)" : "var(--line)" }} />)}
+          {moves.map((x, i) => <div key={i} style={{ flex: 1, height: 6, borderRadius: 3, background: x.done === "answered" ? "var(--green)" : x.done === "new_risk" ? "var(--red)" : x.done ? "#94a3b8" : x === a ? "var(--accent)" : "var(--line)" }} />)}
         </div>
         {a ? (
           <>
@@ -192,9 +192,9 @@ export function Today() {
         <div style={{ flex: "1 1 320px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="hero-sub">{t.dateLabel}</div>
           <h1 style={{ color: "#fff", lineHeight: 1.2 }}>{headline}</h1>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 18, fontSize: 14, color: "#d7dae3" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 18, fontSize: 14, color: "#cbd5e1" }}>
             <span><b style={{ color: "#fff" }}>{moneyK(m.dial.closedWon)}</b> closed</span>
-            <span><b style={{ color: "#a9b3ff" }}>{moneyK(m.dial.evidenceBacked)}</b> evidence-backed</span>
+            <span><b style={{ color: "#7fa1c9" }}>{moneyK(m.dial.evidenceBacked)}</b> evidence-backed</span>
             {m.dial.toGo !== null && <span><b style={{ color: "#fff" }}>{moneyK(m.dial.toGo)}</b> to go</span>}
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -203,17 +203,17 @@ export function Today() {
           </div>
         </div>
         <div className="streak">
-          <div className="lbl" style={{ color: "#b8bcc8" }}>Truth streak</div>
-          <div><span style={{ fontFamily: "var(--display)", fontSize: 34, fontWeight: 700 }}>{m.streak.days}</span> <span style={{ color: "#d7dae3" }}>day{m.streak.days === 1 ? "" : "s"}</span></div>
+          <div className="lbl" style={{ color: "#cbd5e1" }}>Truth streak</div>
+          <div><span style={{ fontFamily: "var(--display)", fontSize: 34, fontWeight: 700 }}>{m.streak.days}</span> <span style={{ color: "#cbd5e1" }}>day{m.streak.days === 1 ? "" : "s"}</span></div>
           <div style={{ display: "flex", gap: 6 }} aria-label={`This week: a buyer confirmed something on ${m.streak.week.filter((d) => d.hit).length} of 5 days`}>
             {m.streak.week.map((d) => (
               <div key={d.date} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-                <div style={{ width: 26, height: 26, borderRadius: 8, background: d.hit ? "#7c8cff" : "transparent", border: `1px solid ${d.future ? "#2a2e38" : "#3a3f4b"}` }} />
-                <div style={{ fontSize: 11, color: "#b8bcc8" }}>{d.day}</div>
+                <div style={{ width: 26, height: 26, borderRadius: 8, background: d.hit ? "#2dd4bf" : "transparent", border: `1px solid ${d.future ? "#1e4976" : "#2e5a8e"}` }} />
+                <div style={{ fontSize: 11, color: "#cbd5e1" }}>{d.day}</div>
               </div>
             ))}
           </div>
-          <div style={{ fontSize: 12, color: "#b8bcc8", lineHeight: 1.5 }}>Days a buyer confirmed something in their own words. Logging calls doesn't count.</div>
+          <div style={{ fontSize: 12, color: "#cbd5e1", lineHeight: 1.5 }}>Days a buyer confirmed something in their own words. Logging calls doesn't count.</div>
         </div>
       </section>
 
@@ -350,9 +350,9 @@ export function Today() {
           </section>
 
           <section className="card dark" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div className="lbl" style={{ color: "#a9b3ff" }}>Leader tip</div>
+            <div className="lbl" style={{ color: "#7fa1c9" }}>Leader tip</div>
             <div style={{ fontSize: 15, lineHeight: 1.55 }}>{m.tip.tip}</div>
-            <div style={{ fontSize: 12, color: "#9aa0ae" }}>Why today: {m.tip.because}</div>
+            <div style={{ fontSize: 12, color: "#94a3b8" }}>Why today: {m.tip.because}</div>
           </section>
 
           <section className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>

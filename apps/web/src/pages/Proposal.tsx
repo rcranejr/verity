@@ -18,7 +18,7 @@ function Gauge({ truth, line }: { truth: number; line: number }) {
   return (
     <div style={{ position: "relative", width: 82, height: 82, flex: "0 0 82px" }}>
       <svg width="82" height="82" viewBox="0 0 82 82" role="img" aria-label={`${truth} percent of the proposal is in the buyer's words`}>
-        <circle cx="41" cy="41" r="34" fill="none" stroke="#eeeee9" strokeWidth="9" />
+        <circle cx="41" cy="41" r="34" fill="none" stroke="#f1f5f9" strokeWidth="9" />
         <circle cx="41" cy="41" r="34" fill="none" stroke={color} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(truth / 100) * C} ${C}`} transform="rotate(-90 41 41)" style={{ transition: "stroke-dasharray .5s" }} />
         <line x1="41" y1="2" x2="41" y2="12" stroke="var(--ink)" strokeWidth="2" transform={`rotate(${line * 3.6} 41 41)`} />
       </svg>
@@ -135,7 +135,7 @@ export function ProposalPage() {
             <div style={{ display: "flex", justifyContent: "space-between", padding: "2px 4px 6px" }}><span className="lbl">{fmt === "one" ? "One-pager sections" : "Full proposal sections"}</span><span className="note">{secs.filter((s) => !s.hidden).length} shown</span></div>
             {fmt === "one" && (
               <div style={{ padding: "0 4px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
-                <div style={{ height: 8, borderRadius: 999, background: "#eeeee9", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, fill)}%`, background: fill > 100 ? "var(--red)" : "var(--green)" }} /></div>
+                <div style={{ height: 8, borderRadius: 999, background: "#f1f5f9", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, fill)}%`, background: fill > 100 ? "var(--red)" : "var(--green)" }} /></div>
                 <span style={{ fontSize: 12, fontWeight: 600, color: fill > 100 ? "var(--red)" : "var(--green)" }}>{fill > 100 ? "Too long for one page. Hide a section or shorten one." : `Fits on one page (${fill}% full)`}</span>
               </div>
             )}
@@ -341,7 +341,7 @@ export function ProposalPage() {
                     )}
                   </div>
                   {v.gates.discount && (
-                    <div className="tile" style={{ background: "var(--amber-bg)", borderColor: "#ecd3a3", fontSize: 13, display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div className="tile" style={{ background: "var(--amber-bg)", borderColor: "#fde68a", fontSize: 13, display: "flex", flexDirection: "column", gap: 8 }}>
                       {v.gates.discount}
                       {v.canApprove && <>
                         <input aria-label="Reason for the discount" placeholder="Why, e.g. matches their 2-year commitment" value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -362,7 +362,7 @@ export function ProposalPage() {
                     {v.activity.heat.map((h) => (
                       <div key={h.key} style={{ display: "grid", gridTemplateColumns: "110px 1fr auto", gap: 8, alignItems: "center", fontSize: 13 }}>
                         <span>{h.name}</span>
-                        <div style={{ height: 8, borderRadius: 999, background: "#eeeee9", overflow: "hidden" }}><div style={{ width: `${Math.min(100, h.reads * 20)}%`, height: "100%", background: "var(--accent)" }} /></div>
+                        <div style={{ height: 8, borderRadius: 999, background: "#f1f5f9", overflow: "hidden" }}><div style={{ width: `${Math.min(100, h.reads * 20)}%`, height: "100%", background: "var(--accent)" }} /></div>
                         <span className="note">{h.reads ? `${h.reads} · ${h.who.join(", ")}` : "—"}</span>
                       </div>
                     ))}

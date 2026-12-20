@@ -7,7 +7,7 @@ import { Skeleton } from "../components/ui";
 const STEPS: [string, string][] = [["Place", "Parent and codes"], ["Draft", "Verity researches"], ["Review", "Accept each trait"], ["Map", "To what you sell"], ["Publish", "Reps see it"], ["Learn", "From your deals"]];
 const KINDS: [string, string][] = [["role", "Buying group"], ["buying", "How they buy"], ["step", "Deal step"], ["calendar", "Calendar"], ["trigger", "Trigger"], ["measure", "Measure"], ["proof", "Proof"], ["objection", "Objection"]];
 const KIND = Object.fromEntries(KINDS);
-const input = { font: "inherit", fontSize: 14, border: "1px solid #d9dad3", borderRadius: 9, padding: "8px 10px", width: "100%", boxSizing: "border-box" as const };
+const input = { font: "inherit", fontSize: 14, border: "1px solid #cbd5e1", borderRadius: 9, padding: "8px 10px", width: "100%", boxSizing: "border-box" as const };
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
 /** Admins and RevOps add and tune the verticals behind every account's personality. Reps never see this page. */
@@ -41,16 +41,16 @@ export function VerticalStudio() {
   const Tree = ({ pid, depth }: { pid: string | null; depth: number }) => (
     <>{kids(pid).map((n) => {
       const hasKids = kids(n.id).length > 0, isOpen = open[n.id] ?? path.has(n.id);
-      const tag = n.status === "draft" ? ["Draft", "#fff3d6", "#8a5a00"] : n.yours ? ["Yours", "#eceefc", "#3442b8"] : null;
+      const tag = n.status === "draft" ? ["Draft", "#fef3c7", "#92400e"] : n.yours ? ["Yours", "#eef3f9", "#0f2a4a"] : null;
       return (
         <div key={n.id}>
           <button onClick={() => { setSel(n.id); setAdding(false); if (hasKids) setOpen({ ...open, [n.id]: !isOpen }); }} aria-current={n.id === id ? "true" : undefined}
             style={{ font: "inherit", fontSize: 13, width: "100%", display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center", textAlign: "left", border: 0, borderRadius: 8, padding: "6px 8px", cursor: "pointer", minHeight: 32,
-              background: n.id === id ? "#eceefc" : "transparent", fontWeight: n.id === id || depth === 0 ? 700 : 400, color: "var(--ink)" }}>
-            <span style={{ paddingLeft: depth * 14, display: "flex", gap: 6, alignItems: "center" }}><span style={{ color: "#8a8e96", width: 10 }}>{hasKids ? (isOpen ? "▾" : "▸") : ""}</span>{n.name}</span>
+              background: n.id === id ? "#eef3f9" : "transparent", fontWeight: n.id === id || depth === 0 ? 700 : 400, color: "var(--ink)" }}>
+            <span style={{ paddingLeft: depth * 14, display: "flex", gap: 6, alignItems: "center" }}><span style={{ color: "#94a3b8", width: 10 }}>{hasKids ? (isOpen ? "▾" : "▸") : ""}</span>{n.name}</span>
             <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
               {tag && <span className="pill" style={{ background: tag[1], color: tag[2], fontSize: 10, padding: "1px 6px" }}>{tag[0]}</span>}
-              {n.accounts > 0 && <span style={{ fontSize: 11, color: "#8a8e96" }}>{n.accounts}</span>}
+              {n.accounts > 0 && <span style={{ fontSize: 11, color: "#94a3b8" }}>{n.accounts}</span>}
             </span>
           </button>
           {hasKids && isOpen && <Tree pid={n.id} depth={depth + 1} />}
@@ -73,7 +73,7 @@ export function VerticalStudio() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
         {[["Verticals", `${v.stats.verticals}`, `in ${v.stats.sectors} sectors`, "var(--ink)"],
           ["Accounts placed", v.stats.covered !== null ? `${v.stats.covered}%` : "—", `${v.stats.unsure} need a human call`, "var(--green)"],
-          ["Drafts", `${v.stats.drafts.length}`, v.stats.drafts.join(", ") || "none", "#8a5a00"],
+          ["Drafts", `${v.stats.drafts.length}`, v.stats.drafts.join(", ") || "none", "#92400e"],
           ["Suggested changes", `${v.stats.suggestions}`, "from your reps and deals", "var(--accent)"]].map(([k, n, sub, c]) => (
           <div key={k} className="card" style={{ padding: "12px 14px" }}><div className="lbl">{k}</div><div style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 26, color: c, marginTop: 4 }}>{n}</div><div className="note" style={{ fontSize: 12 }}>{sub}</div></div>
         ))}
@@ -93,20 +93,20 @@ export function VerticalStudio() {
                   <div><div className="note">{d.path.join(" › ")}{d.path.length ? " ›" : ""}</div>
                     <div style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 600 }}>{d.node.name}</div>
                     <div className="note">{d.node.status === "draft" ? `Draft · ${d.traits.length} traits of its own, ${d.inheritedCount} inherited` : `Published v${d.node.version} · ${d.traits.filter((t) => t.status === "accepted").length} traits of its own, ${d.inheritedCount} inherited`}</div></div>
-                  <span className="pill" style={{ background: d.node.status === "draft" ? "#fff3d6" : "#e7f4ec", color: d.node.status === "draft" ? "#8a5a00" : "#1f7a4d" }}>{d.node.status === "draft" ? `Draft · step ${d.node.draftStep} of 6` : "Published"}</span>
+                  <span className="pill" style={{ background: d.node.status === "draft" ? "#fef3c7" : "#ccfbf1", color: d.node.status === "draft" ? "#92400e" : "#0f766e" }}>{d.node.status === "draft" ? `Draft · step ${d.node.draftStep} of 6` : "Published"}</span>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {STEPS.map(([name, sub], i) => { const n = i + 1, done = d.node.status === "published" || n < d.node.draftStep;
                     return (
                       <button key={name} onClick={() => go(n)} style={{ font: "inherit", flex: "1 1 0", minWidth: 96, display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start", textAlign: "left", border: 0, background: "transparent", cursor: "pointer", padding: 0 }}>
                         <span style={{ height: 4, width: "100%", borderRadius: 4, background: n === cur ? "var(--accent)" : done ? "var(--green)" : "var(--line)" }} />
-                        <span style={{ fontSize: 12, fontWeight: 700, color: n === cur ? "var(--accent)" : done ? "var(--green)" : "#8a8e96" }}>{n}. {name}</span>
-                        <span style={{ fontSize: 11, color: "#8a8e96" }}>{sub}</span>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: n === cur ? "var(--accent)" : done ? "var(--green)" : "#94a3b8" }}>{n}. {name}</span>
+                        <span style={{ fontSize: 11, color: "#94a3b8" }}>{sub}</span>
                       </button>
                     ); })}
                 </div>
               </div>
-              {msg && <div role="status" style={{ background: "#eceefc", color: "var(--accent-ink)", borderRadius: 10, padding: "9px 12px", fontSize: 14, fontWeight: 600 }}>{msg}</div>}
+              {msg && <div role="status" style={{ background: "#eef3f9", color: "var(--accent-ink)", borderRadius: 10, padding: "9px 12px", fontSize: 14, fontWeight: 600 }}>{msg}</div>}
               {cur === 1 && <PlaceStep d={d} save={(body) => call.mutate({ path: `/admin/verticals/${d.node.id}`, method: "PATCH", body, note: "Saved." })} />}
               {cur === 2 && (
                 <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -125,7 +125,7 @@ export function VerticalStudio() {
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b>Review each trait</b>
                     <span className="note">{d.traits.filter((t) => t.status !== "draft").length} of {d.traits.length} reviewed · inherited traits appear only where this vertical changes them</span></div>
                   {d.traits.filter((t) => t.termProposed).map((t) => (
-                    <div key={t.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", background: "#f5f6fe", borderRadius: 10, padding: "9px 12px", fontSize: 13 }}>
+                    <div key={t.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", background: "#f4f7fb", borderRadius: 10, padding: "9px 12px", fontSize: 13 }}>
                       <span style={{ flex: "1 1 260px" }}><b>New term proposed:</b> {KIND[t.kind]?.toLowerCase()} “{t.term}”. It isn’t in your shared list yet.</span>
                       <button className="btn primary" style={{ padding: "5px 10px", fontSize: 13 }} disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/terms/${t.termId}`, method: "POST", body: {}, note: `“${t.term}” added to your shared list.` })}>Add to the list</button>
                       <SameAs kind={t.kind} onPick={(sameAs) => call.mutate({ path: `/admin/terms/${t.termId}`, method: "POST", body: { sameAs }, note: "Merged into the existing term." })} />
@@ -135,17 +135,17 @@ export function VerticalStudio() {
                     <thead><tr><th>Trait</th><th>Strength</th><th>Source</th><th style={{ textAlign: "right" }}>Decision</th></tr></thead>
                     <tbody>{d.traits.map((t) => (
                       <tr key={t.id} style={{ opacity: t.status === "dropped" ? 0.5 : 1 }}>
-                        <td><div className="lbl" style={{ fontSize: 10.5 }}>{KIND[t.kind]} {t.changesParent && <span className="pill" style={{ background: "#fff3d6", color: "#8a5a00", fontSize: 10, padding: "1px 6px", textTransform: "none", letterSpacing: 0 }}>changes parent</span>}</div>
+                        <td><div className="lbl" style={{ fontSize: 10.5 }}>{KIND[t.kind]} {t.changesParent && <span className="pill" style={{ background: "#fef3c7", color: "#92400e", fontSize: 10, padding: "1px 6px", textTransform: "none", letterSpacing: 0 }}>changes parent</span>}</div>
                           <EditableText text={t.text} onSave={(text) => call.mutate({ path: `/admin/traits/${t.id}`, method: "PATCH", body: { text }, note: "Saved." })} /></td>
                         <td style={{ fontSize: 13 }}>
-                          <select aria-label="Strength" value={t.strength} onChange={(e) => call.mutate({ path: `/admin/traits/${t.id}`, method: "PATCH", body: { strength: e.target.value } })} style={{ font: "inherit", fontSize: 13, border: "1px solid #d9dad3", borderRadius: 7, padding: "3px 6px" }}>
+                          <select aria-label="Strength" value={t.strength} onChange={(e) => call.mutate({ path: `/admin/traits/${t.id}`, method: "PATCH", body: { strength: e.target.value } })} style={{ font: "inherit", fontSize: 13, border: "1px solid #cbd5e1", borderRadius: 7, padding: "3px 6px" }}>
                             <option value="always">Always</option><option value="usual">Usual</option><option value="sometimes">Sometimes</option></select>
                         </td>
                         <td style={{ fontSize: 13, color: "var(--accent-ink)" }}>{t.source ?? "—"}</td>
                         <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                           {t.status === "draft" ? <><button className="btn" style={{ padding: "4px 9px", fontSize: 13 }} disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/traits/${t.id}`, method: "PATCH", body: { status: "accepted" } })}>Accept</button>{" "}
                             <button className="btn" style={{ padding: "4px 9px", fontSize: 13 }} disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/traits/${t.id}`, method: "PATCH", body: { status: "dropped" } })}>Drop</button></>
-                            : <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><span className="pill" style={{ background: t.status === "accepted" ? "#e7f4ec" : "#efefea", color: t.status === "accepted" ? "#1f7a4d" : "#5c6068" }}>{t.status === "accepted" ? "Accepted" : "Dropped"}</span>
+                            : <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><span className="pill" style={{ background: t.status === "accepted" ? "#ccfbf1" : "#f1f5f9", color: t.status === "accepted" ? "#0f766e" : "#64748b" }}>{t.status === "accepted" ? "Accepted" : "Dropped"}</span>
                               {d.node.status === "draft" && <button className="btn" style={{ padding: "3px 8px", fontSize: 12 }} onClick={() => call.mutate({ path: `/admin/traits/${t.id}`, method: "PATCH", body: { status: "draft" } })}>Undo</button>}</span>}
                         </td>
                       </tr>
@@ -165,7 +165,7 @@ export function VerticalStudio() {
                     <div key={i} style={{ display: "flex", gap: 10, alignItems: "baseline", fontSize: 14 }}><span style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 20, minWidth: 34 }}>{n}</span><span>{t}</span></div>
                   ))}
                   {d.node.status === "draft" ? <button className="btn primary" style={{ alignSelf: "flex-start" }} disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/verticals/${d.node.id}/publish`, method: "POST", note: "Published. Accounts are placed again, and reps see the changes on their next visit." })}>Publish v1</button>
-                    : <div style={{ background: "#e7f4ec", color: "#1f7a4d", borderRadius: 10, padding: "9px 12px", fontWeight: 600 }}>Published as v{d.node.version}{d.node.publishedAt ? ` on ${new Date(d.node.publishedAt).toLocaleDateString()}` : ""}.</div>}
+                    : <div style={{ background: "#ccfbf1", color: "#0f766e", borderRadius: 10, padding: "9px 12px", fontWeight: 600 }}>Published as v{d.node.version}{d.node.publishedAt ? ` on ${new Date(d.node.publishedAt).toLocaleDateString()}` : ""}.</div>}
                 </div>
               )}
               {cur === 6 && (
@@ -209,7 +209,7 @@ function SameAs({ kind, onPick }: { kind: string; onPick: (id: string) => void }
   const t = useQuery({ queryKey: ["terms"], queryFn: () => api<{ terms: { id: string; kind: string; name: string; status: string }[] }>("/admin/terms") });
   const opts = (t.data?.terms ?? []).filter((x) => x.kind === kind && x.status === "approved");
   return (
-    <select aria-label="Same as an existing term" defaultValue="" onChange={(e) => e.target.value && onPick(e.target.value)} style={{ font: "inherit", fontSize: 13, border: "1px solid #d9dad3", borderRadius: 8, padding: "5px 8px" }}>
+    <select aria-label="Same as an existing term" defaultValue="" onChange={(e) => e.target.value && onPick(e.target.value)} style={{ font: "inherit", fontSize: 13, border: "1px solid #cbd5e1", borderRadius: 8, padding: "5px 8px" }}>
       <option value="">Same as…</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
     </select>
   );

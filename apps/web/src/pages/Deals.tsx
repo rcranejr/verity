@@ -5,10 +5,10 @@ import { api, moneyK, type DealsHome } from "../api";
 import { Skeleton } from "../components/ui";
 
 type View = "board" | "map" | "list";
-const CAT: Record<string, [string, string, string]> = { commit: ["Commit", "#ECEEFC", "#3442B8"], best_case: ["Best case", "#FFF3D6", "#8A5A00"], pipeline: ["Pipeline", "#EEEEE9", "#5C6068"], omit: ["Omit", "#EEEEE9", "#8A8E96"] };
-const BAR: Record<string, string> = { commit: "#7C8CFF", best_case: "#F2B544", pipeline: "#8EDDB0" };
-const truthColor = (t: number) => (t >= 65 ? "#1F9D63" : t >= 40 ? "#3442B8" : "#D98A00");
-const TONE = { green: "#1F9D63", accent: "#7C8CFF", red: "#E5735B" };
+const CAT: Record<string, [string, string, string]> = { commit: ["Commit", "#EEF3F9", "#0F2A4A"], best_case: ["Best case", "#FEF3C7", "#92400E"], pipeline: ["Pipeline", "#F1F5F9", "#64748B"], omit: ["Omit", "#F1F5F9", "#94A3B8"] };
+const BAR: Record<string, string> = { commit: "#2DD4BF", best_case: "#F59E0B", pipeline: "#7FA1C9" };
+const truthColor = (t: number) => (t >= 65 ? "#0D9488" : t >= 40 ? "#0F2A4A" : "#D97706");
+const TONE = { green: "#2DD4BF", accent: "#7FA1C9", red: "#F87171" };
 
 function CopyAsk({ text }: { text: string }) {
   const [done, setDone] = useState(false);
@@ -26,10 +26,10 @@ export function Deals() {
   const max = Math.max(...h.cats.map((c) => c.call), 1);
   const maxAmt = Math.max(...h.deals.map((d) => d.amount), 1);
   const badges = (d: DealsHome["deals"][number]) => [
-    d.stuck ? { t: `Stuck ${d.daysInStage} days`, c: "#A3361F" } : null,
-    d.isNew ? { t: "New this week", c: "#3442B8" } : null,
-    d.movedThisWeek ? { t: "Moved this week", c: "#1F7A4D" } : null,
-    d.call !== "omit" && d.call !== d.evidence && ["commit", "best_case"].includes(d.call) ? { t: `Evidence says ${CAT[d.evidence]![0]}`, c: "#8A5A00" } : null,
+    d.stuck ? { t: `Stuck ${d.daysInStage} days`, c: "#B91C1C" } : null,
+    d.isNew ? { t: "New this week", c: "#0F2A4A" } : null,
+    d.movedThisWeek ? { t: "Moved this week", c: "#0F766E" } : null,
+    d.call !== "omit" && d.call !== d.evidence && ["commit", "best_case"].includes(d.call) ? { t: `Evidence says ${CAT[d.evidence]![0]}`, c: "#92400E" } : null,
   ].filter(Boolean) as { t: string; c: string }[];
 
   return (
@@ -43,23 +43,23 @@ export function Deals() {
 
       <section className="hero">
         <div style={{ flex: "1 1 360px", display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="lbl" style={{ color: "#9aa0ae" }}>{moneyK(h.total)} open · your call vs. what the buyer backs</div>
+          <div className="lbl" style={{ color: "#94a3b8" }}>{moneyK(h.total)} open · your call vs. what the buyer backs</div>
           {h.cats.map((c) => (
             <div key={c.key} style={{ display: "grid", gridTemplateColumns: "84px minmax(0, 1fr) 130px", gap: 10, alignItems: "center", fontSize: 13 }}>
-              <span style={{ color: "#b8bcc8" }}>{CAT[c.key]![0]}</span>
-              <div style={{ position: "relative", height: 18, background: "#2a2e38", borderRadius: 6, overflow: "hidden" }}>
-                <div style={{ position: "absolute", inset: "0 auto 0 0", width: `${(c.call / max) * 100}%`, background: "#3a3f4c" }} />
+              <span style={{ color: "#cbd5e1" }}>{CAT[c.key]![0]}</span>
+              <div style={{ position: "relative", height: 18, background: "#1e4976", borderRadius: 6, overflow: "hidden" }}>
+                <div style={{ position: "absolute", inset: "0 auto 0 0", width: `${(c.call / max) * 100}%`, background: "#2e5a8e" }} />
                 <div style={{ position: "absolute", inset: "0 auto 0 0", width: `${(c.backed / max) * 100}%`, background: BAR[c.key] }} />
               </div>
-              <span><b>{moneyK(c.backed)}</b> <span style={{ color: "#9aa0ae" }}>of {moneyK(c.call)}</span></span>
+              <span><b>{moneyK(c.backed)}</b> <span style={{ color: "#94a3b8" }}>of {moneyK(c.call)}</span></span>
             </div>
           ))}
-          <div style={{ fontSize: 12, color: "#9aa0ae" }}>Bright: backed by the buyer's words or actions. Grey: your call only.</div>
+          <div style={{ fontSize: 12, color: "#94a3b8" }}>Bright: backed by the buyer's words or actions. Grey: your call only.</div>
         </div>
         <div style={{ flex: "1 1 340px", display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 18 }}>
-          <div><div className="big" style={{ color: "#8EDDB0" }}>{h.counts.moved}</div><div className="hero-sub">moved forward this week</div></div>
-          <div><div className="big" style={{ color: "#FF8A70" }}>{h.counts.slipping}</div><div className="hero-sub">could slip this quarter</div></div>
-          <div><div className="big" style={{ color: "#F7D58A" }}>{h.counts.stuck}</div><div className="hero-sub">stuck in a stage 30+ days</div></div>
+          <div><div className="big" style={{ color: "#5EEAD4" }}>{h.counts.moved}</div><div className="hero-sub">moved forward this week</div></div>
+          <div><div className="big" style={{ color: "#FCA5A5" }}>{h.counts.slipping}</div><div className="hero-sub">could slip this quarter</div></div>
+          <div><div className="big" style={{ color: "#FDE68A" }}>{h.counts.stuck}</div><div className="hero-sub">stuck in a stage 30+ days</div></div>
         </div>
       </section>
 
@@ -82,7 +82,7 @@ export function Deals() {
               {h.stages.map((s) => {
                 const ds = h.deals.filter((d) => d.stage === s.key);
                 return (
-                  <div key={s.key} style={{ background: "#f6f6f3", borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 8, minHeight: 280 }}>
+                  <div key={s.key} style={{ background: "#f8fafc", borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 8, minHeight: 280 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><b style={{ fontSize: 13 }}>{s.label}</b><span className="note" style={{ fontSize: 12 }}>{moneyK(ds.reduce((a, d) => a + d.amount, 0))}</span></div>
                     {ds.map((d) => (
                       <Link key={d.id} to={`/deals/${d.id}`} style={{ display: "block", color: "inherit", textDecoration: "none", background: "#fff", border: "1px solid var(--line)", borderLeft: `5px solid ${truthColor(d.truth)}`, borderRadius: 12, padding: `${8 + Math.round((d.amount / maxAmt) * 18)}px 12px` }}>
@@ -103,17 +103,17 @@ export function Deals() {
             const maxDays = Math.max(30, ...h.deals.map((d) => d.daysToClose ?? 0));
             return (
               <svg width="100%" viewBox="0 0 640 360" role="img" aria-label="Deals by days to close and deal truth, sized by amount">
-                <rect x="50" y="10" width="570" height="150" fill="#EEF8F2" /><rect x="50" y="160" width="570" height="160" fill="#FDF3F1" />
-                <text x="608" y="30" fontSize="12" fontWeight="700" fill="#1F7A4D" textAnchor="end">Backed by the buyer</text>
-                <text x="608" y="310" fontSize="12" fontWeight="700" fill="#A3361F" textAnchor="end">Your call only</text>
-                <line x1="50" y1="160" x2="620" y2="160" stroke="#D5D6CF" strokeDasharray="4 4" />
-                <text x="335" y="346" fontSize="12" fill="#5C6068" textAnchor="middle">Days to close →</text>
-                <text x="18" y="165" fontSize="12" fill="#5C6068" textAnchor="middle" transform="rotate(-90 18 165)">Deal truth →</text>
+                <rect x="50" y="10" width="570" height="150" fill="#F0FDFA" /><rect x="50" y="160" width="570" height="160" fill="#FEF2F2" />
+                <text x="608" y="30" fontSize="12" fontWeight="700" fill="#0F766E" textAnchor="end">Backed by the buyer</text>
+                <text x="608" y="310" fontSize="12" fontWeight="700" fill="#B91C1C" textAnchor="end">Your call only</text>
+                <line x1="50" y1="160" x2="620" y2="160" stroke="#CBD5E1" strokeDasharray="4 4" />
+                <text x="335" y="346" fontSize="12" fill="#64748B" textAnchor="middle">Days to close →</text>
+                <text x="18" y="165" fontSize="12" fill="#64748B" textAnchor="middle" transform="rotate(-90 18 165)">Deal truth →</text>
                 {h.deals.map((d) => {
                   const x = 70 + (Math.max(0, d.daysToClose ?? maxDays) / maxDays) * 530; const y = 310 - (d.truth / 100) * 290; const r = 7 + Math.sqrt(d.amount / maxAmt) * 22;
                   return <g key={d.id} style={{ cursor: "pointer" }} onClick={() => nav(`/deals/${d.id}`)} role="button" tabIndex={0} aria-label={`${d.name}: truth ${d.truth}%, ${d.daysToClose ?? "?"} days to close`} onKeyDown={(e) => { if (e.key === "Enter") nav(`/deals/${d.id}`); }}>
                     <circle cx={x} cy={y} r={r} fill={truthColor(d.truth)} fillOpacity={0.8} stroke="#fff" strokeWidth="1.5" />
-                    <text x={x} y={y + r + 12} fontSize="11" fontWeight="700" textAnchor="middle" fill="#15171C">{d.name.split(" ")[0]}</text></g>;
+                    <text x={x} y={y + r + 12} fontSize="11" fontWeight="700" textAnchor="middle" fill="#0A1D33">{d.name.split(" ")[0]}</text></g>;
                 })}
               </svg>
             );
@@ -136,7 +136,7 @@ export function Deals() {
         </section>
 
         <aside style={{ flex: "1 1 300px", maxWidth: 380, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10, borderColor: "#f3d3cd" }}>
+          <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10, borderColor: "#fecaca" }}>
             <span className="lbl" style={{ color: "var(--red)" }}>Could slip</span>
             {h.slips.length === 0 ? <span className="note">Nothing at risk right now.</span> : h.slips.map((s) => (
               <div key={s.id} style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>

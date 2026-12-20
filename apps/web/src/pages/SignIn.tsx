@@ -41,18 +41,18 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
   const submit = (e: FormEvent) => { e.preventDefault(); signIn(email); };
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexWrap: "wrap" }}>
-      <section style={{ flex: "1 1 420px", background: "linear-gradient(160deg, #1b1f2b 0%, #15171c 60%, #232a52 100%)", color: "#fff", padding: "56px 56px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 32 }}>
+      <section style={{ flex: "1 1 420px", background: "linear-gradient(160deg, #0f2a4a 0%, #0a1d33 60%, #163a60 100%)", color: "#fff", padding: "56px 56px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 32 }}>
         <div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>verity<span style={{ color: "var(--accent-2)" }}>.</span></div>
         <div style={{ maxWidth: 480 }}>
           <div style={{ fontFamily: "var(--display)", fontSize: 40, fontWeight: 600, lineHeight: 1.1 }}>Evidence over opinion.</div>
-          <p style={{ color: "#c4c7d0", fontSize: 17, lineHeight: 1.6 }}>Every deal answer, forecast and coaching tip backed by what the buyer actually said.</p>
+          <p style={{ color: "#cbd5e1", fontSize: 17, lineHeight: 1.6 }}>Every deal answer, forecast and coaching tip backed by what the buyer actually said.</p>
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 24 }}>
             {["Truth score across every methodology", "Forecasts built on buyer evidence", "Truth check on every rep entry"].map((t) => (
-              <div key={t} style={{ display: "flex", gap: 10, alignItems: "center", color: "#e4e6ee" }}><span style={{ color: "var(--accent-2)" }}><Icon name="check" /></span>{t}</div>
+              <div key={t} style={{ display: "flex", gap: 10, alignItems: "center", color: "#e2e8f0" }}><span style={{ color: "var(--accent-2)" }}><Icon name="check" /></span>{t}</div>
             ))}
           </div>
         </div>
-        <div style={{ color: "#6f7480", fontSize: 13 }}>{needsCode ? "Staging" : "Development build"} · demo data only</div>
+        <div style={{ color: "#7fa1c9", fontSize: 13 }}>{needsCode ? "Staging" : "Development build"} · demo data only</div>
       </section>
       <section style={{ flex: "1 1 420px", display: "grid", placeItems: "center", padding: 32 }}>
         <form onSubmit={submit} style={{ width: "min(400px, 100%)", display: "flex", flexDirection: "column", gap: 16 }}>
