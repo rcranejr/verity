@@ -5,7 +5,7 @@ import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 
 const DAY = 86_400_000;
-const LEADS = ["manager", "vp", "revops", "admin"];
+const LEADS = ["manager", "vp", "cro", "cco", "revops", "admin"];
 const uuid = z.string().uuid();
 const money = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : `$${Math.round(n / 1000)}K`);
 const first = (n: string | null) => (n ?? "").split(" ")[0] ?? "";

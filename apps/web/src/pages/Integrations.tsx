@@ -175,7 +175,7 @@ function Owners({ provider, canEdit }: { provider: Provider; canEdit: boolean })
       people: Object.entries(picks).map(([crmOwnerId, v]) => ({ crmOwnerId, role: v.role, managerId: v.managerId || null })) }) }),
     onSuccess: () => { setPicks({}); qc.invalidateQueries({ queryKey: ["owners"] }); qc.invalidateQueries({ queryKey: ["admin-users"] }); },
   });
-  const managers = (users.data ?? []).filter((u) => u.active && ["manager", "vp", "admin"].includes(u.role));
+  const managers = (users.data ?? []).filter((u) => u.active && ["manager", "vp", "cro", "cco", "admin"].includes(u.role));
   const list = owners.data ?? [];
   const unmatched = list.filter((o) => !o.user_id && o.email && o.active);
   return (
@@ -203,7 +203,7 @@ function Owners({ provider, canEdit }: { provider: Provider; canEdit: boolean })
                     {pick && (
                       <>
                         <select value={pick.role} onChange={(e) => setPicks({ ...picks, [o.crm_owner_id]: { ...pick, role: e.target.value } })}>
-                          {["rep", "manager", "vp", "revops", "admin"].map((r) => <option key={r} value={r}>{r}</option>)}
+                          {["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se", "csm"].map((r) => <option key={r} value={r}>{r}</option>)}
                         </select>
                         <select value={pick.managerId} onChange={(e) => setPicks({ ...picks, [o.crm_owner_id]: { ...pick, managerId: e.target.value } })}>
                           <option value="">No manager</option>

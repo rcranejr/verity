@@ -8,7 +8,7 @@ import type { InContext } from "../app.js";
 
 const uuid = z.string().uuid();
 const DAY = 86_400_000;
-const LEADS = ["manager", "vp", "admin"];
+const LEADS = ["manager", "vp", "cro", "admin"];
 const BUYER_WORDS = ["call", "email", "meeting", "document"];
 const edit = z.object({
   title: z.string().max(200).nullable().optional(),

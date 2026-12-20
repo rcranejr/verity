@@ -28,7 +28,9 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
         "INSERT INTO users (tenant_id, email, name, role, manager_id, sso_subject) VALUES ($1,$2,$3,$4,$5,$2) RETURNING id",
         [tenantId, email, name, role, managerId],
       )).rows[0]!.id;
-    const chris = await user("chris@demo.verity", "Chris Hale", "vp", null);
+    const taylor = await user("taylor@demo.verity", "Taylor Grant", "cro", null);
+    const jamie = await user("jamie@demo.verity", "Jamie Rivera", "cco", null);
+    const chris = await user("chris@demo.verity", "Chris Hale", "vp", taylor);
     const alex = await user("alex@demo.verity", "Alex Kim", "manager", chris);
     const jordan = await user("jordan@demo.verity", "Jordan Reyes", "rep", alex);
     const lena = await user("lena@demo.verity", "Lena Park", "rep", alex);
@@ -433,7 +435,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
 
     // Solutions engineering and customer success.
     const morgan = await user("morgan@demo.verity", "Morgan Ellis", "se", chris);
-    const avery = await user("avery@demo.verity", "Avery Brooks", "csm", chris);
+    const avery = await user("avery@demo.verity", "Avery Brooks", "csm", jamie);
     for (const name of ["Ridgeline Logistics", "Halcyon Parts", "Kestrel Retail", "Summit Grocers", "Brightwater Foods"]) {
       await db.query("INSERT INTO deal_team (tenant_id, deal_id, user_id, role) VALUES ($1,$2,$3,'se')", [tenantId, await dealId(name), morgan]);
     }

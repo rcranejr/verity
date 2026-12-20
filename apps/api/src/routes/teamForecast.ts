@@ -13,7 +13,7 @@ interface Person { id: string; name: string; role: string; manager_id: string | 
 interface Sub { user_id: string; scope: "self" | "team"; checkpoint_week: number; worst_case: string; commit_amount: string; best_case: string; note: string | null; submitted_at: Date; per_rep_commits: Record<string, number> | null; crm_numbers: ForecastNumbers; evidence_numbers: ForecastNumbers }
 
 const ACTIVITY_WINDOW_DAYS = 14;
-const MANAGER_ROLES = ["manager", "vp", "revops", "admin"];
+const MANAGER_ROLES = ["manager", "vp", "cro", "cco", "revops", "admin"];
 const zero = (): ForecastNumbers => ({ worst: 0, commit: 0, best: 0 });
 const add = (a: ForecastNumbers, b: ForecastNumbers): ForecastNumbers => ({ worst: a.worst + b.worst, commit: a.commit + b.commit, best: a.best + b.best });
 const nums = (s: Sub): ForecastNumbers => ({ worst: Number(s.worst_case), commit: Number(s.commit_amount), best: Number(s.best_case) });
@@ -158,7 +158,7 @@ export async function teamForecast(db: Db, meId: string, managerId: string | und
   return {
     quarter, checkpoint, noteThreshold: Number(s.commit_gap_note_threshold), activityWindowDays: ACTIVITY_WINDOW_DAYS,
     manager: { id: target.id, name: target.name, role: target.role }, rollsUpTo, isMe: target.id === meId,
-    canSubmit: target.id === meId && ["manager", "vp"].includes(me.role) && !myCalls.some((c) => c.week === checkpoint),
+    canSubmit: target.id === meId && ["manager", "vp", "cro"].includes(me.role) && !myCalls.some((c) => c.week === checkpoint),
     reports, totals, myCalls, atRisk, deals,
   };
 }
@@ -195,7 +195,7 @@ export const teamForecastRoutes: FastifyPluginAsync<{ inContext: InContext; now:
         if (e instanceof TeamForecastError) return reply.code(e.status).send({ error: e.message });
         throw e;
       }
-      if (!["manager", "vp"].includes((await db.query("SELECT role FROM users WHERE id = app_user_id()")).rows[0]?.role)) {
+      if (!["manager", "vp", "cro"].includes((await db.query("SELECT role FROM users WHERE id = app_user_id()")).rows[0]?.role)) {
         return reply.code(403).send({ error: "Only managers and VPs submit a team call" });
       }
       const directIds = new Set(t.reports.map((r) => r.user.id));

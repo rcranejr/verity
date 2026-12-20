@@ -21,7 +21,7 @@ async function canEdit(db: Db, accountId: string) {
     `SELECT 1 FROM accounts a WHERE a.id = $1 AND (
        a.owner_id = app_user_id()
        OR EXISTS (SELECT 1 FROM account_team t WHERE t.account_id = a.id AND t.user_id = app_user_id())
-       OR app_user_role() IN ('manager','vp','revops','admin'))`, [accountId])).rowCount! > 0;
+       OR app_user_role() IN ('manager','vp','cro','cco','revops','admin'))`, [accountId])).rowCount! > 0;
 }
 
 /** Everything the cockpit shows for one account. Works with or without a plan: an account with no plan still has deals, evidence and signals. */

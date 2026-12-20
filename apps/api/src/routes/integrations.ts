@@ -89,7 +89,7 @@ export const integrationCallbackRoutes: FastifyPluginAsync<{ pool: pg.Pool; crm?
 };
 
 const importBody = z.object({
-  people: z.array(z.object({ crmOwnerId: z.string().min(1), role: z.enum(["rep", "manager", "vp", "revops", "admin"]), managerId: z.string().uuid().nullable().optional() })).min(1).max(500),
+  people: z.array(z.object({ crmOwnerId: z.string().min(1), role: z.enum(["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se", "csm"]), managerId: z.string().uuid().nullable().optional() })).min(1).max(500),
 });
 const stagesBody = z.object({ mapping: z.record(z.string(), z.string()) });
 

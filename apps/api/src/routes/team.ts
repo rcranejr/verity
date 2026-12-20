@@ -4,7 +4,7 @@ import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 
 const uuid = z.string().uuid();
-const LEADS = ["manager", "vp", "revops", "admin"];
+const LEADS = ["manager", "vp", "cro", "cco", "revops", "admin"];
 const DAY = 86_400_000;
 const techEdit = z.object({ status: z.enum(["verified", "claimed", "missing"]), detail: z.string().max(1000).nullable().optional() })
   .refine((b) => b.status !== "verified" || (b.detail ?? "").trim().length > 0, { message: "A verified item needs the buyer's words or the source" });

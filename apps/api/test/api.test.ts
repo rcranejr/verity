@@ -575,6 +575,23 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
     expect(w.customers.find((x: { id: string }) => x.id === acct).stage).toBe("discussed");
   });
 
+  it("a CRO sees the whole company and a Chief Customer Officer sees every customer", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const cro = (await admin.query("INSERT INTO users (tenant_id, email, name, role, sso_subject) VALUES ($1,'cro@example.com','cro1','cro','c1') RETURNING id", [s.tenantA])).rows[0].id;
+    const cco = (await admin.query("INSERT INTO users (tenant_id, email, name, role, sso_subject) VALUES ($1,'cco@example.com','cco1','cco','c2') RETURNING id", [s.tenantA])).rows[0].id;
+    await admin.query("UPDATE users SET sso_subject = 'sso-' || id::text WHERE id IN ($1, $2)", [cro, cco]);
+    await admin.end();
+    const t = (await app.inject({ url: "/home/org", headers: await asId(cro) })).json();
+    expect(t.scope).toBe("company");
+    expect((await app.inject({ url: "/deals", headers: await asId(cro) })).json().length)
+      .toBe((await app.inject({ url: "/deals", headers: await as("vp") })).json().length);
+    const w = (await app.inject({ url: "/csm/workbench", headers: await asId(cco) })).json();
+    expect(w.canPick).toBe(true);
+    expect(w.customers.some((x: { id: string }) => x.id === acct)).toBe(true);
+    expect((await app.inject({ method: "POST", url: `/customers/${acct}/renewal-stage`, headers: await asId(cco), payload: { stage: "terms_agreed" } })).statusCode).toBe(200);
+  });
+
   it("Today for leaders: a manager sees the team, a VP sees the company, a rep gets neither", async () => {
     const t = (await app.inject({ url: "/home/org", headers: await as("mgr1") })).json();
     expect(t.scope).toBe("team");

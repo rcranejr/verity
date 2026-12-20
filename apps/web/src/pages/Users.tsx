@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AdminUser, type Me, type Role } from "../api";
 import { Avatar, Pill } from "../components/ui";
 
-const ROLES: Role[] = ["rep", "manager", "vp", "revops", "admin", "se", "csm"];
+const ROLES: Role[] = ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se", "csm"];
+const ROLE_LABEL: Record<Role, string> = { rep: "Rep", manager: "Manager", vp: "VP", cro: "Chief Revenue Officer", cco: "Chief Customer Officer", revops: "RevOps", admin: "Admin", se: "Solutions engineer", csm: "Customer success" };
 
 export function Users({ me }: { me: Me }) {
   const qc = useQueryClient();
@@ -31,7 +32,7 @@ export function Users({ me }: { me: Me }) {
           <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Manager</th><th>Status</th><th></th></tr></thead>
           <tbody>{users.data?.map((u) => (
             <tr key={u.id}>
-              <td><span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Avatar name={u.name} /><b>{u.name}</b></span></td><td>{u.email}</td><td style={{ textTransform: "capitalize" }}>{u.role}</td>
+              <td><span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Avatar name={u.name} /><b>{u.name}</b></span></td><td>{u.email}</td><td>{ROLE_LABEL[u.role as Role] ?? u.role}</td>
               <td>{u.manager_id ? byId.get(u.manager_id) : "—"}</td>
               <td><Pill kind={u.active ? "verified" : "missing"}>{u.active ? "Active" : "Deactivated"}</Pill></td>
               <td>{u.id !== me.id && <button className="btn" style={{ padding: "6px 10px", fontSize: 13 }} onClick={() => toggle.mutate(u)}>{u.active ? "Deactivate" : "Reactivate"}</button>}</td>
@@ -43,7 +44,7 @@ export function Users({ me }: { me: Me }) {
         <h2 style={{ width: "100%" }}>Add a user</h2>
         <input aria-label="Name" placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         <input aria-label="Email" placeholder="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-        <select aria-label="Role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>{ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</select>
+        <select aria-label="Role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
         <select aria-label="Manager" value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}>
           <option value="">No manager</option>
           {users.data?.filter((u) => u.active && u.role !== "rep").map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}

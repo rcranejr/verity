@@ -6,8 +6,8 @@ import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { runwayFor } from "../momentum.js";
 
 const DAY = 86_400_000;
-const LEADS = ["manager", "vp", "revops", "admin"];
-const COMPANY = ["vp", "revops", "admin"];
+const LEADS = ["manager", "vp", "cro", "cco", "revops", "admin"];
+const COMPANY = ["vp", "cro", "cco", "revops", "admin"];
 const money = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : `$${Math.round(n / 1000)}K`);
 const first = (n: string) => n.split(" ")[0] ?? n;
 
@@ -85,7 +85,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
       const cur = fiscalQuarterOf(at, s.fiscal_year_start_month);
       const next = quarterBounds(cur.quarter === 4 ? cur.fiscalYear + 1 : cur.fiscalYear, cur.quarter === 4 ? 1 : cur.quarter + 1, s.fiscal_year_start_month);
       const q = req.query.period === "next" ? next : cur;
-      const sellers = people.filter((p) => p.role === "rep" || p.role === "manager" || p.role === "vp");
+      const sellers = people.filter((p) => p.role === "rep" || p.role === "manager" || p.role === "vp" || p.role === "cro");
       const ids = sellers.map((p) => p.id);
       const deals = await dealsFor(db, ids, q, at);
       const quota = Number((await db.query<{ v: string | null }>("SELECT sum(amount) AS v FROM quotas WHERE user_id = ANY($1::uuid[]) AND fiscal_year = $2 AND fiscal_quarter = $3",

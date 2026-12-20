@@ -6,7 +6,7 @@ import { Avatar, Icon } from "../components/ui";
 const DEMO: [string, string, string][] = [
   ["jordan@demo.verity", "Jordan Reyes", "Rep"], ["sam@demo.verity", "Sam Okafor", "Rep"], ["alex@demo.verity", "Alex Kim", "Manager"],
   ["morgan@demo.verity", "Morgan Ellis", "Solutions engineer"], ["avery@demo.verity", "Avery Brooks", "Customer success"],
-  ["chris@demo.verity", "Chris Hale", "VP"], ["admin@demo.verity", "Demo Admin", "Admin"],
+  ["chris@demo.verity", "Chris Hale", "VP"], ["taylor@demo.verity", "Taylor Grant", "CRO"], ["jamie@demo.verity", "Jamie Rivera", "Chief Customer Officer"], ["admin@demo.verity", "Demo Admin", "Admin"],
 ];
 
 /**

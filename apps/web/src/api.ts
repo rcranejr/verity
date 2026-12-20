@@ -28,7 +28,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export type Role = "rep" | "manager" | "vp" | "revops" | "admin" | "se" | "csm";
+export type Role = "rep" | "manager" | "vp" | "cro" | "cco" | "revops" | "admin" | "se" | "csm";
 export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null; demo?: { canRebuild: boolean; outdated: boolean } | null }
 export interface DealSummary { id: string; name: string; owner_name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean; is_won: boolean; truthScore: number; account_id?: string | null; rep_category?: Category | null; next_step?: string | null }
 export type QuestionStatus = "verified" | "claimed" | "missing" | "at_risk";

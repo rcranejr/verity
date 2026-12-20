@@ -14,7 +14,7 @@ import { buildCockpit } from "./cockpit.js";
 const uuid = z.string().uuid();
 const DAY = 86_400_000;
 const KINDS = ["role", "buying", "step", "calendar", "trigger", "measure", "proof", "objection"] as const;
-const LEADERS = ["manager", "vp", "revops", "admin"];
+const LEADERS = ["manager", "vp", "cro", "cco", "revops", "admin"];
 const STUDIO = ["revops", "admin"];
 
 // ------------------------------------------------------------------------------------------- the library
@@ -107,7 +107,7 @@ async function canEdit(db: Db, accountId: string) {
   return (await db.query(
     `SELECT 1 FROM accounts a WHERE a.id = $1 AND (a.owner_id = app_user_id()
        OR EXISTS (SELECT 1 FROM account_team t WHERE t.account_id = a.id AND t.user_id = app_user_id())
-       OR app_user_role() IN ('manager','vp','revops','admin'))`, [accountId])).rowCount! > 0;
+       OR app_user_role() IN ('manager','vp','cro','cco','revops','admin'))`, [accountId])).rowCount! > 0;
 }
 const roleOf = async (db: Db) => (await db.query<{ role: string }>("SELECT app_user_role()::text AS role")).rows[0]!.role;
 
