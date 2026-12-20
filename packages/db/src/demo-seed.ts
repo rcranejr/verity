@@ -534,6 +534,32 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     await pev(marcus, "share", null, "Kevin Wu", 26);
     await pev(kevin, "open", null, null, 20); await pev(kevin, "section", "value", null, 20); await pev(kevin, "section", "value", null, 4);
 
+    // Three more of Jordan's proposals at different points, so the Proposals page shows a spread.
+    const moreProposal = async (deal: string, amount: number, sentAgo: number | null, people: [string, string, string | null, number][],
+      events: [string, string, string | null, string | null, number][]) => {
+      const pid = (await db.query<{ id: string }>("INSERT INTO proposals (tenant_id, deal_id, created_by, created_at) VALUES ($1,$2,$3,$4) RETURNING id",
+        [tenantId, await dealId(deal), jordan, daysAgo((sentAgo ?? 2) + 2)])).rows[0]!.id;
+      await db.query("INSERT INTO proposal_lines (tenant_id, proposal_id, position, product, unit, qty, list_price, recurring) VALUES ($1,$2,0,'Routing platform','per year',1,$3,true)", [tenantId, pid, amount]);
+      if (sentAgo === null) return;
+      const vid = (await db.query<{ id: string }>(
+        "INSERT INTO proposal_versions (tenant_id, proposal_id, version, content, truth, account_name, sent_by, sent_at, format) VALUES ($1,$2,1,'{\"pending\": true}',40,$3,$4,$5,'one') RETURNING id",
+        [tenantId, pid, deal, jordan, daysAgo(sentAgo)])).rows[0]!.id;
+      const ids = new Map<string, string>();
+      for (const [name, title, by, ago] of people)
+        ids.set(name, (await db.query<{ id: string }>("INSERT INTO proposal_recipients (tenant_id, version_id, name, title, shared_by, created_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+          [tenantId, vid, name, title, by ? ids.get(by) : null, daysAgo(ago)])).rows[0]!.id);
+      for (const [who, kind, section, note, hoursAgo] of events)
+        await db.query("INSERT INTO proposal_events (tenant_id, version_id, recipient_id, kind, section, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+          [tenantId, vid, ids.get(who), kind, section, note, new Date(now.getTime() - hoursAgo * 3_600_000)]);
+    };
+    await moreProposal("Blue Mesa Freight", 220000, 12, [["Rosa Delgado", "COO", null, 12], ["Tom Becker", "Director of Fleet", "Rosa Delgado", 6]], [
+      ["Rosa Delgado", "open", null, null, 280], ["Rosa Delgado", "section", "waiting", null, 280], ["Rosa Delgado", "section", "value", null, 200],
+      ["Rosa Delgado", "share", null, "Tom Becker", 150], ["Tom Becker", "open", null, null, 140], ["Tom Becker", "section", "today_after", null, 140],
+      ["Tom Becker", "question", null, "Does it work with our Samsara trackers?", 130]]);
+    await moreProposal("Cascade Distributors", 240000, 4, [["Neil Patel", "VP Supply Chain", null, 4], ["Amy Shaw", "CFO", null, 4]], [
+      ["Neil Patel", "open", null, null, 80], ["Neil Patel", "section", "waiting", null, 80]]);
+    await moreProposal("Tidewater Cold Chain", 260000, null, [], []);
+
     await db.query("UPDATE account_initiatives SET created_at = $2 WHERE account_id = $1", [ridgeAcc, daysAgo(70)]);
     // Room to grow at Jordan's other accounts, for the territory map.
     for (const [name, unit, amount] of [["Halcyon Parts", "Aftermarket division", 320000], ["Kestrel Retail", "East region stores", 410000], ["Summit Grocers", "Distribution centers", 520000],

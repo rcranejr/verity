@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import type pg from "pg";
 import { z } from "zod";
+import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { DISCOUNT_LIMIT, SEND_LINE, SECTIONS, draftProposal, onePageFill, proposalFacts, resolveSections, type Format, type LayoutItem, type LibraryItem, type ProposalDraft, type ProposalInput } from "@verity/core";
 import { rewriteProposalSectionV1, type AiGateway } from "@verity/ai";
 import { audit, type Db } from "@verity/db";
@@ -261,11 +262,27 @@ export const proposalRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
       const out = [];
       for (const r of rows) {
         const v = (await view(db, r.id))!;
+        const a = v.activity;
+        // Where it is on the track: drafted, sent, opened, shared inside the buyer, questions asked.
+        const stage = !a ? 0 : a.feed.some((f) => f.kind === "question") ? 4 : a.recipients.some((r) => r.sharedBy) ? 3 : a.recipients.some((r) => r.opened) ? 2 : 1;
         out.push({ id: v.id, dealId: v.dealId, dealName: v.dealName, accountName: v.accountName, owner: v.owner, annual: v.draft.totals.annual, truth: v.draft.truth,
-          sent: v.activity ? { version: v.activity.version, sentAt: v.activity.sentAt, opens: v.activity.opens, people: v.activity.people } : null, move: v.activity?.moves[0]?.text ?? v.draft.fixes[0]?.title ?? null });
+          claims: v.draft.claims, stage,
+          sent: a ? { version: a.version, sentAt: a.sentAt, opens: a.opens, people: a.people } : null,
+          recipients: a?.recipients.map((r) => ({ name: r.name, title: r.title, sharedBy: r.sharedBy, opened: r.opened })) ?? [],
+          pages: a?.heat.map((h) => ({ key: h.key, name: h.name, reads: h.reads, who: h.who })) ?? [],
+          question: a?.feed.find((f) => f.kind === "question")?.what ?? null,
+          move: a?.moves[0]?.text ?? v.draft.fixes[0]?.title ?? null });
       }
-      const open = (await db.query("SELECT d.id, d.name, d.amount::float8 AS amount FROM deals d WHERE NOT d.is_closed AND d.owner_id = app_user_id() AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.deal_id = d.id) ORDER BY d.amount DESC")).rows;
-      return { proposals: out, startable: open };
+      const open = (await db.query<{ id: string; name: string; amount: number }>("SELECT d.id, d.name, d.amount::float8 AS amount FROM deals d WHERE NOT d.is_closed AND d.owner_id = app_user_id() AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.deal_id = d.id) ORDER BY d.amount DESC")).rows;
+      // Ready to draft: how much of the deal's case is already in the buyer's words, best first.
+      const truth = await truthForDeals(db, open.map((d) => d.id), await loadWeights(db), now());
+      const startable = open.map((d) => {
+        const t = truth.get(d.id)!;
+        const verified = t.questions.filter((x) => x.status === "verified").length;
+        const missing = t.questions.filter((x) => x.status === "missing").map((x) => x.key);
+        return { ...d, ready: t.score, verified, total: t.questions.length, missing: missing.slice(0, 2) };
+      }).sort((a, b) => b.ready - a.ready || b.amount - a.amount);
+      return { proposals: out, startable };
     }),
   );
 

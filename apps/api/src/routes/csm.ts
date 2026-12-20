@@ -11,7 +11,7 @@ const money = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1).re
 const first = (n: string | null) => (n ?? "").split(" ")[0] ?? "";
 
 /** One customer's pulse, gates and moves, from the profile, the promise ledger and outside signals. */
-async function customerView(db: Db, c: any, at: Date) {
+export async function customerView(db: Db, c: any, at: Date) {
   const promises = (await db.query<{ promise: string; today: string | null; status: "proven" | "delivered" | "at_risk" | "open"; source: string }>(
     "SELECT promise, today, status, source FROM customer_promises WHERE account_id = $1 ORDER BY position", [c.account_id])).rows;
   const outside = (await db.query<{ headline: string; occurred_at: Date; kind: string; person_name: string | null }>(

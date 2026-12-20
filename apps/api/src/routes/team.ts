@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
+import { customerView } from "./csm.js";
 
 const uuid = z.string().uuid();
 const LEADS = ["manager", "vp", "cro", "cco", "revops", "admin"];
@@ -166,13 +167,25 @@ export const teamRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
   );
 
   /** Customers the person can see: their book for a CSM, their team's customers for leaders. */
+  /** Every customer the user can see, each with its pulse (six parts), its own latest words and its promises. */
   app.get("/customers", (req) =>
-    inContext(req, async (db) => (await db.query(
-      `SELECT c.account_id AS id, a.name, c.arr, c.seats, c.renewal_date::text AS renewal_date, c.health_source, c.health_score, c.health_label, u.name AS csm_name,
-              (SELECT coalesce(sum(amount_at_risk), 0) FROM customer_promises p WHERE p.account_id = c.account_id AND p.status = 'at_risk') AS at_risk,
-              (SELECT coalesce(sum(value), 0) FROM expansion_signals e WHERE e.account_id = c.account_id AND e.status = 'open') AS expansion
-       FROM customer_profiles c JOIN accounts a ON a.id = c.account_id LEFT JOIN users u ON u.id = c.csm_id ORDER BY c.renewal_date NULLS LAST`)).rows
-      .map((r) => ({ ...r, arr: Number(r.arr), at_risk: Number(r.at_risk), expansion: Number(r.expansion) }))),
+    inContext(req, async (db) => {
+      const at = now();
+      const rows = (await db.query(
+        `SELECT c.*, c.renewal_date::text AS renewal_text, a.name, o.name AS ae_name, u.name AS csm_name FROM customer_profiles c JOIN accounts a ON a.id = c.account_id
+         LEFT JOIN users o ON o.id = a.owner_id LEFT JOIN users u ON u.id = c.csm_id ORDER BY c.renewal_date NULLS LAST`)).rows;
+      const out = [];
+      for (const r of rows) {
+        const v = await customerView(db, r, at);
+        const atRisk = (await db.query<{ v: string }>("SELECT coalesce(sum(amount_at_risk), 0) AS v FROM customer_promises WHERE account_id = $1 AND status = 'at_risk'", [r.account_id])).rows[0]!.v;
+        out.push({ id: v.id, name: v.name, arr: v.arr, renewalDate: v.renewalDate, daysToRenewal: v.daysToRenewal, stage: v.stage, csm: v.csm,
+          pulse: v.pulse, band: v.band, parts: v.parts.map((x) => ({ key: x.key, name: x.name, score: x.score, value: x.value })),
+          quote: r.sentiment_quote ? { text: r.sentiment_quote as string, source: (r.sentiment_source as string | null) ?? null, sentiment: r.sentiment as string | null } : null,
+          promises: { kept: v.promises.filter((x) => x.status === "proven" || x.status === "delivered").length, total: v.promises.length, statuses: v.promises.map((x) => x.status) },
+          atRisk: Number(atRisk), expansion: v.expansion.reduce((a, e) => a + e.value, 0) });
+      }
+      return out;
+    }),
   );
 
   /** One customer: the renewal three ways, the promise ledger, expansion signals, the team and the 4Vs. */

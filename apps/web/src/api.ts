@@ -208,7 +208,12 @@ export interface WorkbenchData {
     debrief_outcome: "landed" | "concern" | "objection" | null; debrief_note: string | null;
     items: { kind: "show" | "prove" | "skip"; title: string; why: string }[]; story: { words: string; who: string; capability: string; proof: string; moment: string }[] }[];
 }
-export interface CustomerRow { id: string; name: string; arr: number; seats: number | null; renewal_date: string | null; health_source: string | null; health_score: number | null; health_label: string | null; csm_name: string | null; at_risk: number; expansion: number }
+export interface CustomerRow {
+  id: string; name: string; arr: number; renewalDate: string | null; daysToRenewal: number | null; stage: string; csm: string | null;
+  pulse: number; band: "thriving" | "steady" | "watch" | "risk"; parts: { key: string; name: string; score: number; value: string }[];
+  quote: { text: string; source: string | null; sentiment: string | null } | null;
+  promises: { kept: number; total: number; statuses: string[] }; atRisk: number; expansion: number;
+}
 export interface CustomerData {
   id: string; name: string; arr: number; seats: number | null; customerSince: string | null; renewalDate: string | null; daysToRenewal: number | null;
   team: { ae: string | null; csm: string | null; se: string | null };
@@ -252,8 +257,13 @@ export interface ProposalView {
     heat: { key: string; name: string; reads: number; who: string[] }[]; feed: { when: string | null; what: string; kind: string }[]; moves: { text: string; to: string | null; kind: string }[] };
 }
 export interface ProposalList {
-  proposals: { id: string; dealId: string; dealName: string; accountName: string | null; owner: string; annual: number; truth: number; sent: { version: number; sentAt: string | null; opens: number; people: number } | null; move: string | null }[];
-  startable: { id: string; name: string; amount: number }[];
+  proposals: { id: string; dealId: string; dealName: string; accountName: string | null; owner: string; annual: number; truth: number;
+    claims: { said: number; ours: number; missing: number }; stage: number;
+    sent: { version: number; sentAt: string | null; opens: number; people: number } | null;
+    recipients: { name: string; title: string | null; sharedBy: string | null; opened: boolean }[];
+    pages: { key: string; name: string; reads: number; who: string[] }[];
+    question: string | null; move: string | null }[];
+  startable: { id: string; name: string; amount: number; ready: number; verified: number; total: number; missing: string[] }[];
 }
 export interface BuyerProposal {
   content: { format?: "one" | "full"; brand?: Brand; facts?: ProposalFacts; sections?: ResolvedSection[]; segs?: Record<string, { text: string }[]>;
