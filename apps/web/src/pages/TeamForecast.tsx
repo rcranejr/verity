@@ -160,7 +160,7 @@ export function TeamForecast() {
                 </tr>
               );
             })}
-            <tr style={{ background: "#f6f6f2" }}>
+            <tr style={{ background: "#f8fafc" }}>
               <td><b>Team total</b></td>
               <td style={{ fontVariantNumeric: "tabular-nums" }}><b>{trio(repTotal)}</b></td>
               <td style={{ fontVariantNumeric: "tabular-nums" }}><b>{trio(evTotal)}</b></td>
@@ -219,8 +219,8 @@ export function TeamForecast() {
 
         {tips.length > 0 && (
           <section className="card dark" style={{ flex: "1 1 300px", display: "flex", flexDirection: "column", gap: 12 }}>
-            <div className="lbl" style={{ color: "#9aa3ff" }}>Leader tip</div>
-            {tips.slice(0, 3).map((tip) => <div key={tip} style={{ fontSize: 14, lineHeight: 1.55, color: "#e4e6ee" }}>{tip}</div>)}
+            <div className="lbl" style={{ color: "#7fa1c9" }}>Leader tip</div>
+            {tips.slice(0, 3).map((tip) => <div key={tip} style={{ fontSize: 14, lineHeight: 1.55, color: "#e2e8f0" }}>{tip}</div>)}
             <Link to="/coaching" className="btn" style={{ alignSelf: "flex-start" }}>Open 1:1 prep (Manager Hub, soon)</Link>
           </section>
         )}
@@ -280,9 +280,9 @@ export function TeamForecast() {
 function Tile({ label, n, sub, color, dark }: { label: string; n: Numbers | null; sub?: string; color?: string; dark?: boolean }) {
   return (
     <div className={`card${dark ? " dark" : ""}`}>
-      <div className="lbl" style={dark ? { color: "#9aa3ff" } : undefined}>{label}</div>
+      <div className="lbl" style={dark ? { color: "#7fa1c9" } : undefined}>{label}</div>
       <div className="big" style={{ color: dark ? "#fff" : color }}>{n ? moneyK(n.commit) : "—"}</div>
-      <div className="note" style={dark ? { color: "#c9ccd6" } : undefined}>{n ? `Worst ${moneyK(n.worst)} · best ${moneyK(n.best)}` : ""}{sub ? <>{n ? <br /> : null}{sub}</> : null}</div>
+      <div className="note" style={dark ? { color: "#cbd5e1" } : undefined}>{n ? `Worst ${moneyK(n.worst)} · best ${moneyK(n.best)}` : ""}{sub ? <>{n ? <br /> : null}{sub}</> : null}</div>
     </div>
   );
 }

@@ -53,16 +53,16 @@ export function ProposalPages({ brand, format, facts, sections, segs, highlight,
         if (s.layout === "chart") {
           const max = Math.max(...w.points, 1); const pts = w.points.map((p, i) => `${10 + i * 116},${96 - (p / max) * 80}`).join(" ");
           return wrap(s, <div className="pdark"><svg viewBox="0 0 600 110" width="100%" role="img" aria-label={`Money lost climbs to ${w.byClose ? m(w.byClose) : m(max)}`}>
-            <polyline points={pts} fill="none" stroke="#FF8A70" strokeWidth="4" strokeLinecap="round" />
-            <line x1={10 + w.todayIndex * 116} y1="4" x2={10 + w.todayIndex * 116} y2="106" stroke="#4A5060" strokeDasharray="4 4" />
-            <text x={14 + w.todayIndex * 116} y="104" fill="#B8BCC8" fontSize="12">today</text>
+            <polyline points={pts} fill="none" stroke="#FCA5A5" strokeWidth="4" strokeLinecap="round" />
+            <line x1={10 + w.todayIndex * 116} y1="4" x2={10 + w.todayIndex * 116} y2="106" stroke="#475569" strokeDasharray="4 4" />
+            <text x={14 + w.todayIndex * 116} y="104" fill="#CBD5E1" fontSize="12">today</text>
           </svg><div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-            <div><div className="pn" style={{ fontSize: 30, color: "#FF8A70" }}><span className={hl(w.kind)}>{m(w.weekly)}</span></div><div className="pdim">lost every week</div></div>
+            <div><div className="pn" style={{ fontSize: 30, color: "#FCA5A5" }}><span className={hl(w.kind)}>{m(w.weekly)}</span></div><div className="pdim">lost every week</div></div>
             {w.byClose !== null && <div><div className="pn" style={{ fontSize: 30 }}>{m(w.byClose)}</div><div className="pdim">lost by {w.closeLabel}</div></div>}
           </div></div>);
         }
         return wrap(s, <div className="pdark" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 28 }}>
-          <div><div className="pk" style={{ color: "#F2A897" }}>Cost of waiting</div><div className="pn" style={{ fontSize: 42, color: "#FF8A70" }}><span className={hl(w.kind)}>{m(w.weekly)}</span></div><div className="pdim">lost every week</div></div>
+          <div><div className="pk" style={{ color: "#FCA5A5" }}>Cost of waiting</div><div className="pn" style={{ fontSize: 42, color: "#FCA5A5" }}><span className={hl(w.kind)}>{m(w.weekly)}</span></div><div className="pdim">lost every week</div></div>
           {w.sinceFirstMet !== null && <div><div className="pn" style={{ fontSize: 28 }}>{m(w.sinceFirstMet)}</div><div className="pdim">lost since we first met{w.firstMet ? ` in ${w.firstMet}` : ""}</div></div>}
           {w.byClose !== null && <div><div className="pn" style={{ fontSize: 28 }}>{m(w.byClose)}</div><div className="pdim">lost by {w.closeLabel}</div></div>}
         </div>);
@@ -70,9 +70,9 @@ export function ProposalPages({ brand, format, facts, sections, segs, highlight,
       case "today_after":
         if (!f.today.length && !f.after.length) return wrap(s, prose(s));
         return wrap(s, <div className="pta">
-          <div className="pbad"><div className="pk" style={{ color: "#A3361F" }}>Today</div>{f.today.map((t, i) => <div key={i} className="pline">{big(t.value, t.kind)}</div>)}</div>
+          <div className="pbad"><div className="pk" style={{ color: "#B91C1C" }}>Today</div>{f.today.map((t, i) => <div key={i} className="pline">{big(t.value, t.kind)}</div>)}</div>
           <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" style={{ alignSelf: "center" }}><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="var(--b)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          <div className="pgood"><div className="pk" style={{ color: "#1F7A4D" }}>After</div>{f.after.map((t, i) => <div key={i} className="pline">{big(t.value, t.kind)}</div>)}</div>
+          <div className="pgood"><div className="pk" style={{ color: "#0F766E" }}>After</div>{f.after.map((t, i) => <div key={i} className="pline">{big(t.value, t.kind)}</div>)}</div>
         </div>);
       case "solution":
         if (!f.solution.length) return wrap(s, prose(s));
@@ -87,12 +87,12 @@ export function ProposalPages({ brand, format, facts, sections, segs, highlight,
         if (s.layout === "quote" && v.quote) return wrap(s, <div className="pbigq"><span className={hl("said")}>"{v.quote.text}"</span><div className="pdim2">{v.quote.who}</div></div>);
         if (s.layout === "chart" && f.roi) {
           const max = Math.max(...f.roi.drivers.map((d) => d.amount), v.investment, 1);
-          return wrap(s, <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{[...f.roi.drivers.map((d) => ({ l: d.label, a: d.amount, c: d.kind === "said" ? "#1F9D63" : "#F2B544", k: d.kind as Kind })), { l: "Investment", a: v.investment, c: "#B3261E", k: undefined as Kind }].map((d) => (
+          return wrap(s, <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{[...f.roi.drivers.map((d) => ({ l: d.label, a: d.amount, c: d.kind === "said" ? "#0D9488" : "#F59E0B", k: d.kind as Kind })), { l: "Investment", a: v.investment, c: "#B91C1C", k: undefined as Kind }].map((d) => (
             <div key={d.l} className="pbar"><span>{d.l}</span><div><div style={{ width: `${Math.max(3, (d.a / max) * 100)}%`, background: d.c }} /></div><b className={hl(d.k)}>{m(d.a)}</b></div>))}</div>);
         }
         return wrap(s, <div className="pval">
           <div className="pbox"><svg viewBox="0 0 300 70" width="100%" preserveAspectRatio="none" role="img" aria-label={`Value ${m(v.total)} a year against an investment of ${m(v.investment)}`}>
-            <rect x="0" y="4" width="300" height="26" rx="6" fill="#1F9D63" /><rect x="0" y="40" width={Math.max(6, (v.investment / v.total) * 300)} height="26" rx="6" fill="var(--b)" /></svg>
+            <rect x="0" y="4" width="300" height="26" rx="6" fill="#0D9488" /><rect x="0" y="40" width={Math.max(6, (v.investment / v.total) * 300)} height="26" rx="6" fill="var(--b)" /></svg>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span><b className="pn" style={{ fontSize: 20 }}><span className={hl(v.kind)}>{m(v.total)}</span></b> value a year</span><span><b className="pn" style={{ fontSize: 20 }}>{v.investmentIsInitial ? "~" : ""}{m(v.investment)}</b> investment</span></div></div>
           <div className="psoftbox">{v.paybackMonths !== null && <div><div className="pn" style={{ fontSize: 30, color: "var(--b)" }}>{v.paybackMonths}</div><div className="pdim2">months to pay back</div></div>}
             {v.yearOneMultiple !== null && <div><div className="pn" style={{ fontSize: 30, color: "var(--b)" }}>{v.yearOneMultiple}×</div><div className="pdim2">return in year one</div></div>}
@@ -101,34 +101,34 @@ export function ProposalPages({ brand, format, facts, sections, segs, highlight,
       }
       case "why_now": {
         const w = f.whyNow; if (!w) return wrap(s, prose(s));
-        if (s.layout === "numbers") return wrap(s, <div className="p3">{w.weekly !== null && <div className="pbad"><div className="pn" style={{ fontSize: 28, color: "#A3361F" }}>{m(w.weekly)}</div><div>lost every week</div></div>}
-          {w.sinceFirstMet !== null && <div className="pbad"><div className="pn" style={{ fontSize: 28, color: "#A3361F" }}>{m(w.sinceFirstMet)}</div><div>lost since we first met</div></div>}
-          {w.byClose !== null && <div className="pbad"><div className="pn" style={{ fontSize: 28, color: "#A3361F" }}>{m(w.byClose)}</div><div>lost by the go-ahead date</div></div>}</div>);
+        if (s.layout === "numbers") return wrap(s, <div className="p3">{w.weekly !== null && <div className="pbad"><div className="pn" style={{ fontSize: 28, color: "#B91C1C" }}>{m(w.weekly)}</div><div>lost every week</div></div>}
+          {w.sinceFirstMet !== null && <div className="pbad"><div className="pn" style={{ fontSize: 28, color: "#B91C1C" }}>{m(w.sinceFirstMet)}</div><div>lost since we first met</div></div>}
+          {w.byClose !== null && <div className="pbad"><div className="pn" style={{ fontSize: 28, color: "#B91C1C" }}>{m(w.byClose)}</div><div>lost by the go-ahead date</div></div>}</div>);
         const n = w.events.length; const x = (i: number) => 80 + (i * 540) / Math.max(1, n - 1); const ti = w.events.findIndex((e) => e.when === "today");
         return wrap(s, <><svg viewBox="0 0 700 120" width="100%" role="img" aria-label={`Timeline: ${w.events.map((e) => `${e.label} ${e.date}`).join(", ")}`}>
-          <line x1="80" y1="56" x2="620" y2="56" stroke="#D5D6CF" strokeWidth="4" strokeLinecap="round" /><line x1="80" y1="56" x2={x(ti)} y2="56" stroke="var(--b)" strokeWidth="4" strokeLinecap="round" />
-          {w.events.map((e, i) => <g key={i}><circle cx={x(i)} cy="56" r={e.when === "today" ? 10 : 8} fill={e.when === "today" ? "#fff" : e.when === "past" ? "var(--b)" : i === n - 1 ? "#B3261E" : "#D98A00"} stroke={e.when === "today" ? "var(--b)" : "none"} strokeWidth="4" />
-            <text x={x(i)} y="32" textAnchor="middle" fontSize="13" fontWeight="700" fill="#15171C">{e.date}</text>
-            <text x={x(i)} y="88" textAnchor="middle" fontSize="11.5" fill="#5C6068">{e.label.length > 22 ? `${e.label.slice(0, 21)}…` : e.label}</text></g>)}
-        </svg>{w.weekly !== null && <div className="p3"><div className="pbad"><div className="pn" style={{ fontSize: 26, color: "#A3361F" }}>{m(w.weekly)}</div><div>lost every week</div></div>
-          {w.sinceFirstMet !== null && <div className="pbad"><div className="pn" style={{ fontSize: 26, color: "#A3361F" }}>{m(w.sinceFirstMet)}</div><div>lost since we first met</div></div>}
-          {w.byClose !== null && <div className="pbad"><div className="pn" style={{ fontSize: 26, color: "#A3361F" }}>{m(w.byClose)}</div><div>lost by the go-ahead date</div></div>}</div>}</>);
+          <line x1="80" y1="56" x2="620" y2="56" stroke="#CBD5E1" strokeWidth="4" strokeLinecap="round" /><line x1="80" y1="56" x2={x(ti)} y2="56" stroke="var(--b)" strokeWidth="4" strokeLinecap="round" />
+          {w.events.map((e, i) => <g key={i}><circle cx={x(i)} cy="56" r={e.when === "today" ? 10 : 8} fill={e.when === "today" ? "#fff" : e.when === "past" ? "var(--b)" : i === n - 1 ? "#B91C1C" : "#D97706"} stroke={e.when === "today" ? "var(--b)" : "none"} strokeWidth="4" />
+            <text x={x(i)} y="32" textAnchor="middle" fontSize="13" fontWeight="700" fill="#0A1D33">{e.date}</text>
+            <text x={x(i)} y="88" textAnchor="middle" fontSize="11.5" fill="#64748B">{e.label.length > 22 ? `${e.label.slice(0, 21)}…` : e.label}</text></g>)}
+        </svg>{w.weekly !== null && <div className="p3"><div className="pbad"><div className="pn" style={{ fontSize: 26, color: "#B91C1C" }}>{m(w.weekly)}</div><div>lost every week</div></div>
+          {w.sinceFirstMet !== null && <div className="pbad"><div className="pn" style={{ fontSize: 26, color: "#B91C1C" }}>{m(w.sinceFirstMet)}</div><div>lost since we first met</div></div>}
+          {w.byClose !== null && <div className="pbad"><div className="pn" style={{ fontSize: 26, color: "#B91C1C" }}>{m(w.byClose)}</div><div>lost by the go-ahead date</div></div>}</div>}</>);
       }
       case "roi": {
         const r = f.roi; if (!r) return wrap(s, prose(s));
         const use = r.drivers.filter((d) => !conservative || d.kind === "said");
         const total = use.reduce((a, d) => a + d.amount, 0); const net = total - r.investment;
         const scale = 160 / Math.max(total, r.investment, 1); let acc = 0;
-        const bars = [...use.map((d) => { const y = 180 - (acc + d.amount) * scale; acc += d.amount; return { l: d.label, v: m(d.amount), y, h: d.amount * scale, c: d.kind === "said" ? "#1F9D63" : "#F2B544" }; }),
-          { l: "Investment", v: `−${m(r.investment)}`, y: 180 - total * scale, h: r.investment * scale, c: "#B3261E" }, { l: "Net a year", v: m(net), y: 180 - Math.max(net, 0) * scale, h: Math.max(net, 0) * scale, c: "var(--b)" }];
+        const bars = [...use.map((d) => { const y = 180 - (acc + d.amount) * scale; acc += d.amount; return { l: d.label, v: m(d.amount), y, h: d.amount * scale, c: d.kind === "said" ? "#0D9488" : "#F59E0B" }; }),
+          { l: "Investment", v: `−${m(r.investment)}`, y: 180 - total * scale, h: r.investment * scale, c: "#B91C1C" }, { l: "Net a year", v: m(net), y: 180 - Math.max(net, 0) * scale, h: Math.max(net, 0) * scale, c: "var(--b)" }];
         const w = 600 / bars.length;
         const roi3 = conservative ? r.confirmedOnly.roi3 : r.roi3; const pb = conservative ? r.confirmedOnly.paybackMonths : r.paybackMonths;
         return wrap(s, <>
           {r.drivers.some((d) => d.kind !== "said") && <div className="pseg no-print">{[["With our estimates", false], ["Confirmed by you only", true]].map(([l, c]) => <button key={String(l)} aria-pressed={conservative === c} onClick={(e) => { e.stopPropagation(); setConservative(c as boolean); }}>{l as string}</button>)}</div>}
           <svg viewBox="0 0 620 210" width="100%" role="img" aria-label={`Value adds up to ${m(total)} a year, less ${m(r.investment)} investment, ${m(net)} net`}>
             {bars.map((b, i) => <g key={b.l}><rect x={10 + i * w} y={b.y} width={w - 22} height={Math.max(2, b.h)} rx="6" fill={b.c} />
-              <text x={10 + i * w + (w - 22) / 2} y={b.y - 8} textAnchor="middle" fontSize="14" fontWeight="700" fill="#15171C">{b.v}</text>
-              <text x={10 + i * w + (w - 22) / 2} y="204" textAnchor="middle" fontSize="11" fill="#5C6068">{b.l.length > 18 ? `${b.l.slice(0, 17)}…` : b.l}</text></g>)}
+              <text x={10 + i * w + (w - 22) / 2} y={b.y - 8} textAnchor="middle" fontSize="14" fontWeight="700" fill="#0A1D33">{b.v}</text>
+              <text x={10 + i * w + (w - 22) / 2} y="204" textAnchor="middle" fontSize="11" fill="#64748B">{b.l.length > 18 ? `${b.l.slice(0, 17)}…` : b.l}</text></g>)}
           </svg>
           <div>{r.drivers.map((d) => <div key={d.label} className="pdrv"><b>{d.label}</b><span className="pdim2">{d.kind === "said" ? "Agreed with your team" : "Our estimate"}</span><b className={hl(d.kind)}>{m(d.amount)}</b></div>)}</div>
           <div className="p3">{roi3 !== null && <div className="psoft"><div className="pn" style={{ fontSize: 26, color: "var(--b)" }}>{roi3}%</div><div>3-year ROI</div></div>}
@@ -147,9 +147,9 @@ export function ProposalPages({ brand, format, facts, sections, segs, highlight,
           <table className="ptab"><thead><tr><th>Product</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>{"A year"}</th></tr></thead>
             <tbody>{p.lines.map((l) => <tr key={l.product}><td><b>{l.product}</b>{l.unit && <div className="pdim2">{l.unit}</div>}</td><td style={{ textAlign: "right" }}>{l.qty.toLocaleString("en-US")}</td><td style={{ textAlign: "right", fontWeight: 700 }}>${l.net.toLocaleString("en-US")}{l.recurring ? "" : " once"}</td></tr>)}
               <tr><td><b>Total a year</b></td><td /><td style={{ textAlign: "right" }} className="pn">{m(p.annual)}</td></tr></tbody></table>
-          {p.years.some((y) => y.value) && <div className="p3">{p.years.map((y) => <div key={y.label} className="pbox"><div className="pk">{y.label}</div><div className="pn" style={{ fontSize: 22 }}>{m(y.cost)}</div><div style={{ color: "#1F7A4D", fontWeight: 600, fontSize: 12 }}>returns {m(y.value)}</div></div>)}</div>}
+          {p.years.some((y) => y.value) && <div className="p3">{p.years.map((y) => <div key={y.label} className="pbox"><div className="pk">{y.label}</div><div className="pn" style={{ fontSize: 22 }}>{m(y.cost)}</div><div style={{ color: "#0F766E", fontWeight: 600, fontSize: 12 }}>returns {m(y.value)}</div></div>)}</div>}
           {p.phased && <div className="pphase"><div className="pfirst"><div className="pk" style={{ color: "var(--b)" }}>Step 1 · Prove the value</div><div className="pn" style={{ fontSize: 22 }}>{m(p.phased.price)} · {p.phased.days} days</div><div className="pdim2">{p.phased.scope ? `${p.phased.scope}. ` : ""}Credited in full to year one.</div></div>
-            <div className="psecond"><div className="pk" style={{ color: "#9AA3FF" }}>Step 2 · Realize the value</div><div className="pn" style={{ fontSize: 22 }}>{m(p.phased.annual)} a year</div><div style={{ color: "#D8DAE2", fontSize: 13 }}>The full rollout, once step 1 hits the agreed results.</div></div></div>}
+            <div className="psecond"><div className="pk" style={{ color: "#7FA1C9" }}>Step 2 · Realize the value</div><div className="pn" style={{ fontSize: 22 }}>{m(p.phased.annual)} a year</div><div style={{ color: "#CBD5E1", fontSize: 13 }}>The full rollout, once step 1 hits the agreed results.</div></div></div>}
         </>);
       }
       case "plan": {
@@ -177,18 +177,18 @@ export function ProposalPages({ brand, format, facts, sections, segs, highlight,
   }
   const cover = shown.find((s) => s.key === "cover");
   const rest = shown.filter((s) => s.key !== "cover");
-  const coverBg = brand.coverStyle === "dark" ? "#15171C" : brand.coverStyle === "brand" ? "var(--b)" : "#fff";
+  const coverBg = brand.coverStyle === "dark" ? "#0A1D33" : brand.coverStyle === "brand" ? "var(--b)" : "#fff";
   const light = brand.coverStyle !== "light";
   return (
     <div className="pdoc" style={vars}>
       {cover && (
-        <div className={`ppage cover${selected === "cover" ? " sel" : ""}`} data-section="cover" style={{ background: coverBg, color: light ? "#fff" : "#15171C", cursor: onSelect ? "pointer" : undefined }} onClick={onSelect ? () => onSelect("cover") : undefined}>
+        <div className={`ppage cover${selected === "cover" ? " sel" : ""}`} data-section="cover" style={{ background: coverBg, color: light ? "#fff" : "#0A1D33", cursor: onSelect ? "pointer" : undefined }} onClick={onSelect ? () => onSelect("cover") : undefined}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><Logo light={light} /><span style={{ fontSize: 13, opacity: .75 }}>{facts.dateLabel}</span></div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}><div className="pk" style={{ color: light ? "#C9CEFF" : "var(--b)" }}>Proposal for {facts.accountName}</div><h1 className="ptitle" style={{ fontSize: 46 }}>{cover.heading ?? facts.title}</h1></div>
-          <div className="p3" style={{ borderTop: `1px solid ${light ? "rgba(255,255,255,.25)" : "#E4E4DE"}`, paddingTop: 20 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}><div className="pk" style={{ color: light ? "#99F6E4" : "var(--b)" }}>Proposal for {facts.accountName}</div><h1 className="ptitle" style={{ fontSize: 46 }}>{cover.heading ?? facts.title}</h1></div>
+          <div className="p3" style={{ borderTop: `1px solid ${light ? "rgba(255,255,255,.25)" : "#E2E8F0"}`, paddingTop: 20 }}>
             {facts.value && <div><div className="pn" style={{ fontSize: 32 }}>{m(facts.value.total)}</div><div style={{ opacity: .75, fontSize: 13 }}>value a year</div></div>}
             {facts.roi?.paybackMonths != null && <div><div className="pn" style={{ fontSize: 32 }}>{facts.roi.paybackMonths} mo</div><div style={{ opacity: .75, fontSize: 13 }}>payback</div></div>}
-            {facts.waiting && <div><div className="pn" style={{ fontSize: 32, color: light ? "#FF8A70" : "#B3261E" }}>{m(facts.waiting.weekly)}</div><div style={{ opacity: .75, fontSize: 13 }}>lost each week of waiting</div></div>}
+            {facts.waiting && <div><div className="pn" style={{ fontSize: 32, color: light ? "#FCA5A5" : "#B91C1C" }}>{m(facts.waiting.weekly)}</div><div style={{ opacity: .75, fontSize: 13 }}>lost each week of waiting</div></div>}
           </div>
           {facts.preparedFor && <div style={{ fontSize: 13, opacity: .75 }}>For {facts.preparedFor}</div>}
         </div>

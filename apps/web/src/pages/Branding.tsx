@@ -61,7 +61,7 @@ export function Branding() {
       <div className="row">
         <section className="card panel" style={{ flex: "1 1 340px", maxWidth: 420, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}><span className="lbl">Logo</span>
-            <div style={{ height: 90, border: "2px dashed var(--line)", borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: "#fafaf7" }}>
+            <div style={{ height: 90, border: "2px dashed var(--line)", borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: "#f8fafc" }}>
               {b.logo ? <img src={b.logo} alt="Your logo" style={{ maxHeight: 60, maxWidth: "80%", objectFit: "contain" }} /> : <span className="note">No logo yet. Your company name shows instead.</span>}
             </div>
             <div style={{ display: "flex", gap: 8 }}>
@@ -74,7 +74,7 @@ export function Branding() {
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}><span className="lbl">Main color</span>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {COLORS.map(([n, c]) => <button key={c} aria-label={n} aria-pressed={b.mainColor.toLowerCase() === c.toLowerCase()} onClick={() => setB({ ...b, mainColor: c })}
-                style={{ width: 40, height: 40, borderRadius: 10, background: c, border: "2px solid #fff", boxShadow: `0 0 0 ${b.mainColor.toLowerCase() === c.toLowerCase() ? 3 : 1}px #15171c` }} />)}
+                style={{ width: 40, height: 40, borderRadius: 10, background: c, border: "2px solid #fff", boxShadow: `0 0 0 ${b.mainColor.toLowerCase() === c.toLowerCase() ? 3 : 1}px #0a1d33` }} />)}
               <input aria-label="Hex color" value={b.mainColor} onChange={(e) => setB({ ...b, mainColor: e.target.value })} style={{ width: 110 }} />
             </div>
             {!/^#[0-9A-Fa-f]{6}$/.test(b.mainColor) && <span className="error">Use a 6-digit hex code, like #3442B8.</span>}

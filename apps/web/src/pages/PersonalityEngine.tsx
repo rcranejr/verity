@@ -4,10 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ClassificationQueue, type EngineData } from "../api";
 import { Skeleton } from "../components/ui";
 
-const LAYER: Record<string, [string, string]> = { base: ["#f1f1ec", "#5c6068"], yours: ["#eceefc", "#3442b8"] };
+const LAYER: Record<string, [string, string]> = { base: ["#f1f5f9", "#64748b"], yours: ["#eef3f9", "#0f2a4a"] };
 const ST: Record<string, { name: string; bg: string; fg: string }> = {
-  confirmed: { name: "Confirmed", bg: "#e7f4ec", fg: "#1f7a4d" }, expected: { name: "Expected", bg: "#eceefc", fg: "#3442b8" },
-  unknown: { name: "Unknown", bg: "#fff3d6", fg: "#8a5a00" }, different: { name: "Different here", bg: "#fbe7e2", fg: "#a3361f" },
+  confirmed: { name: "Confirmed", bg: "#ccfbf1", fg: "#0f766e" }, expected: { name: "Expected", bg: "#eef3f9", fg: "#0f2a4a" },
+  unknown: { name: "Unknown", bg: "#fef3c7", fg: "#92400e" }, different: { name: "Different here", bg: "#fee2e2", fg: "#b91c1c" },
 };
 const KIND: Record<string, string> = { role: "Buying group", buying: "How they buy", step: "Deal step", calendar: "Calendar", trigger: "Trigger", measure: "Measure", proof: "Proof", objection: "Objection" };
 const USES: [string, string][] = [["all", "All"], ["missing", "What’s missing"], ["sprint", "Signal Sprint"], ["forecast", "Forecast"], ["today", "Today"], ["proposal", "Proposals"]];
@@ -34,10 +34,10 @@ export function PersonalityEngine() {
   const rows = d.traits.filter((t) => use === "all" || t.uses.includes(use));
   const b = d.benchmarks;
   const stages = [
-    { n: 1, name: "Classify", color: "#3442b8", big: d.node?.name ?? "Not placed", text: d.classification ? `${d.classification.confirmed_by ? "Confirmed by a person" : `${d.classification.confidence}% sure`}, from ${d.classification.clues.length} clue${d.classification.clues.length === 1 ? "" : "s"}: CRM industry, name, website and the plan.` : "" },
-    { n: 2, name: "Inherit", color: "#7c8cff", big: `${d.inherited.total} traits`, text: d.inherited.byLevel.map((l) => `${l.n} from ${l.name}`).join(", ") + (d.inherited.yours ? `, ${d.inherited.yours} your team added` : "") },
-    { n: 3, name: "Resolve", color: "#1f9d63", big: `${d.states.confirmed ?? 0} confirmed`, text: `${d.states.expected ?? 0} expected, ${d.states.unknown ?? 0} unknown, ${d.states.different ?? 0} different here. Only buyer evidence confirms a trait.` },
-    { n: 4, name: "Apply", color: "#d98a00", big: `${d.moves.length + d.warnings.length + d.traits.filter((t) => t.kind === "trigger").length} changes`,
+    { n: 1, name: "Classify", color: "#0f2a4a", big: d.node?.name ?? "Not placed", text: d.classification ? `${d.classification.confirmed_by ? "Confirmed by a person" : `${d.classification.confidence}% sure`}, from ${d.classification.clues.length} clue${d.classification.clues.length === 1 ? "" : "s"}: CRM industry, name, website and the plan.` : "" },
+    { n: 2, name: "Inherit", color: "#2dd4bf", big: `${d.inherited.total} traits`, text: d.inherited.byLevel.map((l) => `${l.n} from ${l.name}`).join(", ") + (d.inherited.yours ? `, ${d.inherited.yours} your team added` : "") },
+    { n: 3, name: "Resolve", color: "#0d9488", big: `${d.states.confirmed ?? 0} confirmed`, text: `${d.states.expected ?? 0} expected, ${d.states.unknown ?? 0} unknown, ${d.states.different ?? 0} different here. Only buyer evidence confirms a trait.` },
+    { n: 4, name: "Apply", color: "#d97706", big: `${d.moves.length + d.warnings.length + d.traits.filter((t) => t.kind === "trigger").length} changes`,
       text: `${d.moves.length} move${d.moves.length === 1 ? "" : "s"} in What’s missing, ${d.warnings.length} warning${d.warnings.length === 1 ? "" : "s"}, signal ranking and proposal measures.` },
   ];
   return (
@@ -49,7 +49,7 @@ export function PersonalityEngine() {
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <label className="note" htmlFor="acct">Account</label>
-          <select id="acct" value={firstId} onChange={(e) => nav(`/admin/personality/${e.target.value}`)} style={{ font: "inherit", fontSize: 14, padding: "8px 10px", borderRadius: 9, border: "1px solid #d9dad3" }}>
+          <select id="acct" value={firstId} onChange={(e) => nav(`/admin/personality/${e.target.value}`)} style={{ font: "inherit", fontSize: 14, padding: "8px 10px", borderRadius: 9, border: "1px solid #cbd5e1" }}>
             {(accounts.data?.accounts ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
           <Link to={`/accounts/${firstId}`} className="btn">Open the account</Link>
@@ -69,9 +69,9 @@ export function PersonalityEngine() {
       <div className="row" style={{ alignItems: "flex-start" }}>
         <section className="card" style={{ flex: "1 1 320px", maxWidth: 420, display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="card-head" style={{ marginBottom: 0 }}><h2>Why {d.node ? `a ${d.node.name.toLowerCase()}` : "not placed"}</h2>
-            {d.classification && <span className="pill" style={{ background: d.classification.confidence >= 70 ? "#e7f4ec" : "#fff3d6", color: d.classification.confidence >= 70 ? "#1f7a4d" : "#8a5a00" }}>{d.classification.confirmed_by ? "Confirmed" : `${d.classification.confidence}% sure`}</span>}</div>
+            {d.classification && <span className="pill" style={{ background: d.classification.confidence >= 70 ? "#ccfbf1" : "#fef3c7", color: d.classification.confidence >= 70 ? "#0f766e" : "#92400e" }}>{d.classification.confirmed_by ? "Confirmed" : `${d.classification.confidence}% sure`}</span>}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 13 }}>
-            {d.chain.map((c, i) => <span key={c.id} style={{ display: "flex", gap: 6, alignItems: "center" }}>{i > 0 && "›"}<span className="pill" style={{ background: i === d.chain.length - 1 ? "#eceefc" : "#f1f1ec", color: i === d.chain.length - 1 ? "#3442b8" : "#5c6068" }}>{c.name}</span></span>)}
+            {d.chain.map((c, i) => <span key={c.id} style={{ display: "flex", gap: 6, alignItems: "center" }}>{i > 0 && "›"}<span className="pill" style={{ background: i === d.chain.length - 1 ? "#eef3f9" : "#f1f5f9", color: i === d.chain.length - 1 ? "#0f2a4a" : "#64748b" }}>{c.name}</span></span>)}
           </div>
           {[["CRM industry", d.account.industry], ["Employees", d.account.employees?.toLocaleString() ?? null], ["Size", d.account.size_value?.toLocaleString() ?? null], ["Website", d.account.website]]
             .filter(([, v]) => v).map(([k, v]) => <div key={k} style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: 8, fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 7 }}><span className="note">{k}</span><span>{v}</span></div>)}
@@ -104,7 +104,7 @@ export function PersonalityEngine() {
       <div className="row" style={{ alignItems: "flex-start" }}>
         <section className="card" style={{ flex: "1 1 420px", display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="card-head" style={{ marginBottom: 0 }}><h2>Benchmarks{d.node ? ` · ${d.node.name.toLowerCase()}s` : ""}</h2>
-            {b && <span className="pill" style={{ background: b.source === "yours" ? "#e7f4ec" : "#f1f1ec", color: b.source === "yours" ? "#1f7a4d" : "#5c6068" }}>{b.source === "yours" ? "Your closed deals" : "Verity research"}</span>}</div>
+            {b && <span className="pill" style={{ background: b.source === "yours" ? "#ccfbf1" : "#f1f5f9", color: b.source === "yours" ? "#0f766e" : "#64748b" }}>{b.source === "yours" ? "Your closed deals" : "Verity research"}</span>}</div>
           {b ? (
             <>
               <div className="note">{b.note}</div>
@@ -119,7 +119,7 @@ export function PersonalityEngine() {
               {d.norms.note && <div className="note">{d.norms.note}</div>}
             </>
           ) : <div className="note">Place the account in a vertical to see benchmarks.</div>}
-          {d.warnings.map((w, i) => <div key={i} style={{ background: "#fff8e6", borderRadius: 10, padding: "10px 12px", fontSize: 14, lineHeight: 1.45 }}><b>What Verity tells the rep:</b> {w.text}</div>)}
+          {d.warnings.map((w, i) => <div key={i} style={{ background: "#fffbeb", borderRadius: 10, padding: "10px 12px", fontSize: 14, lineHeight: 1.45 }}><b>What Verity tells the rep:</b> {w.text}</div>)}
         </section>
 
         <section className="card" style={{ flex: "1 1 360px", maxWidth: 560, display: "flex", flexDirection: "column", gap: 10 }}>

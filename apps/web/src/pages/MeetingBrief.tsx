@@ -29,9 +29,9 @@ export function MeetingBrief() {
         <div className="row">
           <div className="col" style={{ flex: "2 1 520px", minWidth: 0 }}>
             <section className="card dark" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="lbl" style={{ color: "#9aa3ff" }}>Goal for this meeting</div>
+              <div className="lbl" style={{ color: "#7fa1c9" }}>Goal for this meeting</div>
               <div style={{ fontSize: 19, fontWeight: 600, lineHeight: 1.4 }}>{b.goal}</div>
-              {b.deal.nextStep && <div style={{ fontSize: 14, color: "#c9ccd6" }}>Next step on record: {b.deal.nextStep}</div>}
+              {b.deal.nextStep && <div style={{ fontSize: 14, color: "#cbd5e1" }}>Next step on record: {b.deal.nextStep}</div>}
             </section>
             <section className="card">
               <div className="card-head"><h2>Questions to ask</h2><span className="note">From your playbook, for the gaps the buyer hasn't confirmed</span></div>

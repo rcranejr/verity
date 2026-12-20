@@ -51,8 +51,8 @@ export function OrgToday() {
       <div className="hero" style={{ alignItems: "stretch" }}>
         <div style={{ flex: "1 1 260px", display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="hero-sub">{company ? "Company number" : "Team number"}{n.quota ? ` · quota ${moneyK(n.quota)}` : ""}</div>
-          <Bar label="The call" value={n.call} of={n.quota || n.best} color="#9aa3ff" note={pct(n.call) !== null ? `${pct(n.call)}%` : ""} />
-          <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#7ad1a3" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
+          <Bar label="The call" value={n.call} of={n.quota || n.best} color="#7fa1c9" note={pct(n.call) !== null ? `${pct(n.call)}%` : ""} />
+          <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#5eead4" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
           <Bar label="Won so far" value={n.won} of={n.quota || n.best} color="#ffffff" note="" />
         </div>
         <div className="streak" style={{ flex: "1 1 220px" }}>
@@ -94,7 +94,7 @@ export function OrgToday() {
                       <td style={{ padding: "9px 0" }}><b>{t.name}</b></td>
                       <td>{t.quota ? moneyK(t.quota) : "—"}</td>
                       <td>{moneyK(t.call)}</td>
-                      <td style={{ color: t.backed < t.call * 0.8 ? "#b3261e" : "#1f7a4d", fontWeight: 600 }}>{moneyK(t.backed)}</td>
+                      <td style={{ color: t.backed < t.call * 0.8 ? "#b91c1c" : "#0f766e", fontWeight: 600 }}>{moneyK(t.backed)}</td>
                       <td>{t.coverage === null ? "—" : `${t.coverage}×`}</td>
                       <td>{t.truth ?? "—"}{t.truth !== null ? "%" : ""}</td>
                     </tr>
@@ -111,7 +111,7 @@ export function OrgToday() {
               {d.gates.map((g) => (
                 <div key={g.gate} style={{ display: "grid", gridTemplateColumns: "140px 1fr 150px", gap: 10, alignItems: "center", fontSize: 13 }}>
                   <span><b>{g.gate}. {g.name}</b></span>
-                  <div className="bar"><div style={{ width: `${(g.amount / max) * 100}%`, background: "#3442b8" }} /></div>
+                  <div className="bar"><div style={{ width: `${(g.amount / max) * 100}%`, background: "#0f2a4a" }} /></div>
                   <span className="note">{g.count} · {moneyK(g.amount)}{g.medianDays !== null ? ` · ${g.medianDays}d` : ""}</span>
                 </div>
               ))}
@@ -141,7 +141,7 @@ export function OrgToday() {
                   <tr key={r.id} style={{ borderTop: "1px solid var(--line)" }}>
                     <td style={{ padding: "9px 0" }}><b>{r.name}</b><div className="note">{r.role}{r.truth !== null ? ` · truth ${r.truth}%` : ""}</div></td>
                     <td>{moneyK(r.call)}</td>
-                    <td style={{ color: r.backed < r.call * 0.8 ? "#b3261e" : undefined, fontWeight: 600 }}>{moneyK(r.backed)}</td>
+                    <td style={{ color: r.backed < r.call * 0.8 ? "#b91c1c" : undefined, fontWeight: 600 }}>{moneyK(r.backed)}</td>
                     <td>{r.pace ? (r.pace.goal ? `${r.pace.meetings} of ${r.pace.goal}` : String(r.pace.meetings)) : "—"}</td>
                     <td className="note">{r.needs}</td>
                   </tr>
@@ -192,7 +192,7 @@ function Bar({ label, value, of, color, note }: { label: string; value: number; 
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span>{label}</span><b>{moneyK(value)} <span className="hero-sub">{note}</span></b></div>
-      <div style={{ height: 8, background: "#2a2e38", borderRadius: 4, overflow: "hidden", marginTop: 4 }}><div style={{ width: `${Math.min(100, (value / Math.max(1, of)) * 100)}%`, height: "100%", background: color }} /></div>
+      <div style={{ height: 8, background: "#1e4976", borderRadius: 4, overflow: "hidden", marginTop: 4 }}><div style={{ width: `${Math.min(100, (value / Math.max(1, of)) * 100)}%`, height: "100%", background: color }} /></div>
     </div>
   );
 }

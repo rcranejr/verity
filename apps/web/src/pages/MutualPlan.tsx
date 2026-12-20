@@ -63,7 +63,7 @@ export function MutualPlan() {
         </section>
       )}
       {changed && (
-        <section className="card" style={{ background: "#f5f6fe", borderColor: "#c9cef5" }}>
+        <section className="card" style={{ background: "#f4f7fb", borderColor: "#afc5e0" }}>
           <div className="lbl" style={{ color: "var(--accent)" }}>Only your team sees this</div>
           <div style={{ fontSize: 14, lineHeight: 1.55, marginTop: 6 }}>{changed.changed_by} moved "{changed.text}" to {dateLabel(changed.due_date)}. Verity counts a buyer's own change as evidence that the close plan is real.</div>
         </section>

@@ -17,8 +17,8 @@ type Data = {
 };
 
 const BAND: Record<Band, { label: string; color: string; bg: string }> = {
-  thriving: { label: "Thriving", color: "#1f7a4d", bg: "#e7f4ec" }, steady: { label: "Steady", color: "#3442b8", bg: "#eceefb" },
-  watch: { label: "Watch", color: "#a86400", bg: "#fdf1dc" }, risk: { label: "At risk", color: "#b3261e", bg: "#fbe7e2" },
+  thriving: { label: "Thriving", color: "#0f766e", bg: "#ccfbf1" }, steady: { label: "Steady", color: "#0f2a4a", bg: "#eef3f9" },
+  watch: { label: "Watch", color: "#b45309", bg: "#fef3c7" }, risk: { label: "At risk", color: "#b91c1c", bg: "#fee2e2" },
 };
 const STAGE: Record<string, string> = { not_started: "Not started", discussed: "Discussed", terms_agreed: "Terms agreed", sent: "Sent", signed: "Signed" };
 const greet = () => { const h = new Date().getHours(); return h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening"; };
@@ -48,11 +48,11 @@ export function CustomerToday() {
       <div className="hero" style={{ alignItems: "stretch" }}>
         <div style={{ flex: "2 1 340px", display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="hero-sub">Renewals {d.window} · {moneyK(r.arr)} across {r.n} customer{r.n === 1 ? "" : "s"}</div>
-          <div style={{ display: "flex", height: 14, borderRadius: 7, overflow: "hidden", background: "#2a2e38" }}>
-            {seg(r.signed, "#7ad1a3", "Signed")}{seg(r.agreed, "#9aa3ff", "Signed or terms agreed")}{seg(r.open, "#6b7080", "In progress")}{seg(r.atRisk, "#e0685e", "At risk")}
+          <div style={{ display: "flex", height: 14, borderRadius: 7, overflow: "hidden", background: "#1e4976" }}>
+            {seg(r.signed, "#5eead4", "Signed")}{seg(r.agreed, "#7fa1c9", "Signed or terms agreed")}{seg(r.open, "#64748b", "In progress")}{seg(r.atRisk, "#ef4444", "At risk")}
           </div>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-            {([["Signed", r.signed, "#7ad1a3"], ["Terms agreed or sent", r.agreed, "#9aa3ff"], ["In progress", r.open, "#6b7080"], ["At risk", r.atRisk, "#e0685e"]] as const).map(([l, v, c]) => (
+            {([["Signed", r.signed, "#5eead4"], ["Terms agreed or sent", r.agreed, "#7fa1c9"], ["In progress", r.open, "#64748b"], ["At risk", r.atRisk, "#ef4444"]] as const).map(([l, v, c]) => (
               <span key={l} className="hero-sub"><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: c, marginRight: 6 }} />{l} <b style={{ color: "#fff" }}>{moneyK(v)}</b></span>
             ))}
           </div>
@@ -117,7 +117,7 @@ export function CustomerToday() {
                   <tr key={t.id} style={{ borderTop: "1px solid var(--line)" }}>
                     <td style={{ padding: "9px 0" }}><Link to={`/csm?csm=${t.id}`} style={{ fontWeight: 600, color: "inherit" }}>{t.name}</Link><div className="note">{t.customers} customers</div></td>
                     <td>{moneyK(t.arr)}</td>
-                    <td style={{ color: t.atRisk ? "#b3261e" : undefined, fontWeight: 600 }}>{t.atRisk}</td>
+                    <td style={{ color: t.atRisk ? "#b91c1c" : undefined, fontWeight: 600 }}>{t.atRisk}</td>
                     <td>{t.renewing90}</td>
                     <td>{t.moves}</td>
                     <td className="note">{t.needs}</td>

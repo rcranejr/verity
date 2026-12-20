@@ -4,8 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AskView, type Channel, type MoveItem, type MovesData } from "../api";
 
 const STATE: Record<string, { name: string; bg: string; fg: string }> = {
-  not: { name: "Not asked", bg: "#efefea", fg: "#5c6068" }, asked: { name: "Asked, waiting", bg: "#fff3d6", fg: "#8a5a00" },
-  answered: { name: "Answered", bg: "#eceefc", fg: "#3442b8" }, verified: { name: "Verified", bg: "#e7f4ec", fg: "#1f7a4d" },
+  not: { name: "Not asked", bg: "#f1f5f9", fg: "#64748b" }, asked: { name: "Asked, waiting", bg: "#fef3c7", fg: "#92400e" },
+  answered: { name: "Answered", bg: "#eef3f9", fg: "#0f2a4a" }, verified: { name: "Verified", bg: "#ccfbf1", fg: "#0f766e" },
 };
 const STEPS = ["Ask", "Waiting", "Answered", "Verified"];
 const ORDER = ["not", "asked", "answered", "verified"];
@@ -14,8 +14,8 @@ const CHANNELS: { id: Channel; icon: string; name: string }[] = [
   { id: "call", icon: "📞", name: "Next call" }, { id: "task", icon: "✅", name: "HubSpot task" },
 ];
 const TRAIT: Record<string, { name: string; bg: string; fg: string }> = {
-  confirmed: { name: "Confirmed", bg: "#e7f4ec", fg: "#1f7a4d" }, expected: { name: "Usual", bg: "#eceefc", fg: "#3442b8" },
-  unknown: { name: "Not known yet", bg: "#fff3d6", fg: "#8a5a00" }, different: { name: "Different here", bg: "#fbe7e2", fg: "#a3361f" },
+  confirmed: { name: "Confirmed", bg: "#ccfbf1", fg: "#0f766e" }, expected: { name: "Usual", bg: "#eef3f9", fg: "#0f2a4a" },
+  unknown: { name: "Not known yet", bg: "#fef3c7", fg: "#92400e" }, different: { name: "Different here", bg: "#fee2e2", fg: "#b91c1c" },
 };
 const KIND: Record<string, string> = { role: "Buying group", buying: "How they buy", step: "Deal step", calendar: "Calendar", trigger: "Trigger", measure: "Their measures", proof: "Proof they trust", objection: "Objection" };
 const first = (n: string | null | undefined) => (n ?? "").split(" ")[0] || "";
@@ -54,7 +54,7 @@ export function PersonalityBar({ data, accountId, isLeader }: { data: MovesData;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <button onClick={() => setOpen(!open)} aria-expanded={open} style={{ alignSelf: "flex-start", display: "flex", gap: 8, alignItems: "center", background: "#fff", border: "1px solid var(--line)", borderRadius: 999, padding: "5px 12px", fontSize: 13, cursor: "pointer", font: "inherit" }}>
-        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: "#7c8cff" }} />
+        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: "#2dd4bf" }} />
         <span><b>{p.label.split(" · ")[0]}</b><span style={{ color: "var(--muted)" }}>{p.label.includes(" · ") ? ` · ${p.label.split(" · ").slice(1).join(" · ")}` : ""}</span></span>
         <span style={{ color: "var(--accent)", fontWeight: 600 }}>{open ? "Hide" : "What this means"}</span>
       </button>
@@ -76,8 +76,8 @@ export function PersonalityBar({ data, accountId, isLeader }: { data: MovesData;
         </div>
       )}
       {p.warnings.map((w, i) => (
-        <div key={i} role="note" style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#fff8e6", border: "1px solid #f2d9a0", borderRadius: 12, padding: "10px 14px", fontSize: 14, lineHeight: 1.45, maxWidth: 900 }}>
-          <span aria-hidden="true" style={{ color: "#8a5a00", fontWeight: 700 }}>{"◆"}</span>
+        <div key={i} role="note" style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: "10px 14px", fontSize: 14, lineHeight: 1.45, maxWidth: 900 }}>
+          <span aria-hidden="true" style={{ color: "#92400e", fontWeight: 700 }}>{"◆"}</span>
           <span><b>{w.kind === "timing" ? "Timing" : "Pace"}:</b> {w.text}</span>
         </div>
       ))}
@@ -149,7 +149,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
         </div>
       </div>
       {toast && (
-        <div role="status" style={{ display: "flex", gap: 10, alignItems: "center", background: "#e7f4ec", color: "#1f7a4d", border: "1px solid #bfe3cc", borderRadius: 10, padding: "8px 12px", fontSize: 14, fontWeight: 600 }}>
+        <div role="status" style={{ display: "flex", gap: 10, alignItems: "center", background: "#ccfbf1", color: "#0f766e", border: "1px solid #99f6e4", borderRadius: 10, padding: "8px 12px", fontSize: 14, fontWeight: 600 }}>
           <span aria-hidden="true">{"✓"}</span><span style={{ flex: 1 }}>{toast}</span><button className="btn" style={{ padding: "3px 10px" }} onClick={() => setToast(null)}>OK</button>
         </div>
       )}
@@ -159,7 +159,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
             {d.moves.map((m) => <MoveCard key={m.key} m={m} on={m.key === cur?.key} pick={() => { setSel(m.key); setToast(null); }} />)}
           </div>
           {cur && (
-            <div style={{ flex: "999 1 460px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, border: "1px solid #c9cef5", borderRadius: 14, padding: "16px 18px" }}>
+            <div style={{ flex: "999 1 460px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, border: "1px solid #afc5e0", borderRadius: 14, padding: "16px 18px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <span className="lbl">{cur.chapter}{cur.stake ? ` · ${cur.stake}` : ""}</span>
@@ -170,7 +170,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
               </div>
 
               {cur.sprint ? (
-                <div style={{ background: "#f5f6fe", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ background: "#f4f7fb", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
                   <div style={{ fontSize: 15, lineHeight: 1.5 }}>{cur.stake}. The fastest way in is a <b>Signal Sprint</b> that starts with this account and its unopened business units.</div>
                   <Link to={`/build-block?account=${accountId}`} className="btn primary" style={{ alignSelf: "flex-start" }}>Start a Signal Sprint here</Link>
                 </div>
@@ -182,7 +182,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                         {d.people.map((p) => (
                           <button key={p.name} onClick={() => setWho({ ...who, [cur.key]: p.name })} aria-pressed={p.name === personName}
                             style={{ font: "inherit", display: "flex", gap: 8, alignItems: "center", textAlign: "left", padding: "6px 10px", borderRadius: 10, cursor: "pointer", minHeight: 44,
-                              border: p.name === personName ? "2px solid var(--accent)" : "1px solid var(--line)", background: p.name === personName ? "#f5f6fe" : "#fff" }}>
+                              border: p.name === personName ? "2px solid var(--accent)" : "1px solid var(--line)", background: p.name === personName ? "#f4f7fb" : "#fff" }}>
                             <span style={{ display: "flex", flexDirection: "column" }}><b style={{ fontSize: 13 }}>{p.name}</b><span className="note" style={{ fontSize: 12 }}>{p.title ?? ""}{p.contacted ? "" : " · not met"}</span></span>
                             {p.name === cur.person && <span className="pill verified" style={{ fontSize: 11, padding: "2px 7px" }}>Best fit</span>}
                           </button>
@@ -193,10 +193,10 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                   <Step n={2} done={false} title="The ask, in their language" aside="Drafted by Verity · edit freely">
                     {cur.usual && <div style={{ fontSize: 13, color: "var(--accent-ink)", fontWeight: 600 }}>{"◆"} {cur.usual}</div>}
                     <textarea aria-label="The ask" rows={3} value={askText} onChange={(e) => setText({ ...text, [cur.key]: e.target.value })}
-                      style={{ font: "inherit", fontSize: 14, border: "1px solid #d9dad3", borderRadius: 10, padding: "10px 12px", width: "100%", boxSizing: "border-box", resize: "vertical" }} />
+                      style={{ font: "inherit", fontSize: 14, border: "1px solid #cbd5e1", borderRadius: 10, padding: "10px 12px", width: "100%", boxSizing: "border-box", resize: "vertical" }} />
                   </Step>
                   <Step n={3} done={cur.state !== "not"} title="How to ask">
-                    <div role="tablist" aria-label="Channel" style={{ display: "flex", gap: 6, background: "#f1f1ec", padding: 4, borderRadius: 12 }}>
+                    <div role="tablist" aria-label="Channel" style={{ display: "flex", gap: 6, background: "#f1f5f9", padding: 4, borderRadius: 12 }}>
                       {CHANNELS.map((c) => (
                         <button key={c.id} role="tab" aria-selected={c.id === channel} onClick={() => setCh({ ...ch, [cur.key]: c.id })}
                           style={{ font: "inherit", fontSize: 13, fontWeight: 600, flex: "1 1 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: "7px 4px", border: 0, borderRadius: 10, cursor: "pointer", minHeight: 50,
@@ -227,10 +227,10 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                           <b style={{ fontSize: 14 }}>{meetTitle}</b>
                           <div className="note">30 minutes · suggested times (check your calendar before you send)</div>
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            {times.map((t, i) => <button key={i} className="btn" aria-pressed={i === slot} onClick={() => setSlot(i)} style={{ padding: "5px 10px", fontSize: 13, ...(i === slot ? { border: "2px solid var(--accent)", background: "#f5f6fe" } : {}) }}>
+                            {times.map((t, i) => <button key={i} className="btn" aria-pressed={i === slot} onClick={() => setSlot(i)} style={{ padding: "5px 10px", fontSize: 13, ...(i === slot ? { border: "2px solid var(--accent)", background: "#f4f7fb" } : {}) }}>
                               {t.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} · {t.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</button>)}
                           </div>
-                          <div style={{ fontSize: 13, lineHeight: 1.55, background: "#fbfbf9", borderRadius: 8, padding: "8px 10px", whiteSpace: "pre-line" }}>{`Agenda\n1. Where things stand on our side (5 min)\n2. ${askText} (15 min)\n3. Agree the next two dates (10 min)`}</div>
+                          <div style={{ fontSize: 13, lineHeight: 1.55, background: "#f8fafc", borderRadius: 8, padding: "8px 10px", whiteSpace: "pre-line" }}>{`Agenda\n1. Where things stand on our side (5 min)\n2. ${askText} (15 min)\n3. Agree the next two dates (10 min)`}</div>
                         </div>
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                           <button className="btn primary" disabled={send.isPending} onClick={() => record("Invite opened in Google Calendar.", "meeting",
@@ -266,8 +266,8 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                   <Step n={4} done={cur.state === "verified"} title="When they answer">
                     {cur.state === "answered" && cur.lastAsk ? (
                       <>
-                        <div style={{ background: "#fff8e6", borderLeft: "3px solid #d98a00", borderRadius: 8, padding: "10px 12px", fontSize: 14, lineHeight: 1.5 }}>
-                          {"“"}{cur.lastAsk.answer}{"”"}<div style={{ fontSize: 12, color: "#8a5a00", marginTop: 4 }}>{cur.lastAsk.answerFrom}{cur.lastAsk.answeredAt ? `, ${ago(cur.lastAsk.answeredAt)}` : ""}</div>
+                        <div style={{ background: "#fffbeb", borderLeft: "3px solid #d97706", borderRadius: 8, padding: "10px 12px", fontSize: 14, lineHeight: 1.5 }}>
+                          {"“"}{cur.lastAsk.answer}{"”"}<div style={{ fontSize: 12, color: "#92400e", marginTop: 4 }}>{cur.lastAsk.answerFrom}{cur.lastAsk.answeredAt ? `, ${ago(cur.lastAsk.answeredAt)}` : ""}</div>
                         </div>
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                           <button className="btn" style={{ background: "var(--green)", borderColor: "var(--green)", color: "#fff" }} disabled={verify.isPending}
@@ -280,10 +280,10 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                       <>
                         <div className="note">Asked {first(cur.lastAsk.person) || "them"} by {cur.lastAsk.channel === "call" ? "call" : cur.lastAsk.channel} {ago(cur.lastAsk.askedAt)}. Paste their reply, or what they said on a call, word for word.</div>
                         <textarea aria-label="Their reply" rows={2} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Their words, as they said them"
-                          style={{ font: "inherit", fontSize: 14, border: "1px solid #d9dad3", borderRadius: 10, padding: "8px 12px", width: "100%", boxSizing: "border-box" }} />
+                          style={{ font: "inherit", fontSize: 14, border: "1px solid #cbd5e1", borderRadius: 10, padding: "8px 12px", width: "100%", boxSizing: "border-box" }} />
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                           <label className="note" htmlFor="ans-from">From</label>
-                          <select id="ans-from" value={from} onChange={(e) => setFrom(e.target.value)} style={{ font: "inherit", fontSize: 14, padding: "6px 8px", borderRadius: 8, border: "1px solid #d9dad3" }}>
+                          <select id="ans-from" value={from} onChange={(e) => setFrom(e.target.value)} style={{ font: "inherit", fontSize: 14, padding: "6px 8px", borderRadius: 8, border: "1px solid #cbd5e1" }}>
                             {d.people.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
                           </select>
                           <button className="btn primary" disabled={answer.isPending || reply.trim().length < 2 || !from} onClick={() => answer.mutate({ id: cur.lastAsk!.id, text: reply, from })}>Log their answer</button>
@@ -324,7 +324,7 @@ function MoveCard({ m, on, pick }: { m: MoveItem; on: boolean; pick: () => void 
   const idx = ORDER.indexOf(m.state);
   return (
     <button onClick={pick} aria-pressed={on} style={{ font: "inherit", color: "inherit", textAlign: "left", display: "flex", flexDirection: "column", gap: 8, width: "100%", padding: "11px 13px", borderRadius: 12, cursor: "pointer",
-      background: "#fff", border: on ? "2px solid var(--accent)" : `1px solid ${m.atRisk ? "#f0c2b6" : "var(--line)"}`, boxShadow: on ? "0 2px 10px rgba(52,66,184,.12)" : "none" }}>
+      background: "#fff", border: on ? "2px solid var(--accent)" : `1px solid ${m.atRisk ? "#fecaca" : "var(--line)"}`, boxShadow: on ? "0 2px 10px rgba(15,42,74,.12)" : "none" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <span className="lbl" style={{ fontSize: 10.5 }}>{m.chapter}{m.atRisk ? " · at risk" : ""}</span>
@@ -332,20 +332,20 @@ function MoveCard({ m, on, pick }: { m: MoveItem; on: boolean; pick: () => void 
           {m.usual && <span style={{ fontSize: 12, color: "var(--accent-ink)", fontWeight: 600, lineHeight: 1.35 }}>{"◆"} {m.source === "trait" ? "From the account’s profile" : m.usual.split(":")[0]}</span>}
         </div>
         {m.gain !== null ? <span className="pill commit" style={{ fontSize: 11 }}>+{m.gain} truth</span>
-          : <span className="pill" style={{ fontSize: 11, background: "#f5f6fe", color: "var(--accent-ink)" }}>{m.source === "signal" ? "Signal" : "Usual"}</span>}
+          : <span className="pill" style={{ fontSize: 11, background: "#f4f7fb", color: "var(--accent-ink)" }}>{m.source === "signal" ? "Signal" : "Usual"}</span>}
       </div>
       {!m.sprint && (
         <div style={{ display: "flex", alignItems: "center", gap: 4 }} aria-label={`Status: ${STATE[m.state]!.name}`}>
           {STEPS.map((s, i) => (
             <span key={s} style={{ display: "flex", alignItems: "center", gap: 4, flex: i === 3 ? "0 0 auto" : 1 }}>
-              <span style={{ width: 9, height: 9, borderRadius: 999, flex: "none", background: i < idx ? "var(--green)" : i === idx ? STATE[m.state]!.fg : "#d5d6cf" }} />
-              <span style={{ fontSize: 11, whiteSpace: "nowrap", color: i === idx ? "var(--ink)" : "#8a8e96", fontWeight: i === idx ? 700 : 500 }}>{s}</span>
+              <span style={{ width: 9, height: 9, borderRadius: 999, flex: "none", background: i < idx ? "var(--green)" : i === idx ? STATE[m.state]!.fg : "#cbd5e1" }} />
+              <span style={{ fontSize: 11, whiteSpace: "nowrap", color: i === idx ? "var(--ink)" : "#94a3b8", fontWeight: i === idx ? 700 : 500 }}>{s}</span>
               {i < 3 && <span style={{ flex: 1, height: 2, minWidth: 6, background: i < idx ? "var(--green)" : "var(--line)" }} />}
             </span>
           ))}
         </div>
       )}
-      <span className="note" style={{ fontSize: 13, color: m.state === "asked" ? "#8a5a00" : undefined }}>
+      <span className="note" style={{ fontSize: 13, color: m.state === "asked" ? "#92400e" : undefined }}>
         {m.sprint ? "Start a Signal Sprint on this account" : m.state === "not" ? `Suggested: ${m.channel === "meeting" ? "a short meeting" : m.channel === "call" ? "your next call" : "an email"}${m.person ? ` with ${first(m.person)}` : ""}`
           : m.state === "asked" && m.lastAsk ? `Asked ${first(m.lastAsk.person) || "them"} ${ago(m.lastAsk.askedAt)}. Waiting for a reply.`
           : m.state === "answered" && m.lastAsk ? `${first(m.lastAsk.answerFrom)} answered. Confirm it to count it.` : ""}
@@ -362,7 +362,7 @@ function InFlight({ a, title, email, pick }: { a: AskView; title: string; email:
       <span aria-hidden="true" style={{ fontSize: 16 }}>{a.status === "answered" ? "💬" : "⏳"}</span>
       <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
         <b style={{ fontSize: 14 }}>{title}</b>
-        <span style={{ fontSize: 13, color: a.status === "answered" ? "var(--accent-ink)" : "#8a5a00" }}>
+        <span style={{ fontSize: 13, color: a.status === "answered" ? "var(--accent-ink)" : "#92400e" }}>
           {a.status === "answered" ? `“${a.answer}” — ${a.answerFrom}` : `Asked ${first(a.person) || "them"} by ${a.channel === "call" ? "call" : a.channel} ${ago(a.askedAt)}${a.askedBy ? ` (${first(a.askedBy)})` : ""}.`}
         </span>
       </div>

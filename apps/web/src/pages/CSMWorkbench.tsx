@@ -20,13 +20,13 @@ type Bench = {
 };
 
 const BAND: Record<Band, { label: string; color: string; bg: string }> = {
-  thriving: { label: "Thriving", color: "#1f7a4d", bg: "#e7f4ec" }, steady: { label: "Steady", color: "#3442b8", bg: "#eceefb" },
-  watch: { label: "Watch", color: "#a86400", bg: "#fdf1dc" }, risk: { label: "At risk", color: "#b3261e", bg: "#fbe7e2" },
+  thriving: { label: "Thriving", color: "#0f766e", bg: "#ccfbf1" }, steady: { label: "Steady", color: "#0f2a4a", bg: "#eef3f9" },
+  watch: { label: "Watch", color: "#b45309", bg: "#fef3c7" }, risk: { label: "At risk", color: "#b91c1c", bg: "#fee2e2" },
 };
 const WEIGHT: Record<string, number> = { value: 25, sponsor: 20, usage: 20, sentiment: 15, support: 10, outside: 10 };
-const TONE: Record<Move["tone"], string> = { risk: "#b3261e", watch: "#a86400", info: "#3442b8", grow: "#1f7a4d" };
+const TONE: Record<Move["tone"], string> = { risk: "#b91c1c", watch: "#b45309", info: "#0f2a4a", grow: "#0f766e" };
 const STAGES: [string, string][] = [["not_started", "Not started"], ["discussed", "Discussed"], ["terms_agreed", "Terms agreed"], ["sent", "Sent"], ["signed", "Signed"]];
-const DOT: Record<Gate["state"], string> = { yes: "#1f7a4d", part: "#a86400", no: "#c9cac3" };
+const DOT: Record<Gate["state"], string> = { yes: "#0f766e", part: "#b45309", no: "#cbd5e1" };
 const ASK: Record<string, (c: Cust) => string> = {
   ask_sponsor: (c) => `Who on your side owns ${c.name}'s results with us now, and could we get 30 minutes before we plan the renewal?`,
   ask_outside: () => `I saw the news. How does it change your plans for the next two quarters, and is there anything we should change on our side?`,
@@ -86,7 +86,7 @@ export function CSMWorkbench() {
             title="Evidence view: ARR, less promises at risk, less half of at-risk customers renewing within a year, plus half of the expansion at thriving customers." />
         </div>
         <div>
-          <div style={{ display: "flex", height: 12, borderRadius: 6, overflow: "hidden", background: "#2a2e38" }} aria-label="ARR by pulse">
+          <div style={{ display: "flex", height: 12, borderRadius: 6, overflow: "hidden", background: "#1e4976" }} aria-label="ARR by pulse">
             {w.book.bands.filter((b) => b.arr > 0).map((b) => <div key={b.band} title={`${BAND[b.band].label}: ${moneyK(b.arr)}`} style={{ width: `${(b.arr / Math.max(1, w.book.arr)) * 100}%`, background: BAND[b.band].color }} />)}
           </div>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
@@ -149,7 +149,7 @@ export function CSMWorkbench() {
                 {sel.parts.map((p) => (
                   <div key={p.key} style={{ display: "grid", gridTemplateColumns: "150px 1fr 44px", gap: 10, alignItems: "center", fontSize: 13 }}>
                     <span><b>{p.name}</b> <span className="note">{WEIGHT[p.key]}%</span></span>
-                    <div><div className="bar"><div style={{ width: `${p.score}%`, background: p.score >= 70 ? "#1f7a4d" : p.score >= 45 ? "#a86400" : "#b3261e" }} /></div><div className="note" style={{ marginTop: 3 }}>{p.value} · {p.evidence}</div></div>
+                    <div><div className="bar"><div style={{ width: `${p.score}%`, background: p.score >= 70 ? "#0f766e" : p.score >= 45 ? "#b45309" : "#b91c1c" }} /></div><div className="note" style={{ marginTop: 3 }}>{p.value} · {p.evidence}</div></div>
                     <span style={{ fontWeight: 700, textAlign: "right" }}>{p.score}</span>
                   </div>
                 ))}
@@ -161,7 +161,7 @@ export function CSMWorkbench() {
                   {sel.promises.map((p, i) => (
                     <div key={i} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: 13 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>{p.text}</b>
-                        <span className="pill" style={{ background: p.status === "proven" || p.status === "delivered" ? "#e7f4ec" : p.status === "at_risk" ? "#fbe7e2" : "#efefea", color: p.status === "proven" || p.status === "delivered" ? "#1f7a4d" : p.status === "at_risk" ? "#b3261e" : "#5c6068" }}>{p.status === "at_risk" ? "At risk" : p.status.charAt(0).toUpperCase() + p.status.slice(1)}</span></div>
+                        <span className="pill" style={{ background: p.status === "proven" || p.status === "delivered" ? "#ccfbf1" : p.status === "at_risk" ? "#fee2e2" : "#f1f5f9", color: p.status === "proven" || p.status === "delivered" ? "#0f766e" : p.status === "at_risk" ? "#b91c1c" : "#64748b" }}>{p.status === "at_risk" ? "At risk" : p.status.charAt(0).toUpperCase() + p.status.slice(1)}</span></div>
                       <div className="note">{p.today ?? "Not measured yet"} · from the {p.source.toLowerCase()}</div>
                     </div>
                   ))}
@@ -210,7 +210,7 @@ export function CSMWorkbench() {
             {w.signals.length === 0 && <div className="note">Nothing new.</div>}
             {w.signals.map((s, i) => (
               <div key={i} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: 13 }}>
-                <div style={{ fontWeight: 600, color: s.kind === "risk" || s.kind === "person_move" ? "#a86400" : s.kind === "trigger" ? "#1f7a4d" : undefined }}>{s.headline}</div>
+                <div style={{ fontWeight: 600, color: s.kind === "risk" || s.kind === "person_move" ? "#b45309" : s.kind === "trigger" ? "#0f766e" : undefined }}>{s.headline}</div>
                 <div className="note">{s.customer} · {dateLabel(s.at)}</div>
               </div>
             ))}
@@ -235,17 +235,17 @@ function PulseMap({ customers, onPick }: { customers: Cust[]; onPick: (id: strin
   const y = (p: number) => H - pad - (p / 100) * (H - pad - 8);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Customers by pulse and days to renewal">
-      <rect x={pad} y={y(45)} width={x(90) - pad} height={y(0) - y(45)} fill="#fbe7e2" />
-      <line x1={pad} y1={y(0)} x2={W - 8} y2={y(0)} stroke="#d5d6cf" />
-      <line x1={pad} y1={8} x2={pad} y2={y(0)} stroke="#d5d6cf" />
-      <text x={pad} y={H - 8} fontSize="10" fill="#8a8e96">today</text>
-      <text x={W - 8} y={H - 8} fontSize="10" fill="#8a8e96" textAnchor="end">{maxD} days</text>
-      <text x={4} y={y(100) + 4} fontSize="10" fill="#8a8e96">100</text>
-      <text x={10} y={y(0)} fontSize="10" fill="#8a8e96">0</text>
+      <rect x={pad} y={y(45)} width={x(90) - pad} height={y(0) - y(45)} fill="#fee2e2" />
+      <line x1={pad} y1={y(0)} x2={W - 8} y2={y(0)} stroke="#cbd5e1" />
+      <line x1={pad} y1={8} x2={pad} y2={y(0)} stroke="#cbd5e1" />
+      <text x={pad} y={H - 8} fontSize="10" fill="#94a3b8">today</text>
+      <text x={W - 8} y={H - 8} fontSize="10" fill="#94a3b8" textAnchor="end">{maxD} days</text>
+      <text x={4} y={y(100) + 4} fontSize="10" fill="#94a3b8">100</text>
+      <text x={10} y={y(0)} fontSize="10" fill="#94a3b8">0</text>
       {pts.map((c) => (
         <g key={c.id} onClick={() => onPick(c.id)} style={{ cursor: "pointer" }}>
           <circle cx={x(c.daysToRenewal!)} cy={y(c.pulse)} r={4 + Math.sqrt(c.arr / maxA) * 9} fill={BAND[c.band].color} fillOpacity={0.8}><title>{`${c.name}: pulse ${c.pulse}, ${c.daysToRenewal} days, ${moneyK(c.arr)}`}</title></circle>
-          <text x={x(c.daysToRenewal!) + (x(c.daysToRenewal!) > W - 80 ? -10 : 10)} textAnchor={x(c.daysToRenewal!) > W - 80 ? "end" : "start"} y={y(c.pulse) + 3} fontSize="10" fill="#15171c" stroke="#fff" strokeWidth={3} paintOrder="stroke">{c.name.split(" ")[0]}</text>
+          <text x={x(c.daysToRenewal!) + (x(c.daysToRenewal!) > W - 80 ? -10 : 10)} textAnchor={x(c.daysToRenewal!) > W - 80 ? "end" : "start"} y={y(c.pulse) + 3} fontSize="10" fill="#0a1d33" stroke="#fff" strokeWidth={3} paintOrder="stroke">{c.name.split(" ")[0]}</text>
         </g>
       ))}
     </svg>

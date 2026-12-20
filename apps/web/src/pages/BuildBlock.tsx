@@ -41,7 +41,7 @@ export function BuildBlock() {
       </div>
       <div className="note" style={{ marginTop: -6 }}>Thirty minutes opening new doors: one account at a time, each with a reason to reach out now and a drafted first line.</div>
       {f && (
-        <div className="tile" style={{ background: onFocus ? "#ECEEFC" : "#fbfbf9", borderColor: "#c9cef5" }}>
+        <div className="tile" style={{ background: onFocus ? "#EEF3F9" : "#f8fafc", borderColor: "#afc5e0" }}>
           <div className="lbl">{onFocus ? `Starting with ${f.name}` : `${f.name} done. Carrying on with your other accounts.`}</div>
           {onFocus && (units.length ? <>
             <div style={{ fontSize: 14, marginTop: 4 }}><b>{moneyK(f.total)}</b> of room in {units.length} part{units.length === 1 ? "" : "s"} of the business:</div>
@@ -65,7 +65,7 @@ export function BuildBlock() {
           <div style={{ fontSize: 14, lineHeight: 1.5 }}><b>Why now:</b> {a.headline}</div>
           {a.tag && <div style={{ fontSize: 13, color: "var(--accent-ink)", fontWeight: 600 }}>◆ {a.tag}</div>}
           {a.opener && (
-            <div className="tile" style={{ background: "#fbfbf9" }}>
+            <div className="tile" style={{ background: "#f8fafc" }}>
               <div className="lbl">Drafted first line</div>
               <div style={{ fontSize: 15, lineHeight: 1.5, marginTop: 4 }}>&ldquo;{a.opener}&rdquo;</div>
               <button className="btn" style={{ marginTop: 10 }} onClick={() => { void navigator.clipboard?.writeText(a.opener!).then(() => setCopied(true)).catch(() => setCopied(false)); }}>{copied ? "Copied" : "Copy"}</button>

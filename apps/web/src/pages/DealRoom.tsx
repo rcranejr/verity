@@ -194,7 +194,7 @@ export function DealRoom({ me }: { me: Me }) {
             <section className="card warm">
               <div className="card-head"><h2>Truth check: what the rep entered vs. what the buyer said</h2></div>
               {checks.map((c) => (
-                <div key={c.rep.id} style={{ display: "grid", gridTemplateColumns: "150px minmax(0,1fr) minmax(0,1fr)", gap: 16, padding: "12px 0", borderTop: "1px solid #ecdcc2" }}>
+                <div key={c.rep.id} style={{ display: "grid", gridTemplateColumns: "150px minmax(0,1fr) minmax(0,1fr)", gap: 16, padding: "12px 0", borderTop: "1px solid #fde68a" }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}><b style={{ fontSize: 14 }}>{QUESTION_LABELS[c.rep.question_key]}</b><span><Pill kind={c.result}>{c.label}</Pill></span></div>
                   <div><div className="lbl">Rep entered</div><div style={{ fontSize: 14, marginTop: 4 }}>&ldquo;{c.rep.summary}&rdquo;</div></div>
                   <div><div className="lbl">The record shows</div><div style={{ fontSize: 14, marginTop: 4 }}>{c.record ? <>{c.record.quote ? <>&ldquo;{c.record.quote}&rdquo;</> : c.record.summary} <span className="note">({c.record.speaker ?? c.record.source_type})</span></> : "No buyer has said anything about this yet."}</div></div>
@@ -208,10 +208,10 @@ export function DealRoom({ me }: { me: Me }) {
         <aside className="col" style={{ flex: "1 1 320px", minWidth: 0 }}>
           {next && (
             <section className="card dark" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div className="lbl" style={{ color: "#9aa3ff" }}>Next best action</div>
+              <div className="lbl" style={{ color: "#7fa1c9" }}>Next best action</div>
               <div style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.4 }}>{next.status === "at_risk" ? "Resolve" : "Close the gap on"}: {QUESTION_LABELS[next.key]}</div>
-              <div style={{ fontSize: 14, lineHeight: 1.55, color: "#c9ccd6" }}>Ask on your next call: &ldquo;{ASK[next.key]}&rdquo;</div>
-              <div style={{ fontSize: 12, color: "#9aa3ff" }}>From the default playbook · editable in Playbook Studio</div>
+              <div style={{ fontSize: 14, lineHeight: 1.55, color: "#cbd5e1" }}>Ask on your next call: &ldquo;{ASK[next.key]}&rdquo;</div>
+              <div style={{ fontSize: 12, color: "#7fa1c9" }}>From the default playbook · editable in Playbook Studio</div>
             </section>
           )}
           {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}

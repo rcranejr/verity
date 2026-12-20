@@ -181,8 +181,8 @@ export function Forecast() {
 
           {tips.length > 0 && (
             <section className="card dark" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div className="lbl" style={{ color: "#9aa3ff" }}>Leader tip</div>
-              {tips.slice(0, 2).map((tip) => <div key={tip} style={{ fontSize: 14, lineHeight: 1.55, color: "#e4e6ee" }}>{tip}</div>)}
+              <div className="lbl" style={{ color: "#7fa1c9" }}>Leader tip</div>
+              {tips.slice(0, 2).map((tip) => <div key={tip} style={{ fontSize: 14, lineHeight: 1.55, color: "#e2e8f0" }}>{tip}</div>)}
             </section>
           )}
 

@@ -5,7 +5,7 @@ import { Skeleton } from "../components/ui";
 
 type P = ProposalList["proposals"][number];
 const STOPS = ["Drafted", "Sent", "Opened", "Shared inside", "Questions", "Signed"];
-const COLORS = ["#3442b8", "#1f7a4d", "#a86400", "#7c3aed", "#0e7490", "#b3261e"];
+const COLORS = ["#0f2a4a", "#0f766e", "#b45309", "#7c3aed", "#0e7490", "#b91c1c"];
 const initials = (n: string) => n.split(" ").map((x) => x[0]).slice(0, 2).join("");
 
 /** Every open proposal as a journey: where it is, who inside the buyer has read what, and how much is in their own words. */
@@ -42,7 +42,7 @@ export function Proposals() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
                   <b>{d.name}</b>
                   <span className="note">{moneyK(d.amount)}</span>
-                  <span className="note" style={{ color: d.ready >= 50 ? "#1f7a4d" : d.ready >= 20 ? "#a86400" : undefined }}>
+                  <span className="note" style={{ color: d.ready >= 50 ? "#0f766e" : d.ready >= 20 ? "#b45309" : undefined }}>
                     {d.ready >= 50 ? "Mostly in their words" : d.ready >= 20 ? "Part evidence, part estimate" : "Mostly our estimates"} · {d.verified} of {d.total} answered
                   </span>
                   {d.missing.length > 0 && <span className="note" style={{ fontSize: 12 }}>Missing: {d.missing.map((k) => QUESTION_LABELS[k] ?? k).join(" ")}</span>}
@@ -64,7 +64,7 @@ function Track({ proposals }: { proposals: P[] }) {
     <section className="hero" style={{ flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch", gap: 6 }}>
       <div className="hero-sub">Where every proposal is</div>
       <div style={{ position: "relative", height: 112, margin: "8px 20px 0" }}>
-        <div style={{ position: "absolute", left: 0, right: 0, top: 58, height: 3, background: "#2a2e38", borderRadius: 2 }} />
+        <div style={{ position: "absolute", left: 0, right: 0, top: 58, height: 3, background: "#1e4976", borderRadius: 2 }} />
         {STOPS.map((s, i) => {
           const x = `${(i / (STOPS.length - 1)) * 100}%`;
           const here = proposals.map((p, ix) => ({ p, ix })).filter(({ p }) => p.stage === i);
@@ -78,8 +78,8 @@ function Track({ proposals }: { proposals: P[] }) {
                   </a>
                 ))}
               </div>
-              <div style={{ width: 14, height: 14, borderRadius: 7, marginTop: 7, background: proposals.some((p) => p.stage >= i) ? "#7c8cff" : "#15171c", border: "3px solid #7c8cff" }} />
-              <div className="hero-sub" style={{ marginTop: 8, color: i === STOPS.length - 1 ? "#7ad1a3" : undefined }}>{s}</div>
+              <div style={{ width: 14, height: 14, borderRadius: 7, marginTop: 7, background: proposals.some((p) => p.stage >= i) ? "#2dd4bf" : "#0a1d33", border: "3px solid #2dd4bf" }} />
+              <div className="hero-sub" style={{ marginTop: 8, color: i === STOPS.length - 1 ? "#5eead4" : undefined }}>{s}</div>
             </div>
           );
         })}
@@ -102,7 +102,7 @@ function ProposalCard({ p, color }: { p: P; color: string }) {
       </div>
 
       {said + ours === 0 ? (
-        <div className="note" style={{ background: "#fafaf7", border: "1px dashed var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+        <div className="note" style={{ background: "#f8fafc", border: "1px dashed var(--line)", borderRadius: 10, padding: "10px 12px" }}>
           No buyer evidence on this deal yet, so Verity can only fill in the price. Log a call or an answer and the case writes itself.
         </div>
       ) : <div>
@@ -110,9 +110,9 @@ function ProposalCard({ p, color }: { p: P; color: string }) {
           <span><b>{Math.round((said / all) * 100)}% in the buyer's words</b></span>
           <span className="note">{said} quoted · {ours} our estimates{missing ? ` · ${missing} missing` : ""}</span>
         </div>
-        <div style={{ display: "flex", height: 10, borderRadius: 5, overflow: "hidden", background: "#efefea" }} aria-label="Buyer's words vs our estimates">
-          <div style={{ width: `${(said / all) * 100}%`, background: "#1f7a4d" }} />
-          <div style={{ width: `${(ours / all) * 100}%`, background: "repeating-linear-gradient(135deg, #c9cac3 0 4px, #e4e4de 4px 8px)" }} />
+        <div style={{ display: "flex", height: 10, borderRadius: 5, overflow: "hidden", background: "#f1f5f9" }} aria-label="Buyer's words vs our estimates">
+          <div style={{ width: `${(said / all) * 100}%`, background: "#0f766e" }} />
+          <div style={{ width: `${(ours / all) * 100}%`, background: "repeating-linear-gradient(135deg, #cbd5e1 0 4px, #e2e8f0 4px 8px)" }} />
         </div>
       </div>}
 
@@ -121,7 +121,7 @@ function ProposalCard({ p, color }: { p: P; color: string }) {
       {(p.move || p.question) && (
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           {p.question && <div className="quote" style={{ flex: "1 1 260px" }}>{p.question}</div>}
-          {p.move && <div style={{ flex: "1 1 260px", background: "#15171c", color: "#fff", borderRadius: 12, padding: "10px 14px", fontSize: 14 }}><span className="hero-sub">Next · </span>{p.move}</div>}
+          {p.move && <div style={{ flex: "1 1 260px", background: "#0a1d33", color: "#fff", borderRadius: 12, padding: "10px 14px", fontSize: 14 }}><span className="hero-sub">Next · </span>{p.move}</div>}
         </div>
       )}
     </section>
@@ -131,7 +131,7 @@ function ProposalCard({ p, color }: { p: P; color: string }) {
 /** The proposal's pages, with who opened each, and who passed it to whom. */
 function ReadingRoom({ p }: { p: P }) {
   const people = p.recipients;
-  const color = (name: string) => ["#3442b8", "#1f7a4d", "#a86400", "#7c3aed", "#0e7490"][people.findIndex((r) => r.name.split(" ")[0] === name.split(" ")[0]) % 5] ?? "#5c6068";
+  const color = (name: string) => ["#0f2a4a", "#0f766e", "#b45309", "#7c3aed", "#0e7490"][people.findIndex((r) => r.name.split(" ")[0] === name.split(" ")[0]) % 5] ?? "#64748b";
   const max = Math.max(1, ...p.pages.map((x) => x.reads));
   return (
     <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "flex-start" }}>
@@ -140,15 +140,15 @@ function ReadingRoom({ p }: { p: P }) {
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {p.pages.map((pg) => (
             <div key={pg.key} title={`${pg.name}: read ${pg.reads} time${pg.reads === 1 ? "" : "s"}`} style={{ width: 92 }}>
-              <div style={{ height: 112, borderRadius: 6, border: "1px solid var(--line)", background: pg.reads ? `rgba(52,66,184,${0.05 + (pg.reads / max) * 0.22})` : "#fafaf7", padding: 8, display: "flex", flexDirection: "column", gap: 4, position: "relative" }}>
-                <div style={{ height: 6, width: "70%", background: "#d5d6cf", borderRadius: 3 }} />
-                <div style={{ height: 4, width: "90%", background: "#e4e4de", borderRadius: 2 }} />
-                <div style={{ height: 4, width: "80%", background: "#e4e4de", borderRadius: 2 }} />
-                <div style={{ height: 4, width: "60%", background: "#e4e4de", borderRadius: 2 }} />
+              <div style={{ height: 112, borderRadius: 6, border: "1px solid var(--line)", background: pg.reads ? `rgba(15,42,74,${0.05 + (pg.reads / max) * 0.22})` : "#f8fafc", padding: 8, display: "flex", flexDirection: "column", gap: 4, position: "relative" }}>
+                <div style={{ height: 6, width: "70%", background: "#cbd5e1", borderRadius: 3 }} />
+                <div style={{ height: 4, width: "90%", background: "#e2e8f0", borderRadius: 2 }} />
+                <div style={{ height: 4, width: "80%", background: "#e2e8f0", borderRadius: 2 }} />
+                <div style={{ height: 4, width: "60%", background: "#e2e8f0", borderRadius: 2 }} />
                 <div style={{ position: "absolute", bottom: 6, left: 6, right: 6, display: "flex", gap: 3, flexWrap: "wrap" }}>
                   {pg.who.map((w) => <span key={w} style={{ width: 20, height: 20, borderRadius: 10, background: color(w), color: "#fff", fontSize: 9, fontWeight: 700, display: "grid", placeItems: "center" }}>{w[0]}</span>)}
                 </div>
-                {pg.reads > 1 && <span style={{ position: "absolute", top: 6, right: 6, fontSize: 10, fontWeight: 700, color: "#3442b8" }}>×{pg.reads}</span>}
+                {pg.reads > 1 && <span style={{ position: "absolute", top: 6, right: 6, fontSize: 10, fontWeight: 700, color: "#0f2a4a" }}>×{pg.reads}</span>}
               </div>
               <div className="note" style={{ fontSize: 12, marginTop: 4, lineHeight: 1.3 }}>{pg.name}</div>
             </div>
@@ -164,7 +164,7 @@ function ReadingRoom({ p }: { p: P }) {
               <Person r={r} color={color(r.name)} />
               {people.filter((x) => x.sharedBy === r.name).map((x) => (
                 <div key={x.name} style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: 14, marginTop: 6 }}>
-                  <span style={{ color: "#8a8e96", fontSize: 13 }}>↳ forwarded to</span><Person r={x} color={color(x.name)} />
+                  <span style={{ color: "#94a3b8", fontSize: 13 }}>↳ forwarded to</span><Person r={x} color={color(x.name)} />
                 </div>
               ))}
             </div>
@@ -188,10 +188,10 @@ function Person({ r, color }: { r: P["recipients"][number]; color: string }) {
 function MiniCover({ name, ready }: { name: string; ready: number }) {
   return (
     <div style={{ width: 54, flexShrink: 0, borderRadius: 4, border: "1px solid var(--line)", background: "#fff", padding: 5, display: "flex", flexDirection: "column", gap: 3, boxShadow: "0 2px 6px rgba(0,0,0,.06)" }} aria-hidden>
-      <div style={{ fontSize: 7, fontWeight: 700, lineHeight: 1.1, color: "#15171c" }}>{name.split(" ").slice(0, 2).join(" ")}</div>
-      <div style={{ height: 3, width: "80%", background: "#e4e4de", borderRadius: 2 }} />
-      <div style={{ height: 3, width: "60%", background: "#e4e4de", borderRadius: 2 }} />
-      <div style={{ marginTop: "auto", height: 4, background: "#efefea", borderRadius: 2, overflow: "hidden" }}><div style={{ height: "100%", width: `${ready}%`, background: "#1f7a4d" }} /></div>
+      <div style={{ fontSize: 7, fontWeight: 700, lineHeight: 1.1, color: "#0a1d33" }}>{name.split(" ").slice(0, 2).join(" ")}</div>
+      <div style={{ height: 3, width: "80%", background: "#e2e8f0", borderRadius: 2 }} />
+      <div style={{ height: 3, width: "60%", background: "#e2e8f0", borderRadius: 2 }} />
+      <div style={{ marginTop: "auto", height: 4, background: "#f1f5f9", borderRadius: 2, overflow: "hidden" }}><div style={{ height: "100%", width: `${ready}%`, background: "#0f766e" }} /></div>
     </div>
   );
 }
