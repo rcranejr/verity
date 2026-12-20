@@ -916,6 +916,23 @@ describe("account personality: moves, asks and Vertical Studio", () => {
     expect(again.suggestions.some((x: { traitId: string }) => x.traitId === itTrait)).toBe(false);
   });
 
+  it("a Signals check item becomes a move, and the buyer's answer moves it into their words", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const iid = (await admin.query("INSERT INTO account_initiatives (tenant_id, account_id, title, outside_quote, outside_source, status) VALUES ($1,$2,'One data platform by 2027','We are moving to one data platform.','Jo Park, CIO · LinkedIn','ask') RETURNING id", [s.tenantA, acc])).rows[0].id;
+    await admin.end();
+    const h = await as("rep1");
+    const m = (await app.inject({ url: `/accounts/${acc}/moves`, headers: h })).json().moves.find((x: { key: string }) => x.key === `init:${iid}`);
+    expect(m.source).toBe("signal");
+    expect(m.ask).toContain("Jo Park");
+    const id = (await app.inject({ method: "POST", url: `/accounts/${acc}/asks`, headers: h, payload: { moveKey: m.key, personName: "Pat Lane", channel: "call", askText: m.ask } })).json().id;
+    await app.inject({ method: "POST", url: `/asks/${id}/answer`, headers: h, payload: { text: "Yes, routing has to feed that platform.", from: "Pat Lane" } });
+    const after = (await app.inject({ method: "POST", url: `/asks/${id}/verify`, headers: h })).json();
+    expect(after.moves.some((x: { key: string }) => x.key === m.key)).toBe(false);
+    const cockpit = (await app.inject({ url: `/accounts/${acc}/cockpit`, headers: h })).json();
+    expect(JSON.stringify(cockpit)).toContain("routing has to feed that platform");
+  });
+
   it("the starter library only adds what is missing, so a customer's edits are kept", async () => {
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     await admin.connect();

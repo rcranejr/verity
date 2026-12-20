@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AskView, type Channel, type MoveItem, type MovesData } from "../api";
 
@@ -106,6 +106,14 @@ export function AccountMoves({ accountId }: { accountId: string }) {
   const verify = useMutation({ mutationFn: (id: string) => api<MovesData>(`/asks/${id}/verify`, { method: "POST" }), onSuccess: set });
   const reopen = useMutation({ mutationFn: (id: string) => api<MovesData>(`/asks/${id}/reopen`, { method: "POST" }), onSuccess: set });
   const times = useMemo(slots, []);
+  // Other parts of the page (Signals check, the chapters) open a move here with ?move=<key>.
+  const [params] = useSearchParams();
+  const asked = params.get("move");
+  useEffect(() => {
+    if (!asked) return;
+    setSel(asked); setToast(null);
+    document.getElementById("whats-missing")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [asked]);
   const d = q.data;
   const cur = d?.moves.find((m) => m.key === sel) ?? d?.moves.find((m) => m.state !== "verified" && !m.sprint) ?? d?.moves[0];
   useEffect(() => { setReply(""); setFrom(cur?.lastAsk?.person ?? cur?.person ?? ""); }, [cur?.key, cur?.lastAsk?.person, cur?.person]);
@@ -132,7 +140,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
   const answered = d.inFlight.filter((a) => a.status === "answered");
 
   return (
-    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <section id="whats-missing" className="card" style={{ display: "flex", flexDirection: "column", gap: 14, scrollMarginTop: 16 }}>
       <div className="card-head" style={{ marginBottom: 0, flexWrap: "wrap", gap: 8 }}>
         <h2>What’s missing</h2>
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
@@ -323,7 +331,8 @@ function MoveCard({ m, on, pick }: { m: MoveItem; on: boolean; pick: () => void 
           <b style={{ fontSize: 15, lineHeight: 1.3 }}>{m.title}</b>
           {m.usual && <span style={{ fontSize: 12, color: "var(--accent-ink)", fontWeight: 600, lineHeight: 1.35 }}>{"◆"} {m.source === "trait" ? "From the account’s profile" : m.usual.split(":")[0]}</span>}
         </div>
-        {m.gain !== null ? <span className="pill commit" style={{ fontSize: 11 }}>+{m.gain} truth</span> : <span className="pill" style={{ fontSize: 11, background: "#f5f6fe", color: "var(--accent-ink)" }}>Usual</span>}
+        {m.gain !== null ? <span className="pill commit" style={{ fontSize: 11 }}>+{m.gain} truth</span>
+          : <span className="pill" style={{ fontSize: 11, background: "#f5f6fe", color: "var(--accent-ink)" }}>{m.source === "signal" ? "Signal" : "Usual"}</span>}
       </div>
       {!m.sprint && (
         <div style={{ display: "flex", alignItems: "center", gap: 4 }} aria-label={`Status: ${STATE[m.state]!.name}`}>

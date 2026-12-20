@@ -286,7 +286,7 @@ export type MoveState = "not" | "asked" | "answered" | "verified";
 export type Channel = "email" | "meeting" | "call" | "task";
 export interface AskView { id: string; moveKey: string; person: string | null; channel: Channel; text: string; status: "asked" | "answered" | "verified" | "reopened"; askedAt: string; askedBy: string | null; answer: string | null; answerFrom: string | null; answeredAt: string | null; crmTaskId: string | null }
 export interface MoveItem {
-  key: string; source: "gap" | "trait"; chapter: string; title: string; gain: number | null; stake: string; atRisk: boolean; sprint: boolean;
+  key: string; source: "gap" | "trait" | "signal"; chapter: string; title: string; gain: number | null; stake: string; atRisk: boolean; sprint: boolean;
   usual: string | null; why: string | null; person: string | null; channel: "email" | "meeting" | "call" | null; subject: string | null; ask: string | null;
   state: MoveState; lastAsk: AskView | null;
 }

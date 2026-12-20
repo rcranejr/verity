@@ -174,8 +174,25 @@ export async function movesFor(db: Db, accountId: string, at: Date) {
     return { key: m.id, source: "trait" as const, chapter: m.chapter, title: m.title, gain: null, stake: cockpit.deal ? `${money(cockpit.deal.amount)} deal` : "", atRisk: false,
       sprint: false, usual: m.usual, why: m.why, person: m.person, channel: m.channel, subject: m.subject, ask: m.ask, state: stateOf(a), lastAsk: a ? askView(a) : null };
   });
+  // Signals check: things heard from outside (posts, filings, job ads) that nobody at the account has said to us yet.
+  const inits = (await db.query<{ id: string; title: string; outside_quote: string | null; outside_source: string | null; status: "ask" | "risk" }>(
+    "SELECT id, title, outside_quote, outside_source, status FROM account_initiatives WHERE account_id = $1 AND status IN ('ask','risk') ORDER BY created_at", [accountId])).rows;
+  const signalMoves = inits.map((i) => {
+    const key = `init:${i.id}`, a = latest.get(key);
+    const src = (i.outside_source ?? "a public source").split(" \u00b7 ");
+    const seen = src.length > 1 ? `${src[0]}\u2019s ${src[1]} post` : src[0]!;
+    const topic = i.title.charAt(0).toLowerCase() + i.title.slice(1);
+    return { key, source: "signal" as const, chapter: i.status === "risk" ? "Signals check \u00b7 risk" : "Signals check", gain: null, stake: cockpit.deal ? `${money(cockpit.deal.amount)} deal` : "", atRisk: i.status === "risk",
+      title: i.status === "risk" ? `Check the risk: ${topic}` : `Confirm: ${topic}`, sprint: false, usual: null,
+      why: `${i.outside_source ?? "Outside"}: \u201c${(i.outside_quote ?? i.title).replace(/[.!]+$/, "")}\u201d. Nobody at ${cockpit.account.name} has said this to you yet, so it doesn\u2019t count.`,
+      person: champ?.name ?? null, channel: "call" as const, subject: i.title,
+      ask: i.status === "risk"
+        ? `${firstName(champ?.name)}, I saw ${seen} about ${topic}. Does that change anything on your side for our project?`
+        : `${firstName(champ?.name)}, I saw ${seen} about ${topic}. Is that a priority for you this year, and how does it connect to what we\u2019re working on?`,
+      state: stateOf(a), lastAsk: a ? askView(a) : null };
+  });
   // Asks that were verified drop out of the gaps by themselves; trait asks stay until confirmed.
-  const moves = [...gapMoves, ...traitMoves].filter((m) => m.state !== "verified");
+  const moves = [...gapMoves, ...traitMoves, ...signalMoves].filter((m) => m.state !== "verified");
   const nextCall = cockpit.deal ? (await db.query<{ subject: string | null; occurred_at: Date; kind: string }>(
     "SELECT subject, occurred_at, kind FROM activities WHERE deal_id = $1 AND kind IN ('meeting','call') AND occurred_at > $2 ORDER BY occurred_at LIMIT 1", [cockpit.deal.id, at])).rows[0] ?? null : null;
   const crm = (await db.query("SELECT 1 FROM crm_connections WHERE provider = 'hubspot' LIMIT 1")).rowCount! > 0;
@@ -316,6 +333,12 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
           `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
            VALUES ($1,$2,$3,'verified',$4,$5,$6,$7,$8,$9,'user') RETURNING id`,
           [req.ctx.tenantId, a.deal_id, spec.question, SOURCE[a.channel], `ask:${a.id}`, a.answer_from, a.answer_text.slice(0, 1000), `Answer to: ${a.ask_text.slice(0, 160)}`, a.answered_at ?? now()])).rows[0]!.id;
+      } else if (a.move_key.startsWith("init:")) {
+        // The buyer has now said it themselves: it moves from "heard from outside" to their words.
+        await db.query(
+          `UPDATE account_initiatives SET inside_quote = $3, inside_source = $4, status = CASE WHEN status = 'risk' THEN 'risk_cleared' ELSE 'verified' END
+           WHERE id = $2 AND account_id = $1`,
+          [a.account_id, a.move_key.slice(5), a.answer_text.slice(0, 500), `${a.answer_from} \u00b7 ${new Date(a.answered_at ?? now()).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`]);
       } else if (a.move_key.startsWith("trait:")) {
         await db.query(
           `INSERT INTO account_trait_states (tenant_id, account_id, trait_id, state, note, set_by, set_at) VALUES ($1,$2,$3,'confirmed',$4,app_user_id(),$5)

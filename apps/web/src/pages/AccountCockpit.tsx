@@ -19,15 +19,15 @@ const heat = (status: string, amount: number, max: number): [string, string] =>
   HEAT[status] ?? (amount >= max * 0.66 ? ["#b9770e", "#fff"] : amount >= max * 0.33 ? ["#e5a93b", "#15171c"] : ["#f3cf8c", "#15171c"]);
 
 /** Every account opens on the cockpit. With no plan yet it still shows deals, evidence and signals, and offers to draft the plan. */
+/** Chapter buttons open the matching move in What's missing, rather than sending the rep somewhere else. */
+const CHAPTER_MOVES: Record<string, string[]> = { goals: ["goal"], value: ["cost"], deciders: ["signs", "date", "champ"] };
+
 export function AccountCockpit() {
   const { id } = useParams();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["cockpit", id], queryFn: () => api<CockpitData>(`/accounts/${id}/cockpit`) });
   const mv = useQuery({ queryKey: ["moves", id], queryFn: () => api<MovesData>(`/accounts/${id}/moves`) });
-  const ask = useMutation({
-    mutationFn: (iid: string) => api(`/accounts/${id}/initiatives/${iid}/ask`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["cockpit", id] }),
-  });
+  const chapterMove = (key: string) => (CHAPTER_MOVES[key] ?? []).find((k) => mv.data?.moves.some((m) => m.key === k)) ?? null;
   const [sel, setSel] = useState<string | null>(null);
   const [params] = useSearchParams();
   // A new account goes straight to research and drafting.
@@ -157,7 +157,7 @@ export function AccountCockpit() {
 
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div className="card-head" style={{ marginBottom: 0 }}>
-          <h2>Outside-in</h2>
+          <h2>Signals check</h2>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12, color: "var(--muted)" }}>
             {Object.entries(SOURCE_LABEL).map(([s, l]) => <span key={s} style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: 5, background: SOURCE_COLOR[s] }} />{l}</span>)}
           </div>
@@ -188,8 +188,7 @@ export function AccountCockpit() {
               ) : (
                 <div key={`${p.id}i`} className="tile" style={{ border: "1px dashed #c9cef5", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                   <span className="note">Nobody at {d.account.name.split(" ")[0]} has said this yet.</span>
-                  {p.asked_at ? <span style={{ fontSize: 13, fontWeight: 600, color: "var(--green)" }}>In your next brief</span>
-                    : <button className="btn primary" disabled={ask.isPending} onClick={() => ask.mutate(p.id)}>Ask about it</button>}
+                  <Link to={`?move=init:${p.id}`} replace className="btn primary">Ask the buyer</Link>
                 </div>
               ),
             ])}
@@ -203,7 +202,8 @@ export function AccountCockpit() {
             <div style={{ display: "flex", justifyContent: "space-between" }}><span className="lbl">{i + 1} · {ch.title}</span><b style={{ fontSize: 14, color: barColor(ch.pct, ch.public) }}>{ch.public ? "Public" : `${ch.pct}%`}</b></div>
             <div className="bar"><div style={{ width: `${Math.max(ch.pct, 3)}%`, background: barColor(ch.pct, ch.public) }} /></div>
             <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.4, flex: 1 }}>{ch.line}</div>
-            <Link to={ch.key === "plan" ? `/accounts/${id}/mutual-plan` : ch.key === "fit" ? `/build-block?account=${id}` : ch.key === "world" ? `/accounts/${id}/edit` : dealLink} className="btn" style={{ alignSelf: "flex-start" }}>{ch.next}</Link>
+            <Link to={ch.key === "plan" ? `/accounts/${id}/mutual-plan` : ch.key === "fit" ? `/build-block?account=${id}` : ch.key === "world" ? `/accounts/${id}/edit`
+              : chapterMove(ch.key) ? `?move=${chapterMove(ch.key)}` : dealLink} replace={!!chapterMove(ch.key)} className="btn" style={{ alignSelf: "flex-start" }}>{ch.next}</Link>
           </section>
         ))}
       </div>
