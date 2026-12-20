@@ -436,6 +436,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     // Solutions engineering and customer success.
     const morgan = await user("morgan@demo.verity", "Morgan Ellis", "se", chris);
     const avery = await user("avery@demo.verity", "Avery Brooks", "csm", jamie);
+    const riley = await user("riley@demo.verity", "Riley Chen", "csm", jamie);
     for (const name of ["Ridgeline Logistics", "Halcyon Parts", "Kestrel Retail", "Summit Grocers", "Brightwater Foods"]) {
       await db.query("INSERT INTO deal_team (tenant_id, deal_id, user_id, role) VALUES ($1,$2,$3,'se')", [tenantId, await dealId(name), morgan]);
     }
@@ -579,7 +580,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     // Account personality: CRM company details, a draft vertical, and asks already in flight.
     await seedPersonalityDemo(db, tenantId, now, { jordan, sam, lena, alex });
     // The CSM Workbench: Avery's book, with the inputs each customer's pulse is built from.
-    await seedCustomerBook(db, tenantId, now, { avery, sam, lena, jordan });
+    await seedCustomerBook(db, tenantId, now, { avery, riley, sam, lena, jordan });
     return { created: true, tenantId };
   } finally {
     await db.end();

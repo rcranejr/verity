@@ -8,12 +8,12 @@ import { Avatar, Icon } from "./ui";
 
 type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][] };
 const SELL: Item[] = [
-  { to: "/today", label: "Today", icon: "today", roles: ["rep", "manager", "vp", "cro", "revops", "admin"] },
+  { to: "/today", label: "Today", icon: "today", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin"] },
   { to: "/accounts", label: "Accounts", icon: "accounts" },
   { to: "/customers", label: "Customers", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"] },
-  { to: "/deals", label: "Deals", icon: "deals", roles: ["rep", "manager", "vp", "cro", "revops", "admin", "se"] },
+  { to: "/deals", label: "Deals", icon: "deals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"] },
   { to: "/forecast", label: "Forecast", icon: "forecast", roles: ["rep", "manager", "vp", "cro", "revops", "admin"] },
-  { to: "/proposals", label: "Proposals", icon: "proposals", roles: ["rep", "manager", "vp", "cro", "revops", "admin", "se"] },
+  { to: "/proposals", label: "Proposals", icon: "proposals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"] },
   { to: "/se", label: "SE Workbench", icon: "spark", roles: ["se", "manager", "vp", "cro", "revops", "admin"] },
   { to: "/csm", label: "CSM Workbench", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"] },
   { to: "/knowledge", label: "Knowledge", icon: "knowledge", soon: true },
@@ -22,7 +22,8 @@ const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Cus
 const LEAD: Item[] = [
   { to: "/team-forecast", label: "Team forecast", icon: "team", roles: ["manager", "vp", "cro", "revops", "admin"] },
   { to: "/team-pace", label: "Team pace", icon: "forecast", roles: ["manager", "vp", "cro", "revops", "admin"] },
-  { to: "/coaching", label: "Manager Hub", icon: "coaching", soon: true, roles: ["manager", "vp", "cro", "revops", "admin"] },
+  { to: "/customer-health", label: "Customer health", icon: "today", roles: ["cco", "vp", "cro", "revops", "admin"] },
+  { to: "/coaching", label: "Manager Hub", icon: "coaching", soon: true, roles: ["manager", "vp", "cro", "cco", "revops", "admin"] },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
   { to: "/admin/verticals", label: "Vertical Studio", icon: "accounts", roles: ["admin", "revops"] },

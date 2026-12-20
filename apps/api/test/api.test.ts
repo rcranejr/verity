@@ -590,6 +590,12 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
     expect(w.canPick).toBe(true);
     expect(w.customers.some((x: { id: string }) => x.id === acct)).toBe(true);
     expect((await app.inject({ method: "POST", url: `/customers/${acct}/renewal-stage`, headers: await asId(cco), payload: { stage: "terms_agreed" } })).statusCode).toBe(200);
+    const home = (await app.inject({ url: "/home/customers", headers: await asId(cco) })).json();
+    expect(home.book.customers).toBeGreaterThan(0);
+    expect(home.team.some((t: { id: string }) => t.id === csmUser)).toBe(true);
+    expect(home.book.promisesAtRisk.n).toBeGreaterThanOrEqual(1);
+    expect((await app.inject({ url: "/home/customers", headers: await as("rep1") })).statusCode).toBe(403);
+    expect((await app.inject({ url: "/home/customers", headers: await asId(csmUser) })).statusCode).toBe(403);
   });
 
   it("Today for leaders: a manager sees the team, a VP sees the company, a rep gets neither", async () => {

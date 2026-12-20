@@ -4,7 +4,7 @@
  */
 type Q = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
-export async function seedCustomerBook(db: Q, tenantId: string, now: Date, u: { avery: string; sam: string; lena: string; jordan: string }) {
+export async function seedCustomerBook(db: Q, tenantId: string, now: Date, u: { avery: string; riley: string; sam: string; lena: string; jordan: string }) {
   const DAY = 86_400_000;
   const day = (n: number) => new Date(now.getTime() + n * DAY);
   const date = (n: number) => day(n).toISOString().slice(0, 10);
@@ -22,6 +22,8 @@ export async function seedCustomerBook(db: Q, tenantId: string, now: Date, u: { 
     await signal(corvane, "news", "risk", "Corvane Systems announces 8% layoffs", 10);
   }
   if (northgate) {
+    await db.query("UPDATE customer_profiles SET csm_id = $2 WHERE account_id = $1", [northgate, u.riley]);
+    await db.query("UPDATE account_team SET user_id = $2 WHERE account_id = $1 AND role = 'csm'", [northgate, u.riley]);
     await db.query(`UPDATE customer_profiles SET sponsor_name = 'Elena Ruiz', sponsor_status = 'engaged', sponsor_touch_at = $2, usage_trend = 22, sentiment = 'positive',
       sentiment_quote = 'Best rollout we''ve done.', sentiment_source = 'QBR, Nov 18', open_tickets = 0 WHERE account_id = $1`, [northgate, day(-12)]);
     await signal(northgate, "news", "trigger", "Northgate Foods to open two distribution centers in Q2", 4);
@@ -49,6 +51,7 @@ export async function seedCustomerBook(db: Q, tenantId: string, now: Date, u: { 
       promises: [["Scheduling time down 20%", "Business case", "Down 23%", "proven", 0], ["Live at all 4 clinics", "Mutual plan", "Done in March", "delivered", 0]], signals: [] },
   ];
   for (const c of book) {
+    const csm = c.name === "Harborview 3PL" || c.name === "Ashford Medical Group" ? u.riley : u.avery;
     const id = (await db.query("INSERT INTO accounts (tenant_id, name, owner_id, crm_id, industry) VALUES ($1,$2,$3,$4,$5) RETURNING id",
       [tenantId, c.name, c.owner, `demo-cust-${c.name.toLowerCase().replace(/[^a-z]+/g, "-")}`, c.industry])).rows[0]!.id as string;
     await db.query(`INSERT INTO deals (tenant_id, account_id, owner_id, name, amount, stage, close_date, is_closed, is_won, crm_id) VALUES ($1,$2,$3,$4,$5,'closed_won',$6,true,true,$7)`,
@@ -56,8 +59,8 @@ export async function seedCustomerBook(db: Q, tenantId: string, now: Date, u: { 
     await db.query(`INSERT INTO customer_profiles (tenant_id, account_id, arr, customer_since, renewal_date, csm_id, renewal_call, expansion_owner, sponsor_name, sponsor_status, sponsor_touch_at,
         usage_trend, sentiment, sentiment_quote, sentiment_source, open_tickets, severe_tickets, renewal_stage)
       VALUES ($1,$2,$3,$4,$5,$6,$3,'ae',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-      [tenantId, id, c.arr, date(-c.since), date(c.renews), u.avery, c.sponsor, c.sstatus, day(-c.touch), c.usage, c.sentiment, c.quote, c.qsrc, c.tickets, c.severe, c.stage]);
-    await db.query("INSERT INTO account_team (tenant_id, account_id, user_id, role) VALUES ($1,$2,$3,'csm')", [tenantId, id, u.avery]);
+      [tenantId, id, c.arr, date(-c.since), date(c.renews), csm, c.sponsor, c.sstatus, day(-c.touch), c.usage, c.sentiment, c.quote, c.qsrc, c.tickets, c.severe, c.stage]);
+    await db.query("INSERT INTO account_team (tenant_id, account_id, user_id, role) VALUES ($1,$2,$3,'csm')", [tenantId, id, csm]);
     for (const [i, [text, src, today, status, risk]] of c.promises.entries())
       await db.query("INSERT INTO customer_promises (tenant_id, account_id, position, promise, source, today, status, amount_at_risk) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [tenantId, id, i, text, src, today, status, risk]);
     for (const [source, kind, headline, ago, person, title] of c.signals) await signal(id, source, kind, headline, ago, person, title);

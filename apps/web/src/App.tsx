@@ -25,6 +25,7 @@ import { AccountCockpit } from "./pages/AccountCockpit";
 import { MutualPlan } from "./pages/MutualPlan";
 import { CSMWorkbench } from "./pages/CSMWorkbench";
 import { OrgToday } from "./pages/OrgToday";
+import { CustomerToday } from "./pages/CustomerToday";
 import { SEWorkbench } from "./pages/SEWorkbench";
 import { Customer, Customers } from "./pages/Customers";
 import { Proposals } from "./pages/Proposals";
@@ -58,7 +59,7 @@ function SignedInApp() {
   return (
     <Shell me={me.data} onSignOut={signOut}>
       <Routes>
-        <Route path="/" element={<Navigate to={{ rep: "/today", se: "/se", csm: "/csm", cco: "/csm", cro: "/today", manager: "/today", vp: "/today", revops: "/today", admin: "/today" }[me.data.role as string] ?? "/deals"} replace />} />
+        <Route path="/" element={<Navigate to={{ rep: "/today", se: "/se", csm: "/csm", cco: "/today", cro: "/today", manager: "/today", vp: "/today", revops: "/today", admin: "/today" }[me.data.role as string] ?? "/deals"} replace />} />
         <Route path="/deals" element={<Deals />} />
         <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
         <Route path="/forecast" element={<Forecast />} />
@@ -69,9 +70,10 @@ function SignedInApp() {
         <Route path="/admin/personality" element={<PersonalityEngine />} />
         <Route path="/admin/personality/:id" element={<PersonalityEngine />} />
         <Route path="/admin/integrations" element={<Integrations me={me.data} />} />
-        <Route path="/today" element={me.data.role === "se" ? <Navigate to="/se" replace /> : me.data.role === "csm" || me.data.role === "cco" ? <Navigate to="/csm" replace /> : ["manager", "vp", "cro", "revops", "admin"].includes(me.data.role) ? <OrgToday /> : <Today />} />
+        <Route path="/today" element={me.data.role === "se" ? <Navigate to="/se" replace /> : me.data.role === "csm" ? <Navigate to="/csm" replace /> : me.data.role === "cco" ? <CustomerToday /> : ["manager", "vp", "cro", "revops", "admin"].includes(me.data.role) ? <OrgToday /> : <Today />} />
         <Route path="/today/mine" element={<Today />} />
         <Route path="/csm" element={<CSMWorkbench />} />
+        <Route path="/customer-health" element={<CustomerToday />} />
         <Route path="/meetings/:id" element={<MeetingBrief />} />
         <Route path="/follow-ups/:id" element={<FollowUp />} />
         <Route path="/accounts" element={<Accounts />} />

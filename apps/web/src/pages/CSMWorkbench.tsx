@@ -38,7 +38,7 @@ export function CSMWorkbench() {
   const [params, setParams] = useSearchParams();
   const csm = params.get("csm") ?? "";
   const q = useQuery({ queryKey: ["csm", csm], queryFn: () => api<Bench>(`/csm/workbench${csm ? `?csm=${encodeURIComponent(csm)}` : ""}`) });
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(params.get("focus"));
   const [asking, setAsking] = useState<{ move: Move; text: string } | null>(null);
   const [done, setDone] = useState<Record<string, string>>({});
   const refresh = () => qc.invalidateQueries({ queryKey: ["csm"] });
