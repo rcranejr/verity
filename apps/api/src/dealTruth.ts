@@ -1,9 +1,9 @@
-import { computeTruthScore, DEFAULT_WEIGHTS, type EvidenceItem, type QuestionKey, type ScoreWeights } from "@verity/core";
+import { boundedTruthWeights, computeTruthScore, type EvidenceItem, type QuestionKey, type ScoreWeights } from "@verity/core";
 import type { Db } from "@verity/db";
 
 export async function loadWeights(db: Db): Promise<ScoreWeights> {
   const row = (await db.query<{ score_weights: ScoreWeights }>("SELECT score_weights FROM tenant_settings")).rows[0];
-  return { ...DEFAULT_WEIGHTS, ...(row?.score_weights ?? {}) };
+  return boundedTruthWeights(row?.score_weights);
 }
 
 /** Truth scores for many deals at once. Only deals the user may see are returned (row-level security). */

@@ -1,9 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { ROLE_KEYS } from "@verity/core";
 import { audit } from "@verity/db";
 import type { InContext } from "../app.js";
 
-const roles = ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se", "csm"] as const;
+const roles = ROLE_KEYS;
 const newUser = z.object({
   email: z.string().email(), name: z.string().min(1).max(200), role: z.enum(roles),
   managerId: z.string().uuid().nullable().optional(), ssoSubject: z.string().max(200).optional(),

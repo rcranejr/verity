@@ -1,3 +1,4 @@
+import { LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { paceStatus, type PaceStatus, type Runway } from "@verity/core";
@@ -7,7 +8,7 @@ import { loadLibrary, sprintPersonality } from "./personality.js";
 import { runwayFor, weekStart } from "../momentum.js";
 
 const money = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
-const MANAGER_ROLES = ["manager", "vp", "cro", "cco", "revops", "admin"];
+const MANAGER_ROLES: string[] = LEADER_ROLES;
 const BLOCK_SIZE = 5;
 const outcome = z.object({ accountId: z.string().uuid(), signalId: z.string().uuid().nullable().optional(), outcome: z.enum(["booked", "sent", "skip"]) });
 

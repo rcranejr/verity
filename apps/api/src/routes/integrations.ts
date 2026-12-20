@@ -1,3 +1,4 @@
+import { ROLE_KEYS } from "@verity/core";
 import { randomBytes } from "node:crypto";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import type pg from "pg";
@@ -89,7 +90,7 @@ export const integrationCallbackRoutes: FastifyPluginAsync<{ pool: pg.Pool; crm?
 };
 
 const importBody = z.object({
-  people: z.array(z.object({ crmOwnerId: z.string().min(1), role: z.enum(["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se", "csm"]), managerId: z.string().uuid().nullable().optional() })).min(1).max(500),
+  people: z.array(z.object({ crmOwnerId: z.string().min(1), role: z.enum(ROLE_KEYS), managerId: z.string().uuid().nullable().optional() })).min(1).max(500),
 });
 const stagesBody = z.object({ mapping: z.record(z.string(), z.string()) });
 

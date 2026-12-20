@@ -1,3 +1,4 @@
+import { COMPANY_ROLES, LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { RENEWAL_STAGES, pulse, renewalGates, type PulseInput, type RenewalStage } from "@verity/core";
@@ -5,7 +6,7 @@ import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 
 const DAY = 86_400_000;
-const LEADS = ["manager", "vp", "cro", "cco", "revops", "admin"];
+const LEADS: string[] = LEADER_ROLES;
 const uuid = z.string().uuid();
 const money = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : `$${Math.round(n / 1000)}K`);
 const first = (n: string | null) => (n ?? "").split(" ")[0] ?? "";
@@ -76,7 +77,7 @@ export const csmRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Da
     inContext(req, async (db) => {
       const at = now();
       const me = (await db.query<{ id: string; role: string; name: string }>("SELECT id, role, name FROM users WHERE id = app_user_id()")).rows[0]!;
-      if (!["cco", "vp", "cro", "revops", "admin"].includes(me.role)) return reply.code(403).send({ error: "This view is for customer and company leaders" });
+      if (!(COMPANY_ROLES as string[]).includes(me.role)) return reply.code(403).send({ error: "This view is for customer and company leaders" });
       // Renewals are watched on a rolling window, not the fiscal quarter: the next 90 days, or days 91-180.
       const later = req.query.period === "next";
       const q = { start: new Date(at.getTime() + (later ? 91 : 0) * DAY), end: new Date(at.getTime() + (later ? 181 : 91) * DAY) };
