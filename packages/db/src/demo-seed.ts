@@ -1,6 +1,7 @@
 import pg from "pg";
 import { provisionTenant } from "./provision.js";
 import { seedPersonalityDemo } from "./demo-personality.js";
+import { seedCustomerBook } from "./demo-customers.js";
 
 export const DEMO_ORG = "demo";
 
@@ -575,6 +576,8 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
     // Account personality: CRM company details, a draft vertical, and asks already in flight.
     await seedPersonalityDemo(db, tenantId, now, { jordan, sam, lena, alex });
+    // The CSM Workbench: Avery's book, with the inputs each customer's pulse is built from.
+    await seedCustomerBook(db, tenantId, now, { avery, sam, lena, jordan });
     return { created: true, tenantId };
   } finally {
     await db.end();

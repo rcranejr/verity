@@ -26,6 +26,7 @@ export const momentumRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
          FROM accounts a JOIN account_signals s ON s.account_id = a.id
          WHERE a.owner_id = app_user_id() AND s.dismissed_by IS NULL AND s.kind IN ('trigger', 'initiative', 'person_move')
            AND NOT EXISTS (SELECT 1 FROM deals d WHERE d.account_id = a.id AND NOT d.is_closed)
+           AND NOT EXISTS (SELECT 1 FROM customer_profiles cp WHERE cp.account_id = a.id)   -- customers' signals go to their CSM
            AND NOT EXISTS (SELECT 1 FROM build_block_outcomes o WHERE o.account_id = a.id AND o.user_id = app_user_id() AND o.created_at >= $1)
          ORDER BY a.id, s.occurred_at DESC`, [new Date(at.getTime() - 20 * 3_600_000)])).rows
         .sort((x, y) => new Date(y.occurred_at).getTime() - new Date(x.occurred_at).getTime()).slice(0, BLOCK_SIZE);

@@ -556,6 +556,37 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
   });
   const asId = async (id: string) => ({ authorization: `Bearer ${await token(`sso-${id}`)}` });
 
+  it("the CSM Workbench shows the CSM's own book with each customer's pulse; reps can't open it", async () => {
+    const w = (await app.inject({ url: "/csm/workbench", headers: await asId(csmUser) })).json();
+    const c = w.customers.find((x: { id: string }) => x.id === acct);
+    expect(c.pulse).toBeGreaterThanOrEqual(0);
+    expect(c.parts.map((p: { key: string }) => p.key)).toEqual(["value", "sponsor", "usage", "sentiment", "support", "outside"]);
+    expect(c.gates.find((g: { key: string }) => g.key === "value").state).toBe("no");   // the one promise is at risk
+    expect(w.book.nrrEvidence).toBeLessThan(100);
+    expect((await app.inject({ url: "/csm/workbench", headers: await as("rep1") })).statusCode).toBe(403);
+    expect((await app.inject({ url: "/csm/workbench", headers: await as("vp") })).json().canPick).toBe(true);
+  });
+
+  it("only the CSM and leaders move a renewal on", async () => {
+    expect((await app.inject({ method: "POST", url: `/customers/${acct}/renewal-stage`, headers: await as("rep1"), payload: { stage: "discussed" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: `/customers/${acct}/renewal-stage`, headers: await asId(csmUser), payload: { stage: "nonsense" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: `/customers/${acct}/renewal-stage`, headers: await asId(csmUser), payload: { stage: "discussed" } })).json()).toEqual({ ok: true });
+    const w = (await app.inject({ url: "/csm/workbench", headers: await asId(csmUser) })).json();
+    expect(w.customers.find((x: { id: string }) => x.id === acct).stage).toBe("discussed");
+  });
+
+  it("Today for leaders: a manager sees the team, a VP sees the company, a rep gets neither", async () => {
+    const t = (await app.inject({ url: "/home/org", headers: await as("mgr1") })).json();
+    expect(t.scope).toBe("team");
+    expect(t.number.backed).toBeLessThanOrEqual(t.number.call + t.number.won);
+    expect(t.gates).toHaveLength(6);
+    const c = (await app.inject({ url: "/home/org?period=next", headers: await as("vp") })).json();
+    expect(c.scope).toBe("company");
+    expect(c.period).toBe("next");
+    expect(Array.isArray(c.teams)).toBe(true);
+    expect((await app.inject({ url: "/home/org", headers: await as("rep1") })).statusCode).toBe(403);
+  });
+
   it("the cockpit shows account truth, the thesis, gaps and white space, only to people who can see the account", async () => {
     const c = (await app.inject({ url: `/accounts/${acct}/cockpit`, headers: await as("rep1") })).json();
     expect(c.cockpit.truth).toBeGreaterThanOrEqual(0);

@@ -22,6 +22,8 @@ import { moduleRoutes } from "./routes/modules.js";
 import { proposalRoutes, publicProposalRoutes } from "./routes/proposals.js";
 import { homeRoutes } from "./routes/homes.js";
 import { personalityRoutes } from "./routes/personality.js";
+import { csmRoutes } from "./routes/csm.js";
+import { orgTodayRoutes } from "./routes/orgToday.js";
 import { integrationCallbackRoutes, integrationRoutes, type CrmConfig } from "./routes/integrations.js";
 import type { AiGateway } from "@verity/ai";
 
@@ -126,9 +128,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           const me = (await db.query("SELECT id, name, email, role, manager_id FROM users WHERE id = app_user_id()")).rows[0];
           const isDemo = (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0;
           // A demo built before the latest features is missing their data; the app offers to rebuild it.
-          const outdated = isDemo && ((await db.query("SELECT 1 FROM se_requests WHERE status = 'done' LIMIT 1")).rowCount === 0
-            || (await db.query("SELECT 1 FROM vertical_nodes WHERE key = 'trucking.coldchain' LIMIT 1")).rowCount === 0
-            || (await db.query("SELECT 1 FROM proposal_library LIMIT 1")).rowCount === 0);
+          const outdated = isDemo && (await db.query<{ v: boolean }>("SELECT demo_outdated() AS v")).rows[0]!.v;
           return { ...me, demo: isDemo && deps.resetDemo ? { canRebuild: true, outdated } : null };
         }),
       );
@@ -151,6 +151,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(momentumRoutes, { inContext, now });
       secured.register(cockpitRoutes, { inContext, now });
       secured.register(homeRoutes, { inContext, now });
+      secured.register(csmRoutes, { inContext, now });
+      secured.register(orgTodayRoutes, { inContext, now });
       secured.register(personalityRoutes, { inContext, now, gateway: deps.gateway, crm: deps.crm });
       secured.register(proposalRoutes, { inContext, now, gateway: deps.gateway });
       secured.register(teamRoutes, { inContext, now });

@@ -15,6 +15,7 @@ const SELL: Item[] = [
   { to: "/forecast", label: "Forecast", icon: "forecast", roles: ["rep", "manager", "vp", "revops", "admin"] },
   { to: "/proposals", label: "Proposals", icon: "proposals", roles: ["rep", "manager", "vp", "revops", "admin", "se"] },
   { to: "/se", label: "SE Workbench", icon: "spark", roles: ["se", "manager", "vp", "revops", "admin"] },
+  { to: "/csm", label: "CSM Workbench", icon: "users", roles: ["csm", "manager", "vp", "revops", "admin"] },
   { to: "/knowledge", label: "Knowledge", icon: "knowledge", soon: true },
 ];
 const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Customer success", vp: "VP", revops: "RevOps" };
