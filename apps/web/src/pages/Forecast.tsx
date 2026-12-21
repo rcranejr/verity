@@ -61,7 +61,7 @@ export function Forecast() {
   if (sameCall && firstSub && Math.abs(evidenceNow - firstSub.evidence_numbers.commit) > d.noteThreshold / 5) {
     tips.push(`Your commit hasn't moved since week ${firstSub.checkpoint_week}, but your evidence has (${moneyK(firstSub.evidence_numbers.commit)} → ${moneyK(evidenceNow)}).${unbacked[0] ? ` Either ${unbacked[0].name} earns its Commit, or call it best case and protect your credibility.` : ""}`);
   } else if (unbacked[0]) {
-    tips.push(`${unbacked[0].name} is in your commit, but the evidence says ${CATEGORY_LABELS[unbacked[0].evidenceCategory].toLowerCase()} (truth score ${unbacked[0].truthScore}). Get the buyer to confirm the close plan, or move it to best case.`);
+    tips.push(`${unbacked[0].name} is in your commit, but the evidence says ${CATEGORY_LABELS[unbacked[0].evidenceCategory].toLowerCase()} (proof score ${unbacked[0].truthScore}). Get the buyer to confirm the close plan, or move it to best case.`);
   }
   if ((d.accuracy.bias ?? 0) > 0.1) tips.push(`Your final call has run ${d.accuracy.label.split(" · ")[0]} over the last ${d.accuracy.quarters} quarters. A straight call builds more credibility than a big one.`);
   if (d.volume.coverage !== null && d.volume.coverage < 1.5) tips.push(`Your open pipeline covers ${d.volume.coverage.toFixed(1)}x of what's left to close. Start building next quarter's pipeline now.`);
@@ -154,7 +154,7 @@ export function Forecast() {
           )}
           {submit.isSuccess && <div className="success" style={{ marginTop: 12 }}>Week {submit.data.checkpoint} forecast submitted and locked.</div>}
           {err && <div className="error" style={{ marginTop: 12 }}>{err.message}{err.problems ? `: ${err.problems.join(" ")}` : ""}</div>}
-          <div className="note" style={{ marginTop: 12 }}>CRM uses deal stage. Evidence uses each deal's truth score: worst = closed + buyer-verified close plans; commit adds every other deal weighted by its truth score; best counts deals scoring 50 or more in full.</div>
+          <div className="note" style={{ marginTop: 12 }}>CRM uses deal stage. Evidence uses each deal's proof score: worst = closed + buyer-confirmed close plans; commit adds every other deal weighted by its proof score; best counts deals scoring 50 or more in full.</div>
         </section>
 
         <aside className="col" style={{ flex: "1 1 320px", minWidth: 0 }}>
@@ -211,7 +211,7 @@ export function Forecast() {
       <section className="card" style={{ padding: 8, overflowX: "auto" }}>
         <div className="card-head" style={{ padding: "12px 12px 0" }}><h2>Deals in this forecast</h2><span className="note">Set your category for each open deal</span></div>
         <table style={{ minWidth: 860 }}>
-          <thead><tr><th>Deal</th><th style={{ textAlign: "right" }}>Amount</th><th>Truth score</th><th>My category</th><th>CRM</th><th>Evidence</th><th style={{ textAlign: "right" }}>Activity ({d.activityWindowDays} days)</th></tr></thead>
+          <thead><tr><th>Deal</th><th style={{ textAlign: "right" }}>Amount</th><th>Proof score</th><th>My category</th><th>CRM</th><th>Evidence</th><th style={{ textAlign: "right" }}>Activity ({d.activityWindowDays} days)</th></tr></thead>
           <tbody>{d.deals.map((x) => {
             const acts = d.recentActivities[x.id] ?? 0;
             return (

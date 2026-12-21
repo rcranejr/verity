@@ -92,14 +92,14 @@ export function validateOntology(doc: OntologyDoc): string[] {
   }
   if ((doc.templates ?? []).length > 12) p.push("At most 12 templates.");
 
-  // Truth weights
+  // Proof weights
   const tw = doc.truthWeights;
   for (const k of Object.keys(HARD_LIMITS) as (keyof ScoreWeights)[]) {
     const b = tw?.bounds?.[k], d = tw?.defaults?.[k], hard = HARD_LIMITS[k];
-    if (!b || typeof d !== "number") { p.push(`Truth weight "${k}" is missing.`); continue; }
-    if (b[0] > b[1]) p.push(`Truth weight "${k}": the lowest allowed is above the highest.`);
-    if (b[0] < hard[0] || b[1] > hard[1]) p.push(`Truth weight "${k}" must stay between ${hard[0]} and ${hard[1]}.`);
-    if (d < b[0] || d > b[1]) p.push(`Truth weight "${k}": the default ${d} is outside its own range.`);
+    if (!b || typeof d !== "number") { p.push(`Proof weight "${k}" is missing.`); continue; }
+    if (b[0] > b[1]) p.push(`Proof weight "${k}": the lowest allowed is above the highest.`);
+    if (b[0] < hard[0] || b[1] > hard[1]) p.push(`Proof weight "${k}" must stay between ${hard[0]} and ${hard[1]}.`);
+    if (d < b[0] || d > b[1]) p.push(`Proof weight "${k}": the default ${d} is outside its own range.`);
   }
 
   // Pulse
@@ -154,12 +154,12 @@ export function diffOntology(a: OntologyDoc, b: OntologyDoc): string[] {
   const at = new Map((a.templates ?? []).map((t) => [t.key, t])), bt = new Map((b.templates ?? []).map((t) => [t.key, t]));
   for (const [k, t] of bt) { const o = at.get(k); if (!o) out.push(`Added template ${t.label}`); else if (!same(o, t)) out.push(`Changed template ${t.label}`); }
   for (const [k, t] of at) if (!bt.has(k)) out.push(`Removed template ${t.label}`);
-  if (!same(a.truthWeights, b.truthWeights)) out.push("Changed Deal Truth weights or ranges");
+  if (!same(a.truthWeights, b.truthWeights)) out.push("Changed Deal Proof weights or ranges");
   if (!same(a.pulseParts, b.pulseParts)) out.push("Changed pulse weights or ranges");
   return out;
 }
 
-/** Customers whose saved Deal Truth weights fall outside a new version's ranges, and would be pulled back in. */
+/** Customers whose saved Deal Proof weights fall outside a new version's ranges, and would be pulled back in. */
 export function truthWeightImpact(doc: OntologyDoc, saved: Partial<Record<string, unknown>>): string[] {
   const out: string[] = [];
   for (const [k, b] of Object.entries(doc.truthWeights.bounds)) {

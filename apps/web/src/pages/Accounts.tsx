@@ -13,7 +13,7 @@ export const ZONES: Record<Zone, { name: string; sub: string; dot: string; bg: s
 const TONE = { accent: ["#EEF3F9", "#0F2A4A"], amber: ["#FEF3C7", "#92400E"], red: ["#FEE2E2", "#B91C1C"], green: ["#CCFBF1", "#0F766E"] } as const;
 const spark = (xs: number[], w = 80, h = 24) => { const max = Math.max(...xs, 1); return xs.map((v, i) => `${2 + (i * (w - 4)) / Math.max(1, xs.length - 1)},${h - 2 - (v / max) * (h - 6)}`).join(" "); };
 
-/** The territory map: truth across, momentum up, bubble size is room to grow. Overlapping bubbles are nudged apart. */
+/** The territory map: proof across, momentum up, bubble size is room to grow. Overlapping bubbles are nudged apart. */
 function TerritoryMap({ accounts, selected, onPick }: { accounts: AccountsHome["accounts"]; selected: string | null; onPick: (id: string) => void }) {
   const W = 640, H = 400, L = 50, R = 620, T = 10, B = 360, MID = 190;
   const maxSpace = Math.max(...accounts.map((a) => a.whiteSpace + a.openAmount), 1);
@@ -36,7 +36,7 @@ function TerritoryMap({ accounts, selected, onPick }: { accounts: AccountsHome["
     pts.forEach(clamp);
   }
   return (
-    <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Accounts by account truth and momentum, sized by room to grow">
+    <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Accounts by account evidence and momentum, sized by room to grow">
       <rect x={L} y={T} width={(R - L) / 2} height={MID - T} fill={ZONES.build.bg} /><rect x={(L + R) / 2} y={T} width={(R - L) / 2} height={MID - T} fill={ZONES.press.bg} />
       <rect x={L} y={MID} width={(R - L) / 2} height={B - MID} fill={ZONES.park.bg} /><rect x={(L + R) / 2} y={MID} width={(R - L) / 2} height={B - MID} fill={ZONES.protect.bg} />
       <text x={L + 12} y={T + 22} fontSize="13" fontWeight="700" fill={ZONES.build.ink}>Build these</text><text x={L + 12} y={T + 38} fontSize="11" fill="#64748B">{ZONES.build.sub}</text>
@@ -44,10 +44,10 @@ function TerritoryMap({ accounts, selected, onPick }: { accounts: AccountsHome["
       <text x={L + 12} y={B - 10} fontSize="13" fontWeight="700" fill={ZONES.park.ink}>Park these</text>
       <text x={R - 12} y={B - 26} fontSize="13" fontWeight="700" fill={ZONES.protect.ink} textAnchor="end">Protect these</text><text x={R - 12} y={B - 10} fontSize="11" fill="#64748B" textAnchor="end">{ZONES.protect.sub}</text>
       <line x1={L} y1={MID} x2={R} y2={MID} stroke="#CBD5E1" /><line x1={(L + R) / 2} y1={T} x2={(L + R) / 2} y2={B} stroke="#CBD5E1" />
-      <text x={(L + R) / 2} y={H - 12} fontSize="12" fill="#64748B" textAnchor="middle">Account truth →</text>
+      <text x={(L + R) / 2} y={H - 12} fontSize="12" fill="#64748B" textAnchor="middle">Account evidence →</text>
       <text x="18" y={MID} fontSize="12" fill="#64748B" textAnchor="middle" transform={`rotate(-90 18 ${MID})`}>Momentum →</text>
       {pts.map(({ a, x, y, r }) => (
-        <g key={a.id} style={{ cursor: "pointer" }} onClick={() => onPick(a.id)} role="button" tabIndex={0} aria-label={`${a.name}: truth ${a.truth}%, ${ZONES[a.zone].name}`}
+        <g key={a.id} style={{ cursor: "pointer" }} onClick={() => onPick(a.id)} role="button" tabIndex={0} aria-label={`${a.name}: proof ${a.truth}%, ${ZONES[a.zone].name}`}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onPick(a.id); }}>
           <circle cx={x} cy={y} r={r} fill={ZONES[a.zone].dot} fillOpacity={0.8} stroke={selected === a.id ? "#0A1D33" : "#fff"} strokeWidth={selected === a.id ? 2.5 : 1.5} />
           <text x={x} y={y + r + 13} fontSize="11.5" fontWeight="700" textAnchor="middle" fill="#0A1D33" stroke="#fff" strokeWidth="3.5" strokeLinejoin="round" style={{ paintOrder: "stroke" }}>{a.name.split(" ")[0]}</text>
@@ -117,7 +117,7 @@ function ZoneBoard({ accounts, selected, onPick }: { accounts: Acc[]; selected: 
 }
 
 type ChartKind = "map" | "bars" | "board";
-const CHARTS: [ChartKind, string, string][] = [["map", "Bubble map", "Truth across, momentum up. Bubble size is room to grow. Click one."], ["bars", "Room to grow", "Ranked by open pipeline plus white space. Click one."], ["board", "Zone board", "Each zone's accounts, biggest first: truth, momentum, room to grow."]];
+const CHARTS: [ChartKind, string, string][] = [["map", "Bubble map", "Proof across, momentum up. Bubble size is room to grow. Click one."], ["bars", "Room to grow", "Ranked by open pipeline plus white space. Click one."], ["board", "Zone board", "Each zone's accounts, biggest first: truth, momentum, room to grow."]];
 const savedChart = (): ChartKind => { try { const v = localStorage.getItem("verity.accounts.chart"); return v === "bars" || v === "board" ? v : "map"; } catch { return "map"; } };
 
 export function Accounts() {
@@ -144,8 +144,8 @@ export function Accounts() {
 
       <section className="hero" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 20 }}>
         <div><div className="lbl" style={{ color: "#94a3b8" }}>Room to grow</div><div className="big" style={{ color: "#5EEAD4" }}>{moneyK(h.stats.whiteSpace)}</div><div className="hero-sub">white space across {h.stats.accounts} accounts</div></div>
-        <div><div className="lbl" style={{ color: "#94a3b8" }}>Account truth</div><div style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="big">{h.stats.truth}%</span>
-          <svg width="90" height="30" viewBox="0 0 90 30" role="img" aria-label={`Average account truth over 8 weeks, now ${h.stats.truth}%`}><polyline points={spark(h.stats.trend, 90, 30)} fill="none" stroke="#2DD4BF" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
+        <div><div className="lbl" style={{ color: "#94a3b8" }}>Account evidence</div><div style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="big">{h.stats.truth}%</span>
+          <svg width="90" height="30" viewBox="0 0 90 30" role="img" aria-label={`Average account evidence over 8 weeks, now ${h.stats.truth}%`}><polyline points={spark(h.stats.trend, 90, 30)} fill="none" stroke="#2DD4BF" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
           <div className="hero-sub" style={{ color: h.stats.truthChange >= 0 ? "#5EEAD4" : "#FCA5A5", fontWeight: 600 }}>{h.stats.truthChange >= 0 ? "+" : ""}{h.stats.truthChange} in 8 weeks</div></div>
         <div><div className="lbl" style={{ color: "#94a3b8" }}>Moving</div><div className="big">{h.stats.moved} of {h.stats.accounts}</div><div className="hero-sub">accounts gained ground this month</div></div>
         <div><div className="lbl" style={{ color: "#94a3b8" }}>Single-threaded</div><div className="big" style={{ color: h.stats.singleThreaded ? "#FCA5A5" : "#5EEAD4" }}>{h.stats.singleThreaded}</div><div className="hero-sub">active accounts with one voice or none</div></div>
@@ -167,7 +167,7 @@ export function Accounts() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}><b style={{ fontSize: 16 }}>{cur.name}</b>
                 <span className="pill" style={{ background: ZONES[cur.zone].soft, color: ZONES[cur.zone].ink }}>{ZONES[cur.zone].name.replace(" these", " this")}</span></div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
-                <div><div style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 22 }}>{cur.truth}%</div><div className="note" style={{ fontSize: 12 }}>truth</div></div>
+                <div><div style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 22 }}>{cur.truth}%</div><div className="note" style={{ fontSize: 12 }}>proof</div></div>
                 <div><div style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 22, color: cur.momentum >= 0 ? "var(--green)" : "var(--red)" }}>{cur.momentum >= 0 ? "+" : ""}{cur.momentum}</div><div className="note" style={{ fontSize: 12 }}>momentum</div></div>
                 <div><div style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 22, color: "var(--green)" }}>{moneyK(cur.whiteSpace)}</div><div className="note" style={{ fontSize: 12 }}>room to grow</div></div>
               </div>
@@ -192,7 +192,7 @@ export function Accounts() {
         <div className="card-head"><h2>All accounts</h2>
           <div className="seg" role="tablist" aria-label="Group">{([["zone", "By what to do"], ["az", "A–Z"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={group === k} onClick={() => setGroup(k)}>{l}</button>)}</div></div>
         <table style={{ minWidth: 720 }}>
-          <thead><tr><th>Account</th><th>Truth</th><th>8 weeks</th><th style={{ textAlign: "right" }}>Open</th><th style={{ textAlign: "right" }}>Room to grow</th><th>Biggest gap</th></tr></thead>
+          <thead><tr><th>Account</th><th>Proof</th><th>8 weeks</th><th style={{ textAlign: "right" }}>Open</th><th style={{ textAlign: "right" }}>Room to grow</th><th>Biggest gap</th></tr></thead>
           <tbody>{rows.map((a) => (
             <tr key={a.id} style={{ cursor: "pointer" }} onClick={() => nav(`/accounts/${a.id}`)}>
               <td><div style={{ display: "flex", gap: 8, alignItems: "center" }}><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: ZONES[a.zone].dot }} /><Link to={`/accounts/${a.id}`} style={{ fontWeight: 600 }}>{a.name}</Link></div>

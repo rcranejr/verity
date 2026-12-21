@@ -117,7 +117,7 @@ function ReviewRow({ item: i, week }: { item: Item; week: string }) {
         <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
           <span className="note">Rep</span><Pill kind={i.call}>{CATEGORY_LABELS[i.call as keyof typeof CATEGORY_LABELS] ?? i.call}</Pill>
           <span className="note">Evidence</span><Pill kind={i.evidence === "commit" ? "commit-ev" : i.evidence}>{CATEGORY_LABELS[i.evidence as keyof typeof CATEGORY_LABELS] ?? i.evidence}</Pill>
-          <span className="note">Truth {i.truth}%</span>
+          <span className="note">Proof {i.truth}%</span>
         </div>
       </div>
       <ul className="review-reasons">

@@ -42,7 +42,7 @@ export function crmForecast(deals: ForecastDeal[], stages: StageConfig[]): Forec
 }
 
 /**
- * Evidence view, by truth score. worst = closed won + deals with a buyer-verified close plan;
+ * Evidence view, by proof score. worst = closed won + deals with a buyer-confirmed close plan;
  * commit = worst + the truth-score-weighted value of every other open deal;
  * best = worst + deals scoring at least `bestFloor` in full + the weighted value of the rest.
  * Built this way, worst <= commit <= best always holds.
@@ -92,7 +92,7 @@ export function crmCategory(d: ForecastDeal, stages: StageConfig[]): ForecastCat
   return (st?.probability ?? 0) >= 0.5 ? "best_case" : "pipeline";
 }
 
-/** How the evidence sees a deal: a buyer-verified close plan is commit, a truth score of 50+ is best case. */
+/** How the evidence sees a deal: a buyer-confirmed close plan is commit, a proof score of 50+ is best case. */
 export function evidenceCategory(d: ForecastDeal, bestFloor = 50): ForecastCategory {
   if (d.isClosed) return d.isWon ? "closed" : "omit";
   if (d.closePlanVerified) return "commit";

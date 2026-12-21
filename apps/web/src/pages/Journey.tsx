@@ -39,7 +39,7 @@ const reqText = (r: Requirement): string => {
   switch (r.kind) {
     case "always": return "Always cleared";
     case "verified": return `${QLABEL[r.question]}: verified by the buyer`;
-    case "verified_or_claimed": return `${QLABEL[r.question]}: at least claimed`;
+    case "verified_or_claimed": return `${QLABEL[r.question]}: at least noted by the rep`;
     case "fact": return r.fact === "isWon" ? "The deal is won" : FACTS[r.fact] ?? r.fact;
     case "all": return r.of.map(reqText).join(" + ");
     case "any": return `One of: ${r.of.map(reqText).join(" / ")}`;
@@ -114,7 +114,7 @@ function FieldsEditor({ d, layer, editing, edit }: { d: State; layer: Layer; edi
         <h2>Custom fields</h2>
         {editing && <button className="btn small" onClick={() => edit((l) => { l.fields.push({ key: newKey("New field", l.fields.filter((f) => f.concept === "deal").map((f) => f.key)), label: "New field", concept: "deal", type: "text" }); })}>Add a field</button>}
       </div>
-      <div className="note" style={{ marginBottom: 10 }}>Your own fields on deals and accounts. A value someone types in shows as claimed; on deal fields that ask for proof, pointing it at the buyer's own words makes it verified.</div>
+      <div className="note" style={{ marginBottom: 10 }}>Your own fields on deals and accounts. A value someone types in shows as to confirm; on deal fields that ask for proof, pointing it at the buyer's own words makes it verified.</div>
       {layer.fields.length === 0 ? <div className="note">No custom fields yet.</div> : (
         <ul className="cfields">{layer.fields.map((f, i) => {
           const id = `${f.concept}.${f.key}`;
@@ -305,7 +305,7 @@ export function Journey({ features }: { features: string[] }) {
                                         {QUESTIONS.map((qq) => <option key={qq.key} value={qq.key}>{qq.label}</option>)}
                                       </select>
                                       <select aria-label="How sure" value={c.kind} onChange={(e) => setReq(i, conds.map((x, k) => (k === j ? { ...(x as { question: string }), kind: e.target.value as "verified" } : x)))}>
-                                        <option value="verified">verified by the buyer</option><option value="verified_or_claimed">at least claimed</option>
+                                        <option value="verified">confirmed by the buyer</option><option value="verified_or_claimed">at least noted by the rep</option>
                                       </select>
                                     </>
                                   )}

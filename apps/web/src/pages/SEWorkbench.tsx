@@ -112,10 +112,10 @@ export function SEWorkbench() {
               <h2>Technical win</h2>
               <select aria-label="Deal" value={dealIx} onChange={(e) => setDealIx(Number(e.target.value))}>{w.wins.map((x, i) => <option key={x.dealId} value={i}>{x.name}</option>)}</select>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><span className="note">Sits next to the truth score in the deal room</span><span style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 700 }}>{win.verified} / {win.total}</span></div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><span className="note">Sits next to the proof score in the deal room</span><span style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 700 }}>{win.verified} / {win.total}</span></div>
             {win.items.map((it) => (
               <div key={it.id} className="tile" style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
-                <span className={`pill ${it.status}`}>{it.status === "verified" ? "Verified" : it.status === "claimed" ? "Claimed" : "Missing"}</span>
+                <span className={`pill ${it.status}`}>{it.status === "verified" ? "Confirmed" : it.status === "claimed" ? "To confirm" : "Missing"}</span>
                 <div style={{ flex: "1 1 200px", minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 600 }}>{it.label}</div><div className="note">{it.detail}</div></div>
                 {it.status !== "verified" && <button className="btn" onClick={() => setVerifying({ item: it, text: "" })}>Buyer confirmed</button>}
               </div>

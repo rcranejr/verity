@@ -41,7 +41,7 @@ export const CONCEPTS = [
   { key: "deal", label: "Deal", meaning: "One buying decision at an account.", extensible: true },
   { key: "stakeholder", label: "Stakeholder", meaning: "A person on the buyer's side, with a role confirmed by evidence.", extensible: true },
   { key: "evidence", label: "Evidence", meaning: "Something the buyer said or did, from a call, meeting, email or document.", extensible: false },
-  { key: "question", label: "Deal Truth question", meaning: "One of eight plain-English questions every methodology maps onto.", extensible: false },
+  { key: "question", label: "Deal Proof question", meaning: "One of eight plain-English questions every methodology maps onto.", extensible: false },
   { key: "gate", label: "Journey gate", meaning: "A step the buyer clears with evidence, never by a CRM stage.", extensible: true },
   { key: "promise", label: "Promise", meaning: "Value the sale promised, later proven or not.", extensible: true },
   { key: "signal", label: "Signal", meaning: "An outside event (news, hiring, people moves) that may change a deal or customer.", extensible: true },
@@ -137,7 +137,7 @@ export function journeyWith(extensions: Extension[]): GateDef[] {
 
 export type Range = readonly [min: number, max: number];
 
-/** How far a customer may move the Deal Truth weights. A verified answer always counts in full. */
+/** How far a customer may move the Deal Proof weights. A verified answer always counts in full. */
 export const TRUTH_WEIGHT_BOUNDS: Record<keyof ScoreWeights, Range> = {
   verified: [1, 1],
   claimed: [0, 0.5],
@@ -189,7 +189,7 @@ function requirementErrors(req: Requirement, path = "requires"): string[] {
   switch (req.kind) {
     case "always": return [];
     case "verified": case "verified_or_claimed":
-      return (QUESTION_KEYS as string[]).includes(req.question) ? [] : [`${path}: "${req.question}" is not a Deal Truth question.`];
+      return (QUESTION_KEYS as string[]).includes(req.question) ? [] : [`${path}: "${req.question}" is not a Deal Proof question.`];
     case "fact": return DEAL_FACTS.includes(req.fact) ? [] : [`${path}: "${req.fact}" is not a known deal fact.`];
     case "all": case "any":
       return req.of.length ? req.of.flatMap((r, i) => requirementErrors(r, `${path}.${req.kind}[${i}]`)) : [`${path}: "${req.kind}" needs at least one requirement.`];
@@ -229,7 +229,7 @@ export function validateExtension(ext: Extension, existing: Extension[] = []): s
     case "truth_weights":
       for (const [k, v] of Object.entries(ext.values)) {
         const b = TRUTH_WEIGHT_BOUNDS[k as keyof ScoreWeights];
-        if (!b) errs.push(`"${k}" is not a Deal Truth weight.`);
+        if (!b) errs.push(`"${k}" is not a Deal Proof weight.`);
         else if (typeof v !== "number" || v < b[0] || v > b[1]) errs.push(`${k} must be between ${b[0]} and ${b[1]}.`);
       }
       break;

@@ -54,8 +54,8 @@ describe("SHACL gates", () => {
     d.answers = QUESTION_KEYS.map((q) => ({ question: q, status: q === "worth" ? "claimed" : "missing" }));
     const res = await checkGates(builtInOntology(), d);
     expect(res.current).toBe(3);
-    expect(res.gates[2]).toMatchObject({ key: "discover", cleared: false, missing: ['Needs buyer-verified evidence for "Why change?".'] });
-    expect(res.gates[5]!.missing).toEqual(["Needs a proposal sent to the buyer.", 'Needs buyer-verified evidence for "What is it worth?".']);
+    expect(res.gates[2]).toMatchObject({ key: "discover", cleared: false, missing: ['Needs buyer-confirmed evidence for "Why change?".'] });
+    expect(res.gates[5]!.missing).toEqual(["Needs a proposal sent to the buyer.", 'Needs buyer-confirmed evidence for "What is it worth?".']);
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * Momentum: the numbers behind Today v2 and Team pace.
- * What each move is worth in evidence-backed dollars, the truth streak, next quarter's pipeline runway,
+ * What each move is worth in evidence-backed dollars, the proof streak, next quarter's pipeline runway,
  * and the leader tip. All rules, no AI, so every number can be explained.
  */
 import { QUESTION_KEYS, QUESTIONS, type QuestionKey } from "./dealTruth.js";
@@ -8,7 +8,7 @@ import { QUESTION_KEYS, QUESTIONS, type QuestionKey } from "./dealTruth.js";
 const label = (k: QuestionKey) => QUESTIONS.find((q) => q.key === k)!.label;
 
 /**
- * Evidence-backed dollars a buyer answer adds. The evidence forecast weights a deal by its truth score,
+ * Evidence-backed dollars a buyer answer adds. The evidence forecast weights a deal by its proof score,
  * which is the average of eight questions, so verifying one question moves (1 - its current value) / 8 of the deal.
  */
 export function evidenceGain(amount: number, currentValue: number): number {
@@ -51,7 +51,7 @@ const addDays = (key: string, n: number) => {
 const weekday = (key: string) => new Date(`${key}T12:00:00Z`).getUTCDay(); // 0 Sunday .. 6 Saturday
 
 /**
- * Truth streak: working days in a row on which a buyer confirmed something in their own words.
+ * Proof streak: working days in a row on which a buyer confirmed something in their own words.
  * Weekends never break it, and today doesn't break it until the day is over.
  */
 export function truthStreak(verifiedDays: string[], today: string) {
@@ -210,7 +210,7 @@ export function teamEventText(e: TeamEvent, meId?: string): string {
 
 /**
  * The team's week: a feed of who moved what, a board of confirmations and wins per person since Monday,
- * and a team truth streak (a working day counts when anyone on the team got a buyer confirmation).
+ * and a team proof streak (a working day counts when anyone on the team got a buyer confirmation).
  * The board is sorted by confirmations, not dollars, so the habit is what wins.
  */
 export function teamMomentum(events: TeamEvent[], people: { id: string; name: string }[], meId: string, now: Date, timeZone: string) {

@@ -20,7 +20,7 @@ const ago = (iso: string) => {
 };
 
 /**
- * Team this week: who got a buyer to confirm something, who won, and the team's truth streak.
+ * Team this week: who got a buyer to confirm something, who won, and the team's proof streak.
  * Reps see their peers' wins without deal names; leaders see everyone they lead, with links.
  */
 export function TeamMomentum({ limit = 6 }: { limit?: number }) {

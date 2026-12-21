@@ -35,7 +35,7 @@ export function MeetingBrief() {
             </section>
             <section className="card">
               <div className="card-head"><h2>Questions to ask</h2><span className="note">From your playbook, for the gaps the buyer hasn't confirmed</span></div>
-              {b.questions.length === 0 ? <div className="note">Every Deal Truth question is buyer-verified. Confirm the close plan and the date.</div> :
+              {b.questions.length === 0 ? <div className="note">Every Deal Proof question is buyer-confirmed. Confirm the close plan and the date.</div> :
                 b.questions.map((x, i) => (
                   <div key={x.key} style={{ padding: "10px 0", borderTop: i ? "1px solid var(--line)" : undefined }}>
                     <div className="lbl">{x.label}</div>
@@ -61,7 +61,7 @@ export function MeetingBrief() {
           <aside className="col" style={{ flex: "1 1 300px", minWidth: 0 }}>
             <section className="card" style={{ display: "flex", alignItems: "center", gap: 16 }}>
               <ScoreRing score={b.deal.truthScore} size={84} stroke={8} />
-              <div className="note">Truth score for {b.deal.name}. Each answer you get today from the buyer raises it.</div>
+              <div className="note">Proof score for {b.deal.name}. Each answer you get today from the buyer raises it.</div>
             </section>
             <section className="card">
               <div className="card-head"><h2>Buying team</h2>{b.deal.accountId && <Link to={`/accounts/${b.deal.accountId}`} className="note" style={{ color: "var(--accent)" }}>Account plan →</Link>}</div>

@@ -25,7 +25,7 @@ export async function buildDigest(db: Db, userId: string, at: Date, timeZone: st
   t.actions.forEach((a, i) => lines.push(`${i + 1}. ${a.title} (${a.context})${a.ask ? ` Ask: "${a.ask}"` : ""}`));
   if (moments.length) lines.push(`Since yesterday: ${moments.map((m) => m.title).join("; ")}.`);
   if (teamNews.length) lines.push(`Team since yesterday: ${teamNews.join("; ")}.`);
-  if (t.momentum.streak?.days) lines.push(`Truth streak: ${t.momentum.streak.days} day${t.momentum.streak.days === 1 ? "" : "s"}.`);
+  if (t.momentum.streak?.days) lines.push(`Proof streak: ${t.momentum.streak.days} day${t.momentum.streak.days === 1 ? "" : "s"}.`);
   const first = t.name.split(" ")[0];
   const title = t.actions.length
     ? `Morning, ${first}. ${t.actions.length} move${t.actions.length === 1 ? "" : "s"}${worth ? ` put ${k(worth)} of evidence behind your number` : " for today"}.`

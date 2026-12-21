@@ -1,5 +1,5 @@
 /**
- * The Deal Truth model: eight plain-English questions under every sales methodology.
+ * The Deal Proof model: eight plain-English questions under every sales methodology.
  * Methodologies are lenses that map their letters onto these questions.
  */
 export const QUESTIONS = [
@@ -16,7 +16,7 @@ export const QUESTIONS = [
 export type QuestionKey = (typeof QUESTIONS)[number]["key"];
 export const QUESTION_KEYS: QuestionKey[] = QUESTIONS.map((q) => q.key);
 
-/** Each methodology element maps to one or more Deal Truth questions. */
+/** Each methodology element maps to one or more Deal Proof questions. */
 export const METHODOLOGIES: Record<string, Record<string, QuestionKey[]>> = {
   MEDDICC: {
     Metrics: ["worth"], "Economic buyer": ["decider"], "Decision criteria": ["criteria"],

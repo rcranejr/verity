@@ -45,7 +45,7 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         const main = c.deal ? (await truthForDeals(db, [c.deal.id], await loadWeights(db), at)).get(c.deal.id)!.score : 0;
         const truthNow = Math.max(c.cockpit.truth, main);
         const quiet = act.last ? Math.floor((at.getTime() - new Date(act.last).getTime()) / DAY) : null;
-        // Momentum: truth gained in 4 weeks, plus fresh outside signals. An account quiet for 2+ weeks counts as losing ground.
+        // Momentum: proof gained in 4 weeks, plus fresh outside signals. An account quiet for 2+ weeks counts as losing ground.
         const gained = Math.min(20, c.cockpit.gained4w) + Math.min(9, act.signals * 3);
         const momentum = quiet !== null && quiet >= 14 && gained <= 0 ? -Math.min(10, Math.round(quiet / 7)) : gained;
         const zone = accountZone(truthNow, momentum);
@@ -90,7 +90,7 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       const order = { press: 0, build: 1, protect: 2, park: 3 };
       return {
         scope, isLead: lead,
-        headline: `${truthNow >= truthThen ? `Your territory got stronger: account truth is up ${truthNow - truthThen} in 8 weeks.` : `Account truth slipped ${truthThen - truthNow} in 8 weeks.`}${press ? ` ${press.name.split(" ")[0]} is ready to press.` : ""}`,
+        headline: `${truthNow >= truthThen ? `Your territory got stronger: account evidence is up ${truthNow - truthThen} in 8 weeks.` : `Account evidence slipped ${truthThen - truthNow} in 8 weeks.`}${press ? ` ${press.name.split(" ")[0]} is ready to press.` : ""}`,
         stats: { whiteSpace: accounts.reduce((a, x) => a + x.whiteSpace, 0), accounts: accounts.length, truth: truthNow, truthChange: truthNow - truthThen, trend,
           moved: accounts.filter((a) => a.momentum > 0).length, singleThreaded: accounts.filter((a) => a.voices <= 1 && (a.openAmount > 0 || a.customer)).length },
         accounts: accounts.sort((a, b) => order[a.zone] - order[b.zone] || b.whiteSpace + b.openAmount - (a.whiteSpace + a.openAmount)),

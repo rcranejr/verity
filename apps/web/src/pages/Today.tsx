@@ -204,7 +204,7 @@ export function Today() {
           </div>
         </div>
         <div className="streak">
-          <div className="lbl" style={{ color: "#cbd5e1" }}>Truth streak</div>
+          <div className="lbl" style={{ color: "#cbd5e1" }}>Proof streak</div>
           <div><span style={{ fontFamily: "var(--display)", fontSize: 34, fontWeight: 700 }}>{m.streak.days}</span> <span style={{ color: "#cbd5e1" }}>day{m.streak.days === 1 ? "" : "s"}</span></div>
           <div style={{ display: "flex", gap: 6 }} aria-label={`Last 5 working days: a buyer confirmed something on ${m.streak.week.filter((d) => d.hit).length}`}>
             {m.streak.week.map((d) => (
@@ -296,7 +296,7 @@ export function Today() {
                   {take.commitNeeds.length > 0 && <div style={{ fontSize: 14 }}>To count as <b>Commit</b>, the buyer has to confirm the close plan:</div>}
                   {[...take.commitNeeds, ...take.alsoOpen].map((n) => (
                     <div key={n.key} className="tile" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", padding: "10px 12px" }}>
-                      <span className={`pill ${n.status}`}>{n.status === "at_risk" ? "At risk" : n.status === "claimed" ? "Claimed" : "Missing"}</span>
+                      <span className={`pill ${n.status}`}>{n.status === "at_risk" ? "At risk" : n.status === "claimed" ? "To confirm" : "Missing"}</span>
                       <span style={{ flex: "1 1 220px", fontSize: 14 }}>{n.label}{n.forCommit ? " · needed for Commit" : ""}</span>
                       <b style={{ fontSize: 14, color: "var(--green)" }}>+{moneyK(n.worth)}</b>
                     </div>

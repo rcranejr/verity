@@ -42,7 +42,7 @@ export function BuyerConfirmCard({ dealId, onAnswered }: { dealId: string; onAns
   return (
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} aria-label="Buyer Confirm">
       <h2>Buyer Confirm</h2>
-      <div className="note">Send the buyer what you heard. Each line they confirm, or correct in their own words, becomes buyer-verified evidence.</div>
+      <div className="note">Send the buyer what you heard. Each line they confirm, or correct in their own words, becomes buyer-confirmed evidence.</div>
 
       {canSend && !form && (
         <button className="btn primary" onClick={start}>

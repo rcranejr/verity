@@ -18,7 +18,7 @@ function toConds(r: Requirement): Cond[] | null {
   return [r as Cond];
 }
 const fromConds = (c: Cond[]): Requirement => (c.length === 0 ? { kind: "always" } : c.length === 1 ? (c[0] as Requirement) : { kind: "all", of: c as Requirement[] });
-const condText = (c: Cond) => (c.kind === "fact" ? FACTS[c.fact] : `${QLABEL[c.question] ?? c.question} ${c.kind === "verified" ? "verified" : "at least claimed"}`);
+const condText = (c: Cond) => (c.kind === "fact" ? FACTS[c.fact] : `${QLABEL[c.question] ?? c.question} ${c.kind === "verified" ? "confirmed by the buyer" : "at least noted by the rep"}`);
 const reqText = (r: Requirement): string => {
   const c = toConds(r);
   if (c) return c.length ? c.map(condText).join(" + ") : "Always";
@@ -243,7 +243,7 @@ function JourneyGates({ gates, editing, set }: { gates: GateDef[]; editing: bool
                               {QUESTIONS.map((q) => <option key={q.key} value={q.key}>{q.label}</option>)}
                             </select>
                             <select aria-label="How sure" value={c.kind} onChange={(e) => setReq(i, conds.map((x, k) => (k === j ? { ...(x as Cond & { question: string }), kind: e.target.value as "verified" } : x)))}>
-                              <option value="verified">verified by the buyer</option><option value="verified_or_claimed">at least claimed</option>
+                              <option value="verified">confirmed by the buyer</option><option value="verified_or_claimed">at least noted by the rep</option>
                             </select>
                           </>
                         )}
@@ -286,7 +286,7 @@ function CoreRules() {
   return (
     <section className="panel">
       <h2>Core rules</h2>
-      <p className="mute small">Verity's rules of truth. Every journey follows them: the default one, every template, and each customer's own. They are checked in code and by SHACL, and change only with a Verity release.</p>
+      <p className="mute small">Verity's rules of evidence. Every journey follows them: the default one, every template, and each customer's own. They are checked in code and by SHACL, and change only with a Verity release.</p>
       <ul className="rules">{CORE_RULES.map((r) => <li key={r}>{r}</li>)}</ul>
     </section>
   );
@@ -334,11 +334,11 @@ function Templates({ doc, editing, edit }: EditProps) {
 const num = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
 
 function TruthWeights({ doc, editing, edit }: EditProps) {
-  const names: Record<string, string> = { verified: "Verified", claimed: "Claimed by rep", contradicted: "Contradicted", halfLifeDays: "Half-life (days)", recencyFloor: "Recency floor" };
+  const names: Record<string, string> = { verified: "Confirmed", claimed: "To confirm (rep's read)", contradicted: "Contradicted", halfLifeDays: "Half-life (days)", recencyFloor: "Recency floor" };
   const keys = Object.keys(doc.truthWeights.bounds) as (keyof OntologyDoc["truthWeights"]["defaults"])[];
   return (
     <section className="panel">
-      <h2>Deal Truth weights</h2>
+      <h2>Deal Proof weights</h2>
       <p className="mute small">The default, and the range a customer may choose.</p>
       <table className="wt">
         <thead><tr><th>Weight</th><th>Default</th><th>Lowest</th><th>Highest</th></tr></thead>

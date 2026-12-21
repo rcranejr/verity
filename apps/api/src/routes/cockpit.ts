@@ -90,7 +90,7 @@ export async function buildCockpit(db: Db, accountId: string, at: Date) {
 }
 
 export const cockpitRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
-  /** The account cockpit: thesis, account truth, chapters, gaps, outside-in, relationships, white space. */
+  /** The account cockpit: thesis, account evidence, chapters, gaps, outside-in, relationships, white space. */
   app.get<{ Params: { id: string } }>("/accounts/:id/cockpit", (req, reply) =>
     inContext(req, async (db) => {
       if (!uuid.safeParse(req.params.id).success) return reply.code(404).send({ error: "Account not found" });
@@ -99,7 +99,7 @@ export const cockpitRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =
     }),
   );
 
-  /** The accounts list as cockpits in miniature: account truth, story progress, the biggest gap and what's new outside. */
+  /** The accounts list as cockpits in miniature: account evidence, story progress, the biggest gap and what's new outside. */
   app.get("/accounts/overview", (req) =>
     inContext(req, async (db) => {
       const at = now();

@@ -258,7 +258,7 @@ export function TeamForecast() {
         </div>
         {t.atRisk.length === 0 ? <div className="empty">Every commit deal is backed by buyer evidence.</div> : (
           <table style={{ minWidth: 760 }}>
-            <thead><tr><th>Deal</th><th>Rep</th><th style={{ textAlign: "right" }}>Amount</th><th>Truth score</th><th>Evidence says</th><th>CRM says</th><th style={{ textAlign: "right" }}>Activity ({t.activityWindowDays} days)</th></tr></thead>
+            <thead><tr><th>Deal</th><th>Rep</th><th style={{ textAlign: "right" }}>Amount</th><th>Proof score</th><th>Evidence says</th><th>CRM says</th><th style={{ textAlign: "right" }}>Activity ({t.activityWindowDays} days)</th></tr></thead>
             <tbody>{t.atRisk.map((d) => (
               <tr key={d.id}>
                 <td><Link to={`/deals/${d.id}`} style={{ fontWeight: 600, color: "var(--ink)" }}>{d.name}</Link></td>

@@ -1,6 +1,6 @@
 /**
  * The account cockpit: the account thesis (a short story of why this account buys and grows),
- * how much of it the buyer has actually said or done (account truth), the six chapters behind it,
+ * how much of it the buyer has actually said or done (account evidence), the six chapters behind it,
  * and the gaps worth closing first. Rules only, so every number traces back to evidence.
  */
 import { computeTruthScore, type EvidenceItem, type QuestionStatus } from "./truthScore.js";
@@ -165,7 +165,7 @@ export function accountCockpit(i: CockpitInput, now: Date) {
     thesis: (Object.keys(claims) as ClaimId[]).map((k) => ({ id: k, ...claims[k], weight: WEIGHTS[k] })),
     chapters, gaps: topGaps, available: topGaps.reduce((a, g) => a + g.gain, 0),
     finish: [
-      { label: "Forecastable", done: forecastable, detail: forecastable ? "Close plan buyer-verified: counts as Commit" : "Counts as Commit once the buyer verifies the close plan" },
+      { label: "Forecastable", done: forecastable, detail: forecastable ? "Close plan buyer-confirmed: counts as Commit" : "Counts as Commit once the buyer verifies the close plan" },
       { label: "Co-signed", done: mutualAgreed, detail: mutualAgreed ? "The buyer has worked on the mutual plan" : "Share the mutual plan with the buyer" },
       { label: `Grow to ${claims.expand.text.replace("it grows to ", "")}`, done: false, detail: "Land, then open the next business unit" },
     ],

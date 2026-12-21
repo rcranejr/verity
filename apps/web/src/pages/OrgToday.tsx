@@ -59,8 +59,8 @@ export function OrgToday() {
         <div className="streak" style={{ flex: "1 1 220px" }}>
           <div className="hero-sub">The gap</div>
           <div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>{moneyK(Math.max(0, n.gap))}</div>
-          <div className="hero-sub">{n.gap > 0 ? "is in Commit without a buyer-verified close plan. That’s where to coach." : "Every Commit dollar has buyer evidence behind it."}</div>
-          <div className="hero-sub">Average truth on open deals: <b style={{ color: "#fff" }}>{n.truth ?? "—"}{n.truth !== null ? "%" : ""}</b> across {n.openCount} deals</div>
+          <div className="hero-sub">{n.gap > 0 ? "is in Commit without a buyer-confirmed close plan. That’s where to coach." : "Every Commit dollar has buyer evidence behind it."}</div>
+          <div className="hero-sub">Average proof on open deals: <b style={{ color: "#fff" }}>{n.truth ?? "—"}{n.truth !== null ? "%" : ""}</b> across {n.openCount} deals</div>
         </div>
       </div>
 
@@ -88,7 +88,7 @@ export function OrgToday() {
             <div className="card">
               <div className="lbl" style={{ marginBottom: 8 }}>Teams</div>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
-                <thead><tr style={{ textAlign: "left" }}><th>Team</th><th>Quota</th><th>Call</th><th>Evidence backs</th><th>Next quarter coverage</th><th>Truth</th></tr></thead>
+                <thead><tr style={{ textAlign: "left" }}><th>Team</th><th>Quota</th><th>Call</th><th>Evidence backs</th><th>Next quarter coverage</th><th>Proof</th></tr></thead>
                 <tbody>
                   {d.teams.map((t) => (
                     <tr key={t.id} style={{ borderTop: "1px solid var(--line)" }}>
@@ -126,7 +126,7 @@ export function OrgToday() {
               {d.biggest.map((b) => (
                 <Link key={b.id} to={`/deals/${b.id}`} style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 12, padding: "9px 0", borderBottom: "1px solid var(--line)", color: "inherit" }}>
                   <span><b>{b.name}</b><div className="note">{b.owner} · at {b.gate}</div></span>
-                  <span className="note">Truth {b.truth}%</span>
+                  <span className="note">Proof {b.truth}%</span>
                   <span style={{ fontWeight: 600 }}>{moneyK(b.amount)}</span>
                 </Link>
               ))}
@@ -140,7 +140,7 @@ export function OrgToday() {
               <tbody>
                 {d.reps.map((r) => (
                   <tr key={r.id} style={{ borderTop: "1px solid var(--line)" }}>
-                    <td style={{ padding: "9px 0" }}><b>{r.name}</b><div className="note">{r.role}{r.truth !== null ? ` · truth ${r.truth}%` : ""}</div></td>
+                    <td style={{ padding: "9px 0" }}><b>{r.name}</b><div className="note">{r.role}{r.truth !== null ? ` · proof ${r.truth}%` : ""}</div></td>
                     <td>{moneyK(r.call)}</td>
                     <td style={{ color: r.backed < r.call * 0.8 ? "#b91c1c" : undefined, fontWeight: 600 }}>{moneyK(r.backed)}</td>
                     <td>{r.pace ? (r.pace.goal ? `${r.pace.meetings} of ${r.pace.goal}` : String(r.pace.meetings)) : "—"}</td>

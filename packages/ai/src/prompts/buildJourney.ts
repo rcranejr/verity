@@ -94,7 +94,7 @@ export const buildJourneyV2: PromptDef<BuildJourneyInput, BuildJourneyOutput> = 
   render: (i) => {
     const parts = [
       `Core rules:\n${i.coreRules.map((r) => `- ${r}`).join("\n")}`,
-      `Deal Truth questions (key: label):\n${i.questions.map((q) => `${q.key}: ${q.label}`).join("\n")}`,
+      `Deal Proof questions (key: label):\n${i.questions.map((q) => `${q.key}: ${q.label}`).join("\n")}`,
       `Templates Verity offers:\n${i.templates.map((t) => `${t.key} (${t.label}): ${t.description} Gates: ${t.gates.join(" > ")}`).join("\n")}`,
       `The journey as it stands:\n${JSON.stringify(i.journey)}`,
       `Sales stages, in order (key: label):\n${i.stages.map((st) => `${st.key}: ${st.label}`).join("\n")}`,

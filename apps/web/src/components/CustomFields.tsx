@@ -35,7 +35,7 @@ export function CustomFields({ concept, id }: { concept: "deal" | "account"; id:
 
   return (
     <section className="card">
-      <div className="card-head"><h2>Your fields</h2><span className="note">Typed-in values are claimed until they point to the buyer's own words</span></div>
+      <div className="card-head"><h2>Your fields</h2><span className="note">Typed-in values stay to confirm until they point to the buyer's own words</span></div>
       <dl className="cfvals">
         {fields.map((f) => (
           <div key={f.key} className="cfval">
@@ -55,7 +55,7 @@ export function CustomFields({ concept, id }: { concept: "deal" | "account"; id:
                   )}
                   {f.needsProof && (
                     <select aria-label="Backed by" value={draft.evidenceId} onChange={(e) => setDraft({ ...draft, evidenceId: e.target.value })}>
-                      <option value="">No buyer evidence (claimed)</option>
+                      <option value="">No buyer evidence (to confirm)</option>
                       {evidence.map((ev) => <option key={ev.id} value={ev.id}>{(ev.quote ? `"${ev.quote}"` : ev.summary).slice(0, 90)}</option>)}
                     </select>
                   )}
@@ -67,7 +67,7 @@ export function CustomFields({ concept, id }: { concept: "deal" | "account"; id:
             ) : (
               <dd>
                 <span>{shown(f)}</span>
-                {f.status && <span className={`pill ${f.status === "verified" ? "verified" : "claimed"}`}>{f.status === "verified" ? "Verified" : "Claimed"}</span>}
+                {f.status && <span className={`pill ${f.status === "verified" ? "verified" : "claimed"}`}>{f.status === "verified" ? "Confirmed" : "To confirm"}</span>}
                 {f.evidence && <span className="note" title={f.evidence.summary}><Icon name="quote" size={12} /> {(f.evidence.quote ?? f.evidence.summary).slice(0, 80)}</span>}
                 <button className="linkbtn" aria-label={`Edit ${f.label}`} onClick={() => { setDraft(toDraft(f)); setEditing(f.key); }}>Edit</button>
               </dd>

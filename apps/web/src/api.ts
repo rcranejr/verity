@@ -102,7 +102,7 @@ export const QUESTION_LABELS: Record<string, string> = {
   why_change: "Why change?", worth: "What is it worth?", decider: "Who decides and pays?", champion: "Who is fighting for us?",
   process: "How do they buy?", criteria: "What will they judge us on?", competition: "Who else are we up against?", why_now: "Why now?",
 };
-export const STATUS_LABELS: Record<string, string> = { verified: "Verified", claimed: "Claimed", missing: "Missing", at_risk: "At risk", contradicted: "Contradicted" };
+export const STATUS_LABELS: Record<string, string> = { verified: "Confirmed", claimed: "To confirm", missing: "Missing", at_risk: "At risk", contradicted: "Contradicted" };
 
 export interface ModuleInfo { key: string; name: string; kind: "qualification" | "discovery" | "forecast" | "pipeline" | "coaching"; tier: "included" | "licensed"; core: boolean; rightsHolder: string | null; description: string; enabled: boolean; hasLicense: boolean }
 export type SectionStatus = "sourced" | "needs_buyer" | "missing";

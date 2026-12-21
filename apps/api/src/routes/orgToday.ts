@@ -64,10 +64,10 @@ function coaching(deals: Deal[], people: Person[], journey: GateDef[]) {
     const rep = nameOf(d.ownerId);
     if (d.call === "commit" && d.evidence !== "commit")
       out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${first(rep)} has ${d.name} in Commit, but the buyer hasn\u2019t confirmed the close plan.`,
-        why: `Truth ${d.truth}%. Verity counts it as ${d.evidence === "best_case" ? "Best case" : "Pipeline"}.`, ask: `Who signs at ${d.name}, in what order, and how do we know?` });
+        why: `Proof ${d.truth}%. Verity counts it as ${d.evidence === "best_case" ? "Best case" : "Pipeline"}.`, ask: `Who signs at ${d.name}, in what order, and how do we know?` });
     else if (d.daysInStage !== null && d.daysInStage >= 30 && d.gate >= 3 && d.gate < journey.length)
       out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${d.name} has been at \u201c${journey[d.gate - 1]!.label}\u201d for ${d.daysInStage} days.`,
-        why: `${first(rep)}\u2019s deal, truth ${d.truth}%.`, ask: `What would the buyer at ${d.name} have to say for this to move this week?` });
+        why: `${first(rep)}\u2019s deal, proof ${d.truth}%.`, ask: `What would the buyer at ${d.name} have to say for this to move this week?` });
   }
   const seen = new Set<string>();
   return out.filter((c) => (seen.has(c.repId) ? false : (seen.add(c.repId), true))).slice(0, 3);
@@ -107,7 +107,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         const commitGap = mine.filter((d) => !d.isClosed && d.call === "commit" && d.evidence !== "commit");
         reps.push({ id: p.id, name: p.name, role: "AE", call: nn.call, backed: nn.backed, truth: nn.truth,
           pace: run ? { meetings: run.meetingsThisWeek, goal: run.weeklyGoal } : null,
-          needs: commitGap[0] ? `${commitGap[0].name}: Commit with no buyer-verified close plan` : stuck.length ? `${stuck.length} deal${stuck.length === 1 ? "" : "s"} stuck at \u201c${journey[closePlan - 1]!.label}\u201d` : nn.openCount === 0 && !nn.won ? "No deals this quarter" : nn.call === nn.won && nn.openCount ? `${nn.openCount} open, nothing in Commit yet` : "On track" });
+          needs: commitGap[0] ? `${commitGap[0].name}: Commit with no buyer-confirmed close plan` : stuck.length ? `${stuck.length} deal${stuck.length === 1 ? "" : "s"} stuck at \u201c${journey[closePlan - 1]!.label}\u201d` : nn.openCount === 0 && !nn.won ? "No deals this quarter" : nn.call === nn.won && nn.openCount ? `${nn.openCount} open, nothing in Commit yet` : "On track" });
       }
       const others = [];
       for (const p of people.filter((x) => x.role === "se")) {
