@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
+import { Parser } from "n3";
 import { SignJWT } from "jose";
 import { createPool, withContext } from "@verity/db";
 import { AiGateway } from "@verity/ai";
@@ -113,6 +114,21 @@ describe("deals", () => {
     const room = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers })).json();
     expect(room.truth.questions.find((q: { key: string }) => q.key === "champion").status).toBe("claimed");
     expect(room.truth.score).toBe(3); // 0.25 / 8 questions
+  });
+  it("checks the journey gates with SHACL and says what is missing; exports the deal as RDF with provenance", async () => {
+    const headers = await as("rep1");
+    const g = (await app.inject({ url: `/deals/${s.deals.rep1}/gates`, headers })).json();
+    expect(g.gates[0]).toMatchObject({ key: "target", cleared: true, missing: [] });
+    const stuck = g.gates[g.current - 1];
+    expect(stuck.cleared).toBe(false);
+    expect(stuck.missing.length).toBeGreaterThan(0);
+    expect(g.gates.slice(0, g.current - 1).every((x: { cleared: boolean }) => x.cleared)).toBe(true);
+    const ttl = await app.inject({ url: `/deals/${s.deals.rep1}/graph`, headers });
+    expect(ttl.headers["content-type"]).toContain("text/turtle");
+    expect(ttl.body).toContain("v:recordedBy \"user\""); // the rep's own entry, recorded by a person
+    expect(new Parser().parse(ttl.body).length).toBeGreaterThan(10);
+    expect((await app.inject({ url: `/deals/${s.deals.rep2}/gates`, headers })).statusCode).toBe(404);
+    expect((await app.inject({ url: `/deals/${s.deals.rep2}/graph`, headers })).statusCode).toBe(404);
   });
 });
 

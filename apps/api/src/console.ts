@@ -3,7 +3,7 @@ import { SignJWT, jwtVerify } from "jose";
 import type pg from "pg";
 import { z } from "zod";
 import {
-  FEATURE_KEYS, PLAN_KEYS, TENANT_STATUSES, builtInOntology, diffOntology, effectiveFeatures, nextVersion, ontologyJsonLd,
+  FEATURE_KEYS, PLAN_KEYS, TENANT_STATUSES, builtInOntology, diffOntology, effectiveFeatures, nextVersion, ontologyJsonLd, ontologyTurtle,
   truthWeightImpact, validateOntology, type OntologyDoc,
 } from "@verity/core";
 import { createAccessGate } from "./app.js";
@@ -217,12 +217,19 @@ export const consoleRoutes: FastifyPluginAsync<ConsoleConfig> = async (app, cfg)
       return { version: r.version };
     });
 
+    const published = async (version: string) => version === "live" ? await live()
+      : (await cfg.pool.query<{ doc: OntologyDoc }>("SELECT doc FROM ontology_versions WHERE status = 'published' AND version = $1", [version])).rows[0]?.doc
+        ?? (version === builtInOntology().version ? builtInOntology() : undefined);
     secured.get<{ Params: { version: string } }>("/console/ontology/:version/jsonld", async (req, reply) => {
-      const doc = req.params.version === "live" ? await live()
-        : (await cfg.pool.query<{ doc: OntologyDoc }>("SELECT doc FROM ontology_versions WHERE status = 'published' AND version = $1", [req.params.version])).rows[0]?.doc
-          ?? (req.params.version === builtInOntology().version ? builtInOntology() : undefined);
+      const doc = await published(req.params.version);
       if (!doc) return reply.code(404).send({ error: "No such version" });
       return reply.type("application/ld+json").send(ontologyJsonLd(doc));
+    });
+    /** OWL + SHACL in Turtle: the version as any RDF store or SHACL engine reads it. */
+    secured.get<{ Params: { version: string } }>("/console/ontology/:version/turtle", async (req, reply) => {
+      const doc = await published(req.params.version);
+      if (!doc) return reply.code(404).send({ error: "No such version" });
+      return reply.type("text/turtle; charset=utf-8").send(ontologyTurtle(doc));
     });
 
     secured.get("/console/activity", async () => (await cfg.pool.query(`

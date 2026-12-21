@@ -143,6 +143,12 @@ describe("ontology in the Console", () => {
     // JSON-LD export
     const ld = await app.inject({ url: "/console/ontology/1.1.0/jsonld", headers: h });
     expect(ld.json()["owl:versionInfo"]).toBe("1.1.0");
+    // OWL + SHACL export
+    const ttl = await app.inject({ url: "/console/ontology/1.1.0/turtle", headers: h });
+    expect(ttl.headers["content-type"]).toContain("text/turtle");
+    expect(ttl.body).toContain('owl:versionInfo "1.1.0"');
+    expect(ttl.body).toContain("sh:targetClass v:Deal");
+    expect((await app.inject({ url: "/console/ontology/9.9.9/turtle", headers: h })).statusCode).toBe(404);
   });
 
   it("a customer can be pinned to an older version, and a rollback publishes the old rules as a new version", async () => {

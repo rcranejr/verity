@@ -1,11 +1,14 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { MODULES, QUESTION_KEYS, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type StageConfig } from "@verity/core";
+import { MODULES, QUESTION_KEYS, dealTurtle, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type StageConfig } from "@verity/core";
 import { loadModuleSettings } from "./modules.js";
 import { loadPlan } from "./accounts.js";
 import { audit } from "@verity/db";
+import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
+import { loadOntology } from "../ontology.js";
+import { checkGates, loadDealRdf } from "../shacl.js";
 
 export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   /** Deals the user may see, each with its truth score. */
@@ -83,6 +86,30 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       };
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
       return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected };
+    }),
+  );
+
+  /** The deal as RDF data with its provenance, and the journey gates checked by SHACL: which rules hold and which don't. */
+  const dealRdf = async (db: Db, raw: string) => {
+    const id = z.string().uuid().safeParse(raw);
+    if (!id.success) return null;
+    const truth = (await truthForDeals(db, [id.data], await loadWeights(db), now())).get(id.data)!;
+    return loadDealRdf(db, id.data, Object.fromEntries(truth.questions.map((q) => [q.key, q.status])));
+  };
+  app.get<{ Params: { id: string } }>("/deals/:id/gates", (req, reply) =>
+    inContext(req, async (db) => {
+      const deal = await dealRdf(db, req.params.id);
+      if (!deal) return reply.code(404).send({ error: "Deal not found" });
+      const doc = await loadOntology(db);
+      return { ontologyVersion: doc.version, ...(await checkGates(doc, deal)) };
+    }),
+  );
+  app.get<{ Params: { id: string } }>("/deals/:id/graph", (req, reply) =>
+    inContext(req, async (db) => {
+      const deal = await dealRdf(db, req.params.id);
+      if (!deal) return reply.code(404).send({ error: "Deal not found" });
+      await audit(db, req.ctx, { actorType: "user", action: "deal.export_rdf", entityType: "deal", entityId: deal.id });
+      return reply.type("text/turtle; charset=utf-8").send(dealTurtle(deal));
     }),
   );
 
