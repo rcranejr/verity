@@ -201,7 +201,7 @@ function Guide({ step, p }: { step: number; p: AccountPlan }) {
           </div>
         ))}
       </div>
-      <div style={{ flex: "1 1 260px", fontSize: 14, lineHeight: 1.55, color: "var(--accent-ink)", borderLeft: "3px solid var(--accent-2)", paddingLeft: 14, alignSelf: "center" }}>
+      <div style={{ flex: "1 1 260px", fontSize: 14, lineHeight: 1.55, color: "var(--accent-ink)", borderLeft: "3px solid var(--teal)", paddingLeft: 14, alignSelf: "center" }}>
         <b>Leader tip.</b> {tip}
       </div>
     </section>

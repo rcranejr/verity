@@ -78,8 +78,8 @@ function Track({ proposals }: { proposals: P[] }) {
                   </a>
                 ))}
               </div>
-              <div style={{ width: 14, height: 14, borderRadius: 7, marginTop: 7, background: proposals.some((p) => p.stage >= i) ? "#2dd4bf" : "#0a1d33", border: "3px solid #2dd4bf" }} />
-              <div className="hero-sub" style={{ marginTop: 8, color: i === STOPS.length - 1 ? "#5eead4" : undefined }}>{s}</div>
+              <div style={{ width: 14, height: 14, borderRadius: 7, marginTop: 7, background: proposals.some((p) => p.stage >= i) ? "#afce53" : "#0a1d33", border: "3px solid #afce53" }} />
+              <div className="hero-sub" style={{ marginTop: 8, color: i === STOPS.length - 1 ? "#c6de80" : undefined }}>{s}</div>
             </div>
           );
         })}

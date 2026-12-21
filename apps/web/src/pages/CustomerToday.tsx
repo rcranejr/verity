@@ -49,10 +49,10 @@ export function CustomerToday() {
         <div style={{ flex: "2 1 340px", display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="hero-sub">Renewals {d.window} · {moneyK(r.arr)} across {r.n} customer{r.n === 1 ? "" : "s"}</div>
           <div style={{ display: "flex", height: 14, borderRadius: 7, overflow: "hidden", background: "#1e4976" }}>
-            {seg(r.signed, "#5eead4", "Signed")}{seg(r.agreed, "#7fa1c9", "Signed or terms agreed")}{seg(r.open, "#64748b", "In progress")}{seg(r.atRisk, "#ef4444", "At risk")}
+            {seg(r.signed, "#c6de80", "Signed")}{seg(r.agreed, "#7fa1c9", "Signed or terms agreed")}{seg(r.open, "#64748b", "In progress")}{seg(r.atRisk, "#ef4444", "At risk")}
           </div>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-            {([["Signed", r.signed, "#5eead4"], ["Terms agreed or sent", r.agreed, "#7fa1c9"], ["In progress", r.open, "#64748b"], ["At risk", r.atRisk, "#ef4444"]] as const).map(([l, v, c]) => (
+            {([["Signed", r.signed, "#c6de80"], ["Terms agreed or sent", r.agreed, "#7fa1c9"], ["In progress", r.open, "#64748b"], ["At risk", r.atRisk, "#ef4444"]] as const).map(([l, v, c]) => (
               <span key={l} className="hero-sub"><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: c, marginRight: 6 }} />{l} <b style={{ color: "#fff" }}>{moneyK(v)}</b></span>
             ))}
           </div>

@@ -49,7 +49,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
           <p style={{ color: "#cbd5e1", fontSize: 17, lineHeight: 1.6 }}>Every deal answer, forecast and coaching tip backed by what the buyer actually said.</p>
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 24 }}>
             {["Proof score across every methodology", "Forecasts built on buyer evidence", "Reality check on every rep entry"].map((t) => (
-              <div key={t} style={{ display: "flex", gap: 10, alignItems: "center", color: "#e2e8f0" }}><span style={{ color: "var(--accent-2)" }}><Icon name="check" /></span>{t}</div>
+              <div key={t} style={{ display: "flex", gap: 10, alignItems: "center", color: "#e2e8f0" }}><span style={{ color: "var(--lime)" }}><Icon name="check" /></span>{t}</div>
             ))}
           </div>
         </div>

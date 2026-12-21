@@ -27,7 +27,7 @@ function Dial({ quota, closed, backed }: { quota: number | null; closed: number;
     <div className="dial">
       <svg width="168" height="168" viewBox="0 0 168 168" role="img" aria-label={pct === null ? "No quota set" : `${pct}% of quota: ${moneyK(closed)} closed and ${moneyK(backed)} backed by buyer evidence`}>
         <circle cx="84" cy="84" r={r} fill="none" stroke="#1e4976" strokeWidth="14" />
-        <circle className="ring" cx="84" cy="84" r={r} fill="none" stroke="#2dd4bf" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${len(closed + backed)} ${c}`} transform="rotate(-90 84 84)" />
+        <circle className="ring" cx="84" cy="84" r={r} fill="none" stroke="#afce53" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${len(closed + backed)} ${c}`} transform="rotate(-90 84 84)" />
         <circle className="ring" cx="84" cy="84" r={r} fill="none" stroke="#fff" strokeWidth="14" strokeLinecap="round" strokeDasharray={`${len(closed)} ${c}`} transform="rotate(-90 84 84)" />
       </svg>
       <div className="dial-mid"><div className="dial-num">{pct === null ? "—" : `${pct}%`}</div><div className="dial-sub">{quota ? `of ${moneyK(quota)} quota` : "no quota yet"}</div></div>
@@ -80,7 +80,7 @@ function RunwayCard({ r, onClose }: { r: Runway; onClose?: () => void }) {
           <input id="pace" type="range" min={0} max={Math.max(12, r.weeklyGoal + 4)} value={m} onChange={(e) => setM(Number(e.target.value))} style={{ padding: 0, border: 0, accentColor: "var(--accent)" }} />
           <div className="bar" style={{ height: 16, position: "relative" }} aria-hidden="true">
             <div style={{ position: "absolute", left: 0, width: `${backedPct}%`, background: "var(--accent)" }} />
-            <div style={{ position: "absolute", left: `${backedPct}%`, width: `${addPct}%`, background: "var(--accent-2)" }} />
+            <div style={{ position: "absolute", left: `${backedPct}%`, width: `${addPct}%`, background: "var(--teal)" }} />
           </div>
           <div style={{ fontSize: 15, fontWeight: 500, color: p.short ? "var(--red)" : "var(--green)" }}>
             {p.short
@@ -226,7 +226,7 @@ export function Today() {
           <div style={{ display: "flex", gap: 6 }} aria-label={`Last 5 working days: a buyer confirmed something on ${m.streak.week.filter((d) => d.hit).length}`}>
             {m.streak.week.map((d) => (
               <div key={d.date} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-                <div style={{ width: 26, height: 26, borderRadius: 8, background: d.hit ? "#2dd4bf" : "transparent", border: `1px solid ${d.future ? "#1e4976" : "#2e5a8e"}` }} />
+                <div style={{ width: 26, height: 26, borderRadius: 8, background: d.hit ? "#afce53" : "transparent", border: `1px solid ${d.future ? "#1e4976" : "#2e5a8e"}` }} />
                 <div style={{ fontSize: 11, color: "#cbd5e1" }}>{d.day}</div>
               </div>
             ))}

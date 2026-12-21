@@ -53,7 +53,7 @@ export function OrgToday() {
         <div style={{ flex: "1 1 260px", display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="hero-sub">{company ? "Company number" : "Team number"}{n.quota ? ` · quota ${moneyK(n.quota)}` : ""}</div>
           <Bar label="The call" value={n.call} of={n.quota || n.best} color="#7fa1c9" note={pct(n.call) !== null ? `${pct(n.call)}%` : ""} />
-          <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#5eead4" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
+          <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#c6de80" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
           <Bar label="Won so far" value={n.won} of={n.quota || n.best} color="#ffffff" note="" />
         </div>
         <div className="streak" style={{ flex: "1 1 220px" }}>

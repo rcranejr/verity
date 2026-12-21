@@ -1,7 +1,7 @@
-/* Selverity design tokens, from the design canvas. */
+/* Selverity design tokens, from the design canvas. Lime is the brand color, for navy backgrounds only; teal means "Confirmed" and is for white ones. */
 :root {
   --ink: #0a1d33; --ink-2: #334155; --muted: #64748b; --line: #e2e8f0; --line-soft: #f1f5f9;
-  --bg: #f8fafc; --card: #fff; --accent: #0f2a4a; --accent-2: #2dd4bf; --accent-soft: #eef3f9; --accent-ink: #0a1d33;
+  --bg: #f8fafc; --card: #fff; --accent: #0f2a4a; --lime: #afce53; --teal: #14b8a6; --accent-soft: #eef3f9; --accent-ink: #0a1d33;
   --green: #115e59; --green-bg: #ccfbf1; --amber: #92400e; --amber-bg: #fef3c7; --orange: #d97706;
   --red: #b91c1c; --red-bg: #fee2e2; --grey-bg: #f1f5f9; --grey: #475569;
   --display: "Space Grotesk", sans-serif;
@@ -13,7 +13,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: Inter, 
 a { color: var(--accent); text-decoration: none; } a:hover { color: var(--accent-ink); text-decoration: underline; }
 button { font: inherit; cursor: pointer; }
 input, select, textarea { font: inherit; font-size: 14px; font-weight: 400; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: var(--ink); }
-input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-2); outline-offset: 0; border-color: var(--accent); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--teal); outline-offset: 0; border-color: var(--accent); }
 
 /* Frame */
 .shell { min-height: 100vh; display: flex; flex-wrap: wrap; }
@@ -23,8 +23,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-2); 
 .nav a { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 9px; color: #cbd5e1; font-size: 14px; font-weight: 500; }
 .nav a svg { opacity: .8; flex-shrink: 0; }
 .nav a:hover { background: #163a60; color: #fff; text-decoration: none; }
-.nav a.active { background: #1e4976; color: #fff; box-shadow: inset 3px 0 0 var(--accent-2); }
-.nav a.active svg { opacity: 1; color: var(--accent-2); }
+.nav a.active { background: #1e4976; color: #fff; box-shadow: inset 3px 0 0 var(--lime); }
+.nav a.active svg { opacity: 1; color: var(--lime); }
 .nav .soon-tag { margin-left: auto; font-size: 10px; font-weight: 600; color: #94a3b8; background: #163a60; padding: 2px 6px; border-radius: 5px; }
 .nav .me { margin-top: auto; display: flex; gap: 10px; align-items: center; padding: 14px 8px 0; border-top: 1px solid #1e4976; }
 .nav .me .who { color: #fff; font-size: 13px; font-weight: 600; }
@@ -67,7 +67,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .btn:hover { background: #f8fafc; }
 .btn.primary { border: 0; background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 42, 74, .3); }
 .btn.primary:hover { background: var(--accent-ink); }
-.btn.light { background: var(--accent-2); color: var(--ink); border: 0; font-weight: 600; }
+.btn.light { background: var(--lime); color: var(--ink); border: 0; font-weight: 600; }
 .btn:disabled, .btn.primary:disabled { background: #e2e8f0; color: #94a3b8; cursor: not-allowed; border: 0; box-shadow: none; }
 .seg { display: inline-flex; gap: 3px; background: #f1f5f9; padding: 4px; border-radius: 11px; }
 .seg button { border: 0; border-radius: 8px; padding: 7px 13px; font-size: 13px; font-weight: 600; background: transparent; color: var(--muted); }
@@ -85,7 +85,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .avatar { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-size: 12px; font-weight: 700; color: #fff; flex-shrink: 0; }
 .error { color: var(--red); background: var(--red-bg); padding: 10px 12px; border-radius: 9px; font-size: 14px; }
 .success { color: var(--green); background: var(--green-bg); padding: 10px 12px; border-radius: 9px; font-size: 14px; font-weight: 600; }
-.quote { border-left: 3px solid var(--accent-2); padding-left: 12px; font-size: 14px; line-height: 1.55; }
+.quote { border-left: 3px solid var(--teal); padding-left: 12px; font-size: 14px; line-height: 1.55; }
 .quote.bad { border-color: #fca5a5; }
 .quote.rep { border-color: #fde68a; }
 .empty { text-align: center; padding: 28px; color: var(--muted); font-size: 14px; }
@@ -172,7 +172,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .ppage { background: #fff; width: 100%; max-width: 816px; min-height: 360px; box-sizing: border-box; padding: 44px 48px 56px; box-shadow: 0 4px 24px rgba(0,0,0,.1); display: flex; flex-direction: column; gap: 22px; position: relative; color: #0a1d33; }
 .ppage.one { gap: 16px; padding: 38px 42px 48px; min-height: 1056px; }
 .ppage.cover { justify-content: space-between; padding: 56px; min-height: 1056px; }
-.ppage.sel, .psec.sel { outline: 2px dashed var(--accent-2); outline-offset: 6px; }
+.ppage.sel, .psec.sel { outline: 2px dashed var(--teal); outline-offset: 6px; }
 .psec { display: flex; flex-direction: column; gap: 12px; border-radius: 6px; }
 .psec.pick { cursor: pointer; }
 .psec.pick:hover { outline: 1px dashed #afc5e0; outline-offset: 6px; }
@@ -315,7 +315,7 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .bell { position: relative; }
 .bellbtn { background: none; border: 0; color: #cbd5e1; padding: 6px; border-radius: 8px; position: relative; cursor: pointer; }
 .bellbtn:hover { color: #fff; background: #163a60; }
-.bellbtn .badge { position: absolute; top: 0; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-2, #14b8a6); color: #0f2a4a; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.bellbtn .badge { position: absolute; top: 0; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--lime); color: #0f2a4a; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 .bellpanel { position: absolute; left: 0; top: 36px; width: 380px; max-height: 70vh; overflow: auto; background: #fff; color: var(--ink, #0f172a); border-radius: 12px; box-shadow: 0 12px 40px rgba(15, 42, 74, .25); z-index: 50; }
 .bellhead { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid #e2e8f0; }
 .bellpanel ul { list-style: none; margin: 0; padding: 0; }
