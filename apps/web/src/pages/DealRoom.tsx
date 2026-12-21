@@ -40,6 +40,7 @@ export function DealRoom({ me }: { me: Me }) {
   const lensModule = methodologies.find((m) => m.name === lens);
   const labels = lensLabels(lensModule);
   const planOnly = lensModule?.elements.filter((e) => e.signals.every((sig) => sig.startsWith("plan."))) ?? [];
+  const techEmpty = !connected.technical.items.length && !connected.technical.team.length && !connected.technical.requests.length;
   const count = (s: string) => truth.questions.filter((q) => q.status === s).length;
   const isOwner = deal.owner_id === me.id;
   const next = PRIORITY.map((k) => truth.questions.find((q) => q.key === k)!).find((q) => q.status === "at_risk" || q.status === "missing");
@@ -122,43 +123,12 @@ export function DealRoom({ me }: { me: Me }) {
             <div className="note">What the buyer confirmed counts fully, what is still to confirm counts 25%, and contradictions subtract.</div>
           </div>
         </section>
-        <div className="grid3" style={{ flex: "2 1 520px" }}>
-          {([
-            ["Value", room.data.fourVs.value?.score ?? null, room.data.fourVs.value?.reasons[0]],
-            ["Vision", room.data.fourVs.vision?.score ?? null, room.data.fourVs.vision?.reasons.find((r) => r.startsWith("Vision confirmed")) ?? room.data.fourVs.vision?.reasons[0]],
-            ["Velocity", room.data.fourVs.velocity?.score ?? null, room.data.fourVs.velocity?.reason],
-          ] as const).map(([name, score, reason]) => (
-            <div key={name} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="lbl">{name}</div>
-              {score === null ? <div className="big" style={{ color: "var(--muted)" }}>—</div> : <div className="big" style={{ color: scoreColor(score) }}>{score}</div>}
-              {score !== null && <Bar value={score} />}
-              <div className="note">
-                {name !== "Velocity" && room.data.fourVs.planStatus === "none"
-                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}`}>Build the account plan to measure {name}</Link> : "Measured once this deal has an account in your CRM")
-                  : reason ?? "—"}
-              </div>
-            </div>
-          ))}
-        </div>
       </div>
 
       <BuyerJourney dealId={deal.id} />
-      <CustomFields concept="deal" id={deal.id} />
 
-      <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />
 
-      <section className="card">
-        <div className="card-head"><h2>Scored against your methodologies</h2><span className="note">Same evidence and account plan, scored by each methodology your company uses</span></div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px 24px" }}>
-          {methodologies.map((m) => (
-            <div key={m.key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}><b>{m.name}{m.tier === "licensed" && <span className="note" style={{ fontWeight: 500 }}> · licensed</span>}</b><b style={{ color: scoreColor(m.score) }}>{m.score}</b></div>
-              <Bar value={m.score} />
-              <div className="note">{m.gap ? `Biggest gap: ${m.gap}` : "No gaps"}</div>
-            </div>
-          ))}
-        </div>
-      </section>
+
 
       <div className="row">
         <div className="col" style={{ flex: "999 1 560px", minWidth: 0 }}>
@@ -225,9 +195,53 @@ export function DealRoom({ me }: { me: Me }) {
           )}
           {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
           {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
-          <TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} />
+          <details className="card" style={{ padding: "12px 16px" }}>
+            <summary className="note" style={{ cursor: "pointer" }}>Upload a transcript by hand</summary>
+            <div style={{ marginTop: 10 }}><TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} /></div>
+          </details>
         </aside>
       </div>
+
+      <CustomFields concept="deal" id={deal.id} />
+      {!techEmpty && <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />}
+      <details className="card more-scores">
+        <summary><h2 style={{ display: "inline" }}>More scores</h2> <span className="note">Value, Vision, Velocity and how each methodology your company uses reads this deal</span></summary>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 14 }}>
+        <div className="grid3" >
+          {([
+            ["Value", room.data.fourVs.value?.score ?? null, room.data.fourVs.value?.reasons[0]],
+            ["Vision", room.data.fourVs.vision?.score ?? null, room.data.fourVs.vision?.reasons.find((r) => r.startsWith("Vision confirmed")) ?? room.data.fourVs.vision?.reasons[0]],
+            ["Velocity", room.data.fourVs.velocity?.score ?? null, room.data.fourVs.velocity?.reason],
+          ] as const).map(([name, score, reason]) => (
+            <div key={name} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="lbl">{name}</div>
+              {score === null ? <div className="big" style={{ color: "var(--muted)" }}>—</div> : <div className="big" style={{ color: scoreColor(score) }}>{score}</div>}
+              {score !== null && <Bar value={score} />}
+              <div className="note">
+                {name !== "Velocity" && room.data.fourVs.planStatus === "none"
+                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}`}>Build the account plan to measure {name}</Link> : "Measured once this deal has an account in your CRM")
+                  : reason ?? "—"}
+              </div>
+            </div>
+          ))}
+        </div>
+
+      <section>
+        <div className="card-head"><h2>Scored against your methodologies</h2><span className="note">Same evidence and account plan, scored by each methodology your company uses</span></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px 24px" }}>
+          {methodologies.map((m) => (
+            <div key={m.key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}><b>{m.name}{m.tier === "licensed" && <span className="note" style={{ fontWeight: 500 }}> · licensed</span>}</b><b style={{ color: scoreColor(m.score) }}>{m.score}</b></div>
+              <Bar value={m.score} />
+              <div className="note">{m.gap ? `Biggest gap: ${m.gap}` : "No gaps"}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+          {techEmpty && <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />}
+        </div>
+      </details>
     </>
   );
 }

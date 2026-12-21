@@ -366,3 +366,10 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .confirm-item.corrected { border-color: #fcd34d; background: #fffbeb; }
 .confirm-req { border-top: 1px solid var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 6px; }
 .confirm-req .ans { font-size: 13px; line-height: 1.45; }
+
+/* Today inbox: one card, the chosen tab's content inside it without a second frame. */
+#inbox > .card:not(.dark) { border: 0; box-shadow: none; padding: 0; background: transparent; }
+#inbox > .card.dark { margin-top: 4px; }
+
+.more-scores > summary { cursor: pointer; }
+.more-scores .grid3 { margin: 0; }
