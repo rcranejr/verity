@@ -958,6 +958,9 @@ describe("weekly evidence review", () => {
     const seen = (await app.inject({ url: `/deals/${s.deals.rep2}/reviews`, headers: await as("rep2") })).json();
     expect(seen[0]).toMatchObject({ outcome: "coach", note: "Get the RFP timeline from Dana", reviewer: "mgr1", week: "2027-01-04" });
     expect((await app.inject({ url: `/deals/${s.deals.rep2}/reviews`, headers: await as("rep1") })).json()).toEqual([]);   // can't see a peer's deal
+  });
+});
+
 describe("buyer confirm", () => {
   it("turns the buyer's confirmations and corrections into buyer evidence, through a no-login link", async () => {
     const rep = await as("rep1");
