@@ -67,7 +67,7 @@ function SignedInApp() {
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
         <Route path="/admin/branding" element={<Branding />} />
-        <Route path="/admin/journey" element={<Journey />} />
+        <Route path="/admin/journey" element={<Journey features={me.data.features ?? []} />} />
         <Route path="/admin/verticals" element={<VerticalStudio />} />
         <Route path="/admin/personality" element={<PersonalityEngine />} />
         <Route path="/admin/personality/:id" element={<PersonalityEngine />} />

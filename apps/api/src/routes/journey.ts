@@ -20,7 +20,7 @@ const gates = z.array(z.object({
 const body = z.object({ gates, basedOn: z.string().max(40).default("custom"), note: z.string().max(500).default("") });
 
 /** Open deals as the journey sees them: where each stands on the eight questions and the deal facts. */
-async function openDeals(db: Db): Promise<JourneyDeal[]> {
+export async function openDeals(db: Db): Promise<JourneyDeal[]> {
   const rows = (await db.query<{ id: string; name: string; amount: string; buyer: boolean; sent: boolean }>(
     `SELECT d.id, d.name, d.amount,
        EXISTS (SELECT 1 FROM evidence e WHERE e.deal_id = d.id AND e.source_type <> 'rep_entry') AS buyer,
@@ -32,7 +32,7 @@ async function openDeals(db: Db): Promise<JourneyDeal[]> {
 }
 
 /** Both checks must pass: the code's plain-English rules and the SHACL core rules. */
-async function problemsWith(g: GateDef[]) {
+export async function problemsWith(g: GateDef[]) {
   const code = journeyProblems(g);
   return code.length ? code : await checkJourney(g);
 }
@@ -42,9 +42,11 @@ async function problemsWith(g: GateDef[]) {
  * Verity template, and every change is checked against the core rules and previewed against real deals first.
  * The Claude builder will call these same routes.
  */
+/** Only admins and RevOps change the journey, by hand or with Claude. */
+export const canEdit = async (db: Db) =>
+  (EXTENSION_PUBLISHERS as string[]).includes((await db.query<{ r: string }>("SELECT app_user_role()::text AS r")).rows[0]!.r);
+
 export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (app, { inContext }) => {
-  const canEdit = async (db: Db) =>
-    (EXTENSION_PUBLISHERS as string[]).includes((await db.query<{ r: string }>("SELECT app_user_role()::text AS r")).rows[0]!.r);
 
   app.get("/journey", (req) =>
     inContext(req, async (db) => {
