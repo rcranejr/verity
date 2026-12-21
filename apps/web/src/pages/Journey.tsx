@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { QUESTIONS, type GateDef, type Requirement } from "@verity/core";
+import { QUESTIONS, type CustomFieldDef, type FieldConcept, type FieldType, type GateDef, type Requirement, type SalesStage, type StageGates } from "@verity/core";
 import { api, ApiError, money } from "../api";
 import { Icon, Skeleton, shortDate } from "../components/ui";
 
@@ -9,10 +9,19 @@ interface Template { key: string; label: string; description: string; gates: Gat
 interface State {
   ontologyVersion: string; gates: GateDef[]; live: GateDef[]; canEdit: boolean; coreRules: string[];
   journey: { kind: "default" | "custom"; version: number | null; basedOn: string; problems: string[] };
-  templates: Template[]; history: { version: number; basedOn: string; note: string; savedAt: string; savedBy: string | null; gates: number }[];
+  stageGates: StageGates; fields: CustomFieldDef[]; running: { stageGates: StageGates; fields: CustomFieldDef[] }; suggestedStageGates: StageGates;
+  stages: SalesStage[]; fieldConcepts: { key: FieldConcept; label: string }[]; fieldTypes: { key: FieldType; label: string }[]; fieldValues: Record<string, number>;
+  templates: Template[]; history: { version: number; basedOn: string; note: string; savedAt: string; savedBy: string | null; gates: number; fields: number }[];
 }
+interface Layer { gates: GateDef[]; stageGates: StageGates; fields: CustomFieldDef[] }
 interface Move { id: string; name: string; amount: number; from: string; to: string; direction: "back" | "forward" | "renamed" }
-interface Preview { problems: string[]; impact: { moves: Move[]; back: number; forward: number; unchanged: number } | null }
+interface Gap { id: string; name: string; amount: number; stage: string; expects: string; at: string }
+interface Impact {
+  moves: Move[]; back: number; forward: number; unchanged: number;
+  stageGaps: { count: number; amount: number; before: number; deals: Gap[] };
+  fields: { added: string[]; removed: { label: string; concept: string; values: number }[]; retyped: { label: string; values: number }[] };
+}
+interface Preview { problems: string[]; impact: Impact | null }
 
 const QLABEL = Object.fromEntries(QUESTIONS.map((q) => [q.key, q.label])) as Record<string, string>;
 const FACTS: Record<string, string> = { buyerEvidence: "The buyer met with us", proposalSent: "Proposal sent to the buyer" };
@@ -43,11 +52,113 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * The customer's own buyer journey: start from a Verity template, rename, redefine, add, remove and reorder gates.
  * Verity's core rules keep every gate grounded in buyer evidence, and a preview shows which deals would move first.
  */
-interface Proposal { summary: string; gates: GateDef[]; problems: string[]; attempts: number; impact: { moves: Move[]; back: number; forward: number; unchanged: number } | null }
+interface Proposal extends Layer { summary: string; problems: string[]; attempts: number; impact: Impact | null; changed: Record<keyof Layer, boolean> }
 interface ChatLine { role: "user" | "assistant"; text: string; proposal?: Proposal | null }
 
+/** What a proposal would do, in one line. */
+function impactLine(i: Impact, changed: Record<keyof Layer, boolean>): string {
+  const out: string[] = [];
+  if (changed.gates) out.push(`${i.back} open deals would move back, ${i.forward} forward.`);
+  if (changed.stageGates || changed.gates) out.push(`${i.stageGaps.count} open deal${i.stageGaps.count === 1 ? "" : "s"} would have a stage ahead of the evidence.`);
+  if (changed.fields) {
+    if (i.fields.added.length) out.push(`New field${i.fields.added.length === 1 ? "" : "s"}: ${i.fields.added.join(", ")}.`);
+    if (i.fields.removed.length) out.push(`Removed: ${i.fields.removed.map((f) => f.label).join(", ")}.`);
+  }
+  return out.join(" ");
+}
+
+const newKey = (label: string, taken: string[]) => {
+  let k = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "f_$1").slice(0, 36) || "field";
+  if (k.length < 2) k = `${k}_field`;
+  let n = 2; const base = k;
+  while (taken.includes(k)) k = `${base}_${n++}`;
+  return k;
+};
+
+/** Which gate each sales stage expects. A stage never clears a gate; a deal whose stage is ahead of its evidence gets flagged. */
+function StageMap({ d, layer, editing, edit }: { d: State; layer: Layer; editing: boolean; edit: (f: (l: Layer) => void) => void }) {
+  const empty = Object.keys(layer.stageGates).length === 0;
+  const gateLabel = (k?: string) => layer.gates.find((g) => g.key === k)?.label;
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Sales stages</h2>
+        {editing && empty && <button className="btn small" onClick={() => edit((l) => { l.stageGates = { ...d.suggestedStageGates }; })}>Use a suggested map</button>}
+      </div>
+      <div className="note" style={{ marginBottom: 10 }}>Which gate a deal in each CRM stage should already have cleared. A stage never clears a gate: when a deal's stage is ahead of its buyer evidence, Verity flags it.</div>
+      <table className="stagemap">
+        <thead><tr><th>Sales stage</th><th>Should have cleared</th></tr></thead>
+        <tbody>{d.stages.map((st) => (
+          <tr key={st.key}>
+            <td>{st.label}</td>
+            <td>{editing ? (
+              <select aria-label={`Gate expected at ${st.label}`} value={layer.stageGates[st.key] ?? ""}
+                onChange={(e) => edit((l) => { if (e.target.value) l.stageGates[st.key] = e.target.value; else delete l.stageGates[st.key]; })}>
+                <option value="">Don't check</option>
+                {layer.gates.filter((g) => g.role !== "start").map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
+              </select>
+            ) : gateLabel(layer.stageGates[st.key]) ?? <span className="note">Not checked</span>}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </section>
+  );
+}
+
+/** The company's own fields on deals and accounts. Values typed in stay claimed unless they point to buyer evidence. */
+function FieldsEditor({ d, layer, editing, edit }: { d: State; layer: Layer; editing: boolean; edit: (f: (l: Layer) => void) => void }) {
+  const live = new Set([...d.fields, ...d.running.fields].map((f) => `${f.concept}.${f.key}`));
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Custom fields</h2>
+        {editing && <button className="btn small" onClick={() => edit((l) => { l.fields.push({ key: newKey("New field", l.fields.filter((f) => f.concept === "deal").map((f) => f.key)), label: "New field", concept: "deal", type: "text" }); })}>Add a field</button>}
+      </div>
+      <div className="note" style={{ marginBottom: 10 }}>Your own fields on deals and accounts. A value someone types in shows as claimed; on deal fields that ask for proof, pointing it at the buyer's own words makes it verified.</div>
+      {layer.fields.length === 0 ? <div className="note">No custom fields yet.</div> : (
+        <ul className="cfields">{layer.fields.map((f, i) => {
+          const id = `${f.concept}.${f.key}`;
+          const exists = live.has(id);
+          const values = d.fieldValues[id] ?? 0;
+          return (
+            <li key={i}>
+              {editing ? (
+                <>
+                  <div className="cfrow">
+                    <input aria-label="Field name" value={f.label} maxLength={40} onChange={(e) => edit((l) => { const x = l.fields[i]!; x.label = e.target.value; if (!exists) x.key = newKey(e.target.value, l.fields.filter((y, k) => k !== i && y.concept === x.concept).map((y) => y.key)); })} />
+                    <select aria-label="On" value={f.concept} disabled={exists} onChange={(e) => edit((l) => { const x = l.fields[i]!; x.concept = e.target.value as FieldConcept; if (x.concept !== "deal") delete x.needsProof; })}>
+                      {d.fieldConcepts.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                    </select>
+                    <select aria-label="Type" value={f.type} disabled={exists && values > 0} title={exists && values > 0 ? "This field has values, so its type can't change" : undefined}
+                      onChange={(e) => edit((l) => { const x = l.fields[i]!; x.type = e.target.value as FieldType; if (x.type === "choice") x.options ??= ["Option 1"]; else delete x.options; })}>
+                      {d.fieldTypes.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                    </select>
+                    <button className="linkbtn" onClick={() => edit((l) => { l.fields.splice(i, 1); })}>Remove</button>
+                  </div>
+                  {f.type === "choice" && (
+                    <input aria-label="Options" placeholder="Options, separated by commas" value={(f.options ?? []).join(", ")}
+                      onChange={(e) => edit((l) => { l.fields[i]!.options = e.target.value.split(",").map((o) => o.trimStart()); })}
+                      onBlur={() => edit((l) => { l.fields[i]!.options = (l.fields[i]!.options ?? []).map((o) => o.trim()).filter(Boolean); })} />
+                  )}
+                  <div className="cfrow">
+                    <input aria-label="Help text" placeholder="What goes here, for your team (optional)" value={f.help ?? ""} maxLength={200} onChange={(e) => edit((l) => { l.fields[i]!.help = e.target.value || undefined; })} />
+                    {f.concept === "deal" && <label className="note"><input type="checkbox" checked={!!f.needsProof} onChange={(e) => edit((l) => { if (e.target.checked) l.fields[i]!.needsProof = true; else delete l.fields[i]!.needsProof; })} /> Ask for buyer evidence</label>}
+                  </div>
+                  {values > 0 && <div className="note">{values} {f.concept}{values === 1 ? " has" : "s have"} a value.</div>}
+                </>
+              ) : (
+                <><b>{f.label}</b> <span className="note">on {f.concept}s · {d.fieldTypes.find((t) => t.key === f.type)?.label}{f.needsProof ? " · asks for buyer evidence" : ""}</span>{f.help && <div className="note">{f.help}</div>}</>
+              )}
+            </li>
+          );
+        })}</ul>
+      )}
+    </section>
+  );
+}
+
 /** Build with Claude: the admin says what they want, Claude proposes, Verity checks it, the admin reviews and applies. */
-function Builder({ working, onReview }: { working: GateDef[] | undefined; onReview: (p: Proposal) => void }) {
+function Builder({ working, onReview }: { working: Layer | undefined; onReview: (p: Proposal) => void }) {
   const [lines, setLines] = useState<ChatLine[]>([]);
   const [text, setText] = useState("");
   const send = useMutation({
@@ -60,7 +171,7 @@ function Builder({ working, onReview }: { working: GateDef[] | undefined; onRevi
   return (
     <section className="card builder">
       <div className="card-head"><h2><Icon name="spark" size={16} /> Build with Claude</h2></div>
-      {lines.length === 0 && <div className="note">Describe the change in your own words, like "add a security review after Prove" or "call the second gate Discovery call". Claude proposes it, Verity checks it against the core rules, and nothing changes until you save.</div>}
+      {lines.length === 0 && <div className="note">Describe the change in your own words, like "add a security review after Prove", "Negotiation means they agreed the plan" or "add a budget field the buyer has to confirm". Claude proposes it, Verity checks it against the core rules, and nothing changes until you save.</div>}
       <div className="chat">
         {lines.map((l, i) => (
           <div key={i} className={`msg ${l.role}`}>
@@ -72,7 +183,7 @@ function Builder({ working, onReview }: { working: GateDef[] | undefined; onRevi
                   <><div className="note">This still breaks Verity's core rules, so it can't be used:</div><ul className="jproblems">{l.proposal.problems.map((p) => <li key={p}>{p}</li>)}</ul></>
                 ) : (
                   <>
-                    {l.proposal.impact && <div className="note">{l.proposal.impact.back} open deals would move back, {l.proposal.impact.forward} forward.</div>}
+                    {l.proposal.impact && <div className="note">{impactLine(l.proposal.impact, l.proposal.changed)}</div>}
                     {l.proposal.attempts > 1 && <div className="note">Claude's first try broke a core rule; Verity sent it back and this is the fixed version.</div>}
                     <button className="btn primary small" onClick={() => onReview(l.proposal!)}>Review in the editor</button>
                   </>
@@ -95,42 +206,49 @@ function Builder({ working, onReview }: { working: GateDef[] | undefined; onRevi
 export function Journey({ features }: { features: string[] }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["journey"], queryFn: () => api<State>("/journey") });
-  const [gates, setGates] = useState<GateDef[] | null>(null);
+  const [layer, setLayer] = useState<Layer | null>(null);
   const [basedOn, setBasedOn] = useState("default");
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  useEffect(() => { if (q.data && !gates) { setGates(structuredClone(q.data.gates)); setBasedOn(q.data.journey.basedOn); } }, [q.data, gates]);
+  const saved0 = (x: State): Layer => ({ gates: structuredClone(x.gates), stageGates: { ...x.stageGates }, fields: structuredClone(x.fields) });
+  const running = (x: State): Layer => ({ gates: x.live, stageGates: x.running.stageGates, fields: x.running.fields });
+  useEffect(() => { if (q.data && !layer) { setLayer(saved0(q.data)); setBasedOn(q.data.journey.basedOn); } }, [q.data, layer]);
+  const gates = layer?.gates;
 
   const check = useMutation({
-    mutationFn: (g: GateDef[]) => api<Preview>("/journey/preview", { method: "POST", body: JSON.stringify({ gates: g, basedOn }) }),
+    mutationFn: (l: Layer) => api<Preview>("/journey/preview", { method: "POST", body: JSON.stringify({ ...l, basedOn }) }),
     onSuccess: setPreview,
   });
   const save = useMutation({
-    mutationFn: () => api<{ version: number; impact: { back: number; forward: number } }>("/journey", { method: "PUT", body: JSON.stringify({ gates, basedOn, note }) }),
+    mutationFn: () => api<{ version: number; impact: { back: number; forward: number; stageGaps: number } }>("/journey", { method: "PUT", body: JSON.stringify({ ...layer, basedOn, note }) }),
     onSuccess: (r) => {
-      setSaved(`Saved as version ${r.version}. It's live now${r.impact.back + r.impact.forward ? `: ${r.impact.back} deal${r.impact.back === 1 ? "" : "s"} moved back, ${r.impact.forward} forward` : ""}.`);
-      setPreview(null); setNote(""); setGates(null);
+      setSaved(`Saved as version ${r.version}. It's live now${r.impact.back + r.impact.forward ? `: ${r.impact.back} deal${r.impact.back === 1 ? "" : "s"} moved back, ${r.impact.forward} forward` : ""}.`
+        + (r.impact.stageGaps ? ` ${r.impact.stageGaps} open deal${r.impact.stageGaps === 1 ? " has its" : "s have their"} stage ahead of the evidence.` : ""));
+      setPreview(null); setNote(""); setLayer(null);
       qc.invalidateQueries({ queryKey: ["journey"] }); qc.invalidateQueries({ queryKey: ["deal"] }); qc.invalidateQueries({ queryKey: ["home"] });
     },
   });
 
   // Check changes as they're made, so problems and moving deals show up while editing.
-  const changed = !!(q.data && gates && !same(gates, q.data.live));
+  const changed = !!(q.data && layer && !same(layer, running(q.data)));
   useEffect(() => {
-    if (!q.data?.canEdit || !gates || !changed) { setPreview(null); return; }
-    const t = setTimeout(() => check.mutate(gates), 400);
+    if (!q.data?.canEdit || !layer || !changed) { setPreview(null); return; }
+    const t = setTimeout(() => check.mutate(layer), 400);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gates, changed, q.data?.canEdit]);
+  }, [layer, changed, q.data?.canEdit]);
 
-  if (q.isLoading || !gates) return <><Skeleton height={80} /><Skeleton height={400} /></>;
+  if (q.isLoading || !layer || !gates) return <><Skeleton height={80} /><Skeleton height={400} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Couldn't load the journey"}</div>;
   const d = q.data;
   const editing = d.canEdit;
-  const edit = (f: (g: GateDef[]) => void) => { setSaved(null); setGates((g) => { const n = structuredClone(g!); f(n); return n; }); };
+  const editLayer = (f: (l: Layer) => void) => { setSaved(null); setLayer((l) => { const n = structuredClone(l!); f(n); return n; }); };
+  const edit = (f: (g: GateDef[]) => void) => editLayer((l) => f(l.gates));
   const setReq = (i: number, c: Cond[]) => edit((g) => { g[i]!.requires = fromConds(c); });
-  const applyTemplate = (key: string) => { const t = d.templates.find((x) => x.key === key); if (!t) return; setBasedOn(key); setSaved(null); setGates(structuredClone(t.gates)); };
+  // A template replaces the gates; stages that pointed at gates it doesn't have stop being checked.
+  const applyTemplate = (key: string) => { const t = d.templates.find((x) => x.key === key); if (!t) return; setBasedOn(key);
+    editLayer((l) => { l.gates = structuredClone(t.gates); for (const [st, g] of Object.entries(l.stageGates)) if (!t.gates.some((x) => x.key === g)) delete l.stageGates[st]; }); };
   const problems = preview?.problems ?? [];
 
   return (
@@ -139,11 +257,11 @@ export function Journey({ features }: { features: string[] }) {
         <div>
           <div className="crumb">Admin</div>
           <h1>Buyer journey</h1>
-          <div className="note">Your gates, your names, your definitions. Verity's core rules keep every gate grounded in what the buyer actually said or did.</div>
+          <div className="note">Your gates, stages and fields, in your words. Verity's core rules keep every gate grounded in what the buyer actually said or did.</div>
         </div>
       </div>
 
-      {d.journey.problems.length > 0 && <div className="error">Your saved journey no longer follows Verity's core rules, so the Verity standard journey is running until it's fixed: {d.journey.problems.join(" ")}</div>}
+      {d.journey.problems.length > 0 && <div className="error">Part of what you saved no longer follows Verity's core rules, so it's set aside until it's fixed: {d.journey.problems.join(" ")}</div>}
       {saved && <div className="okmsg" role="status"><Icon name="check" size={14} /> {saved}</div>}
 
       <div className="row">
@@ -224,10 +342,13 @@ export function Journey({ features }: { features: string[] }) {
             </ol>
           </section>
 
+          <StageMap d={d} layer={layer} editing={editing} edit={editLayer} />
+          <FieldsEditor d={d} layer={layer} editing={editing} edit={editLayer} />
+
           {editing && changed && (
             <section className={`card ${problems.length ? "warm" : ""}`}>
               <div className="card-head"><h2>Before you save</h2>
-                <button className="btn" onClick={() => { setGates(structuredClone(d.live)); setBasedOn(d.journey.basedOn); }}>Undo changes</button></div>
+                <button className="btn" onClick={() => { setLayer(structuredClone(running(d))); setBasedOn(d.journey.basedOn); }}>Undo changes</button></div>
               {problems.length > 0 ? (
                 <>
                   <div className="note">This breaks Verity's core rules, so it can't be saved yet:</div>
@@ -239,7 +360,20 @@ export function Journey({ features }: { features: string[] }) {
                     <div><b>{preview.impact.back}</b><span>open deals move back</span></div>
                     <div><b>{preview.impact.forward}</b><span>move forward</span></div>
                     <div><b>{preview.impact.unchanged}</b><span>stay where they are</span></div>
+                    <div><b>{preview.impact.stageGaps.count}</b><span>stage ahead of evidence (now {preview.impact.stageGaps.before})</span></div>
                   </div>
+                  {preview.impact.fields.added.length > 0 && <div className="note">New fields: {preview.impact.fields.added.join(", ")}.</div>}
+                  {preview.impact.fields.removed.map((f) => <div key={f.label} className="note">Removing {f.label}{f.values ? ` hides the values on ${f.values} ${f.concept}${f.values === 1 ? "" : "s"} (they come back if you add it again)` : ""}.</div>)}
+                  {preview.impact.stageGaps.deals.length > 0 && (
+                    <details className="gaps"><summary>Deals whose stage is ahead of the evidence</summary>
+                      <table>
+                        <thead><tr><th>Deal</th><th>Amount</th><th>CRM stage</th><th>Expects cleared</th><th>Working on</th></tr></thead>
+                        <tbody>{preview.impact.stageGaps.deals.map((g) => (
+                          <tr key={g.id}><td><Link to={`/deals/${g.id}`}>{g.name}</Link></td><td>{money(g.amount)}</td><td>{g.stage}</td><td>{g.expects}</td><td className="back">{g.at}</td></tr>
+                        ))}</tbody>
+                      </table>
+                    </details>
+                  )}
                   {preview.impact.moves.length > 0 && (
                     <table>
                       <thead><tr><th>Deal</th><th>Amount</th><th>Now at</th><th>Would be at</th></tr></thead>
@@ -262,7 +396,7 @@ export function Journey({ features }: { features: string[] }) {
 
         <div className="col" style={{ flex: "1 1 320px" }}>
           {editing && features.includes("claude_builder") && (
-            <Builder working={changed ? gates : undefined} onReview={(p) => { setSaved(null); setGates(structuredClone(p.gates)); setBasedOn("claude"); setNote(p.summary); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+            <Builder working={changed ? layer : undefined} onReview={(p) => { setSaved(null); setLayer({ gates: structuredClone(p.gates), stageGates: { ...p.stageGates }, fields: structuredClone(p.fields) }); setBasedOn("claude"); setNote(p.summary); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
           )}
           <section className="card">
             <div className="card-head"><h2>Verity's core rules</h2></div>
@@ -273,7 +407,7 @@ export function Journey({ features }: { features: string[] }) {
             <section className="card">
               <div className="card-head"><h2>History</h2></div>
               <ul className="jhist">{d.history.map((h) => (
-                <li key={h.version}><b>Version {h.version}</b> · {h.gates} gates · {shortDate(h.savedAt)}{h.savedBy ? ` by ${h.savedBy}` : ""}{h.note && <div className="note">{h.note}</div>}</li>
+                <li key={h.version}><b>Version {h.version}</b> · {h.gates} gates{h.fields ? ` · ${h.fields} field${h.fields === 1 ? "" : "s"}` : ""} · {shortDate(h.savedAt)}{h.savedBy ? ` by ${h.savedBy}` : ""}{h.note && <div className="note">{h.note}</div>}</li>
               ))}</ul>
             </section>
           )}

@@ -294,3 +294,19 @@ td.fwd { color: var(--green); font-weight: 600; }
 .builder .chatin { display: flex; gap: 8px; align-items: flex-end; }
 .builder .chatin textarea { flex: 1; resize: vertical; }
 .btn.small { padding: 6px 11px; font-size: 13px; }
+
+/* Stage map, custom fields and stage gaps */
+.stagemap { width: 100%; }
+.stagemap td, .stagemap th { padding: 6px 8px; text-align: left; }
+.stagemap select { min-width: 200px; }
+.cfields { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.cfields li { border: 1px solid var(--line, #e2e8f0); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.cfrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cfrow input:not([type="checkbox"]) { flex: 1 1 180px; min-width: 0; }
+.cfvals { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px 20px; }
+.cfval dt { font-size: 12px; color: var(--muted, #64748b); margin-bottom: 4px; }
+.cfval dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cfedit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.stagegap { display: flex; gap: 8px; align-items: flex-start; background: var(--amber-bg); color: var(--amber); border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; font-size: 13px; }
+details.gaps { margin-top: 10px; }
+details.gaps summary { cursor: pointer; font-size: 13px; }

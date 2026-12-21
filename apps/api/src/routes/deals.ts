@@ -1,13 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { MODULES, QUESTION_KEYS, dealTurtle, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type StageConfig } from "@verity/core";
+import { MODULES, QUESTION_KEYS, dealTurtle, stageGapText, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type StageConfig } from "@verity/core";
 import { loadModuleSettings } from "./modules.js";
 import { loadPlan } from "./accounts.js";
 import { audit } from "@verity/db";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
-import { loadOntology } from "../ontology.js";
+import { loadOntologyWithJourney } from "../ontology.js";
 import { checkGates, loadDealRdf } from "../shacl.js";
 
 export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
@@ -100,8 +100,17 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
     inContext(req, async (db) => {
       const deal = await dealRdf(db, req.params.id);
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
-      const doc = await loadOntology(db);
-      return { ontologyVersion: doc.version, ...(await checkGates(doc, deal)) };
+      const { doc, stageGates, stages } = await loadOntologyWithJourney(db);
+      const check = await checkGates(doc, deal);
+      // A sales stage never clears a gate; when it expects one the evidence hasn't cleared, say so.
+      const stage = (await db.query<{ stage: string; is_closed: boolean }>("SELECT stage, is_closed FROM deals WHERE id = $1", [req.params.id])).rows[0]!;
+      const expects = stage.is_closed ? undefined : stageGates[stage.stage];
+      const need = expects ? doc.gates.findIndex((g) => g.key === expects) + 1 : 0;
+      const stageGap = need && check.current <= need
+        ? stageGapText({ stage: stages.find((s) => s.key === stage.stage)?.label ?? stage.stage, expects: doc.gates[need - 1]!.label,
+            at: check.current > doc.gates.length ? "Won" : doc.gates[check.current - 1]!.label })
+        : null;
+      return { ontologyVersion: doc.version, ...check, stageGap };
     }),
   );
   app.get<{ Params: { id: string } }>("/deals/:id/graph", (req, reply) =>

@@ -1,23 +1,24 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { CORE_RULES, QUESTIONS, effectiveFeatures, journeyMoves, type GateDef } from "@verity/core";
-import { buildJourneyV1, OutputError, type AiGateway, type BuildJourneyOutput } from "@verity/ai";
+import { CORE_RULES, LAYER_RULES, QUESTIONS, effectiveFeatures, type CustomFieldDef, type CustomerLayer, type GateDef } from "@verity/core";
+import { buildJourneyV2, OutputError, type AiGateway, type BuildJourneyOutput } from "@verity/ai";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadOntologyWithJourney } from "../ontology.js";
-import { canEdit, openDeals, problemsWith } from "./journey.js";
+import { canEdit, fieldValueCounts, fieldsSchema, layerImpact, problemsWith, stageGatesSchema } from "./journey.js";
 
 const turn = z.object({
   message: z.string().trim().min(1).max(2000),
   history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(4000) })).max(20).default([]),
-  /** The journey being discussed: the last proposal the admin hasn't applied yet, or omitted for the live one. */
-  working: z.array(z.any()).max(20).optional(),
+  /** What's being discussed: the last proposal the admin hasn't applied yet, or omitted for what's live. */
+  working: z.object({ gates: z.array(z.any()).max(20), stageGates: stageGatesSchema, fields: fieldsSchema }).optional(),
 });
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "g_$1").slice(0, 40) || "gate";
 
 /** Claude's gates, tidied: missing keys made from labels, duplicates made unique, the code-only flag set. */
-type ProposedGate = NonNullable<BuildJourneyOutput["proposal"]>["gates"][number];
+type Proposal = NonNullable<BuildJourneyOutput["proposal"]>;
+type ProposedGate = NonNullable<Proposal["gates"]>[number];
 function tidy(gates: ProposedGate[]): GateDef[] {
   const seen = new Set<string>();
   return gates.map((g) => {
@@ -29,6 +30,25 @@ function tidy(gates: ProposedGate[]): GateDef[] {
   });
 }
 
+/** Claude's fields, tidied the same way: keys made from labels, options only on pick-one fields. */
+function tidyFields(fields: NonNullable<Proposal["fields"]>): CustomFieldDef[] {
+  return fields.map((f) => {
+    const key = /^[a-z][a-z0-9_]{1,39}$/.test(f.key) ? f.key : slug(f.label);
+    return { key, label: f.label.trim(), concept: f.concept, type: f.type,
+      ...(f.type === "choice" ? { options: (f.options ?? []).map((o) => o.trim()).filter(Boolean) } : {}),
+      ...(f.help?.trim() ? { help: f.help.trim() } : {}), ...(f.needsProof && f.concept === "deal" ? { needsProof: true } : {}) };
+  });
+}
+
+/** The whole layer a proposal describes: the parts Claude changed, and what's being discussed for the rest. */
+function apply(p: Proposal, current: CustomerLayer): CustomerLayer {
+  return {
+    gates: p.gates ? tidy(p.gates) : current.gates,
+    stageGates: p.stageGates ?? current.stageGates,
+    fields: p.fields ? tidyFields(p.fields) : current.fields,
+  };
+}
+
 async function hasBuilder(db: Db) {
   const plan = (await db.query<{ plan: string }>("SELECT plan FROM tenants WHERE id = app_tenant_id()")).rows[0]?.plan ?? "starter";
   const overrides = Object.fromEntries((await db.query<{ feature: string; enabled: boolean }>("SELECT feature, enabled FROM tenant_feature_overrides")).rows.map((r) => [r.feature, r.enabled]));
@@ -36,10 +56,10 @@ async function hasBuilder(db: Db) {
 }
 
 /**
- * The Claude builder (layer 3, by conversation). An admin says what they want; Claude proposes a whole journey;
- * Verity checks it against the core rules (in code and with SHACL), gives Claude one chance to fix a broken
- * proposal, and previews what it would do to open deals. Nothing is saved here: the admin applies a proposal
- * with the same PUT /journey a hand edit uses.
+ * The Claude builder (layer 3, by conversation). An admin says what they want; Claude proposes changes to their
+ * journey, stage map and custom fields; Verity checks them against the core rules (in code and with SHACL), gives
+ * Claude one chance to fix a broken proposal, and previews what it would do to open deals. Nothing is saved here:
+ * the admin applies a proposal with the same PUT /journey a hand edit uses.
  */
 export const builderRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway }> = async (app, { inContext, gateway }) => {
   app.post("/builder/journey", (req, reply) =>
@@ -50,40 +70,46 @@ export const builderRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
       const b = turn.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "Say what you'd like to change" });
 
-      const { doc, verityGates } = await loadOntologyWithJourney(db);
-      const current = (b.data.working as GateDef[] | undefined) ?? doc.gates;
+      const live = await loadOntologyWithJourney(db);
+      const { doc, verityGates, stages } = live;
+      const current: CustomerLayer = b.data.working
+        ? { gates: b.data.working.gates as GateDef[], stageGates: b.data.working.stageGates, fields: b.data.working.fields as CustomFieldDef[] }
+        : { gates: doc.gates, stageGates: live.stageGates, fields: live.fields };
       const input = {
-        request: b.data.message, conversation: b.data.history, journey: current,
+        request: b.data.message, conversation: b.data.history, journey: current.gates, stages, stageGates: current.stageGates, fields: current.fields,
         templates: [{ key: "default", label: "Verity standard", description: "Verity's default journey.", gates: verityGates.map((g) => g.label) },
           ...(doc.templates ?? []).map((t) => ({ key: t.key, label: t.label, description: t.description, gates: t.gates.map((g) => g.label) }))],
-        coreRules: CORE_RULES, questions: QUESTIONS.map((q) => ({ key: q.key, label: q.label })),
+        coreRules: [...CORE_RULES, ...LAYER_RULES], questions: QUESTIONS.map((q) => ({ key: q.key, label: q.label })),
       };
 
       let out: BuildJourneyOutput;
-      try { out = (await gateway.run(db, req.ctx, buildJourneyV1, input, [])).output; }
+      try { out = (await gateway.run(db, req.ctx, buildJourneyV2, input, [])).output; }
       catch (e) { if (e instanceof OutputError) return reply.code(502).send({ error: "Claude's answer didn't come back in a form Verity could check. Try saying it another way." }); throw e; }
 
-      let gates = out.proposal ? tidy(out.proposal.gates) : null;
-      let problems = gates ? await problemsWith(gates) : [];
-      let attempts = gates ? 1 : 0;
+      const counts = await fieldValueCounts(db);
+      const check = (l: CustomerLayer) => problemsWith(l, stages, counts, live.fields);
+      let layer = out.proposal ? apply(out.proposal, current) : null;
+      let problems = layer ? await check(layer) : [];
+      let attempts = layer ? 1 : 0;
       // One chance to fix a proposal that breaks a core rule, with the rules it broke word for word.
-      if (gates && problems.length) {
+      if (layer && problems.length) {
         try {
-          const retry = (await gateway.run(db, req.ctx, buildJourneyV1, { ...input, problems, previous: gates }, [])).output;
+          const retry = (await gateway.run(db, req.ctx, buildJourneyV2, { ...input, problems, previous: layer }, [])).output;
           attempts++;
           if (retry.proposal) {
-            const g2 = tidy(retry.proposal.gates);
-            const p2 = await problemsWith(g2);
-            if (p2.length < problems.length || !p2.length) { out = retry; gates = g2; problems = p2; }
+            const l2 = apply(retry.proposal, current);
+            const p2 = await check(l2);
+            if (p2.length < problems.length || !p2.length) { out = retry; layer = l2; problems = p2; }
           }
         } catch (e) { if (!(e instanceof OutputError)) throw e; }
       }
-      const impact = gates && !problems.length ? journeyMoves(doc.gates, gates, await openDeals(db)) : null;
+      const impact = layer && !problems.length ? await layerImpact(db, live, layer, counts) : null;
+      const p = out.proposal;
       return {
         reply: out.reply,
-        proposal: gates && out.proposal ? {
-          summary: out.proposal.summary, gates, problems, attempts,
-          impact: impact && { ...impact, moves: impact.moves.slice(0, 25) },
+        proposal: layer && p ? {
+          summary: p.summary, ...layer, problems, attempts, impact,
+          changed: { gates: !!p.gates, stageGates: !!p.stageGates, fields: !!p.fields },
         } : null,
       };
     }),

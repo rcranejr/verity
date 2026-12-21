@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CustomFields } from "../components/CustomFields";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, moneyK, type ClaimStatus, type CockpitData, type MovesData } from "../api";
@@ -154,6 +155,8 @@ export function AccountCockpit() {
           </div>
         </section>
       </div>
+
+      {id && <CustomFields concept="account" id={id} />}
 
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div className="card-head" style={{ marginBottom: 0 }}>

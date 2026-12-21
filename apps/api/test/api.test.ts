@@ -28,6 +28,14 @@ function fakeBuilder(content: string) {
       : { kind: "fact", fact: "proposalSent" } };
     journey.splice(journey.length - 1, 0, legal);
     out = { reply: fixing ? "Added Legal review, cleared when the buyer confirms the paper process." : "Added Legal review.", proposal: { summary: "Added Legal review", gates: journey } };
+  } else if (request.includes("budget")) {
+    const fields = JSON.parse(content.split("Custom fields as they stand:\n")[1]!.split("\n\n")[0]!);
+    fields.push({ key: "budget", label: "Confirmed budget", concept: "deal", type: "number", needsProof: true, help: "What the buyer said they can spend." });
+    out = { reply: "Added a Confirmed budget field on deals.", proposal: { summary: "Added Confirmed budget", fields } };
+  } else if (request.includes("stage")) {
+    // First try lets Negotiation expect the won gate; the fixed one expects Agree the plan.
+    out = { reply: fixing ? "Negotiation now expects Agree the plan." : "Negotiation now expects Close.",
+      proposal: { summary: "Mapped Negotiation", stageGates: { negotiation: fixing ? "agree_plan" : "close" } } };
   } else out = { reply: "A gate clears only on buyer evidence, so a deal can't skip one.", proposal: null };
   return { content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 50, output_tokens: 20 } };
 }
@@ -1091,7 +1099,8 @@ describe("the Claude builder", () => {
 
     // Claude's first try lets a sent proposal alone clear a gate; Verity sends the broken rule back and Claude fixes it.
     const r2 = (await app.inject({ method: "POST", url: "/builder/journey", headers: admin,
-      payload: { message: "add a legal review before close", history: [{ role: "user", text: "Please rename gate 2" }, { role: "assistant", text: r1.reply }], working: r1.proposal.gates } })).json();
+      payload: { message: "add a legal review before close", history: [{ role: "user", text: "Please rename gate 2" }, { role: "assistant", text: r1.reply }],
+        working: { gates: r1.proposal.gates, stageGates: r1.proposal.stageGates, fields: r1.proposal.fields } } })).json();
     expect(r2.proposal.attempts).toBe(2);
     expect(r2.proposal.problems).toEqual([]);
     expect(r2.proposal.gates.map((g: { label: string }) => g.label)).toEqual(expect.arrayContaining(["Discovery call", "Legal review"]));
@@ -1106,5 +1115,80 @@ describe("the Claude builder", () => {
     const calls = await withContext(pool, { tenantId: s.tenantA, userId: s.users.admin }, async (db) =>
       (await db.query("SELECT count(*)::int AS n FROM ai_calls WHERE prompt_id = 'build_journey'")).rows[0].n);
     expect(calls).toBe(4);
+  });
+
+  it("proposes custom fields and a stage map, and fixes a stage map that breaks a core rule", async () => {
+    const admin = await as("admin");
+    const f = (await app.inject({ method: "POST", url: "/builder/journey", headers: admin, payload: { message: "Add a budget field the buyer has to confirm" } })).json();
+    expect(f.proposal).toMatchObject({ problems: [], attempts: 1, changed: { gates: false, stageGates: false, fields: true } });
+    expect(f.proposal.fields).toEqual([expect.objectContaining({ key: "budget", concept: "deal", type: "number", needsProof: true })]);
+    expect(f.proposal.impact.fields.added).toEqual(["Confirmed budget"]);
+
+    const m = (await app.inject({ method: "POST", url: "/builder/journey", headers: admin,
+      payload: { message: "Negotiation stage should mean they agreed the plan", working: { gates: f.proposal.gates, stageGates: {}, fields: f.proposal.fields } } })).json();
+    expect(m.proposal).toMatchObject({ attempts: 2, problems: [], stageGates: { negotiation: "agree_plan" } });
+    expect(m.proposal.fields).toHaveLength(1); // carried over from what was being discussed
+    expect(m.proposal.impact.stageGaps).toHaveProperty("count");
+  });
+});
+
+describe("custom fields and the stage map", () => {
+  it("checks the layer against core rules, keeps typed values claimed, and flags a stage ahead of evidence", async () => {
+    const admin = await as("admin"), rep = await as("rep1");
+    const j = (await app.inject({ url: "/journey", headers: admin })).json();
+    expect(j.stages.map((x: { key: string }) => x.key)).toContain("negotiation");
+    expect(j.coreRules.some((r: string) => r.includes("never clears a gate"))).toBe(true);
+    const fields = [
+      { key: "budget", label: "Confirmed budget", concept: "deal", type: "number", needsProof: true },
+      { key: "segment", label: "Segment", concept: "account", type: "choice", options: ["SMB", "Enterprise"] },
+    ];
+    const layer = { gates: j.gates, stageGates: { negotiation: "agree_plan", closed_won: "close" }, fields };
+
+    // Rule breakers: a built-in name, a later stage expecting an earlier gate, an open stage expecting the won gate.
+    const bad = (await app.inject({ method: "POST", url: "/journey/preview", headers: admin, payload: {
+      ...layer, fields: [...fields, { key: "amount", label: "Amount", concept: "deal", type: "number" }],
+      stageGates: { proposal: "agree_plan", negotiation: "discover", qualification: "close" } } })).json();
+    expect(bad.problems).toEqual(expect.arrayContaining([
+      'Stage "Qualification": only the closed won stage can expect the won gate.',
+      'Stage "Negotiation" comes after "Qualification" but expects an earlier gate. Later stages must expect the same gate or a later one.',
+      'Field "Amount": "amount" is already a built-in deal field.',
+    ]));
+
+    const pre = (await app.inject({ method: "POST", url: "/journey/preview", headers: admin, payload: layer })).json();
+    expect(pre.problems).toEqual([]);
+    expect(pre.impact.fields.added).toEqual(["Confirmed budget", "Segment"]);
+    const saved = (await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { ...layer, note: "Fields and stages" } })).json();
+    expect(saved.version).toBeGreaterThan(0);
+
+    // A deal in Negotiation that hasn't cleared Agree the plan is flagged; the stage clears nothing.
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    const was = (await db.query("SELECT stage FROM deals WHERE id = $1", [s.deals.rep1])).rows[0].stage;
+    await db.query("UPDATE deals SET stage = 'negotiation' WHERE id = $1", [s.deals.rep1]);
+    const g = (await app.inject({ url: `/deals/${s.deals.rep1}/gates`, headers: rep })).json();
+    const planAt = g.gates.findIndex((x: { key: string }) => x.key === "agree_plan") + 1;
+    if (g.current <= planAt) expect(g.stageGap).toMatch(/^The CRM says Negotiation, which expects Agree the plan cleared/);
+    else expect(g.stageGap).toBeNull();
+    await db.query("UPDATE deals SET stage = $1 WHERE id = $2", [was, s.deals.rep1]);
+    await db.end();
+
+    // Values: typed in is claimed; pointing at verified buyer evidence makes it verified; bad values are refused.
+    const url = `/records/deal/${s.deals.rep1}/fields`;
+    const read = (await app.inject({ url, headers: rep })).json();
+    expect(read.fields.map((x: { key: string }) => x.key)).toEqual(["budget"]);
+    expect(read.evidence.some((e: { id: string }) => e.id === draftEvidenceId)).toBe(true);
+    expect((await app.inject({ method: "PUT", url: `${url}/budget`, headers: rep, payload: { value: "lots" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: `${url}/budget`, headers: rep, payload: { value: 250000 } })).json()).toEqual({ value: 250000, status: "claimed" });
+    expect((await app.inject({ method: "PUT", url: `${url}/budget`, headers: rep, payload: { value: 250000, evidenceId: draftEvidenceId } })).json().status).toBe("verified");
+    expect((await app.inject({ url, headers: rep })).json().fields[0]).toMatchObject({ value: 250000, status: "verified", evidence: { id: draftEvidenceId } });
+    expect((await app.inject({ method: "PUT", url: `/records/deal/${s.deals.rep2}/fields/budget`, headers: rep, payload: { value: 1 } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "PUT", url: `${url}/nope`, headers: rep, payload: { value: 1 } })).statusCode).toBe(404);
+
+    // A field with values can't change type.
+    const retype = (await app.inject({ method: "POST", url: "/journey/preview", headers: admin, payload: { ...layer, fields: [{ ...fields[0], type: "text" }, fields[1]] } })).json();
+    expect(retype.problems).toEqual(['Field "Confirmed budget": 1 deal has a value, so its type can\'t change. Add a new field instead.']);
+
+    // Back to no fields and no stage map for the tests that follow.
+    expect((await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: j.gates } })).statusCode).toBe(200);
   });
 });
