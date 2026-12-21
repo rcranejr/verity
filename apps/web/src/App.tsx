@@ -34,12 +34,15 @@ import { Proposals } from "./pages/Proposals";
 import { ProposalPage } from "./pages/Proposal";
 import { BuyerProposal } from "./pages/BuyerProposal";
 import { EvidenceReview } from "./pages/EvidenceReview";
+import { BuyerConfirm } from "./pages/BuyerConfirm";
 import { Branding } from "./pages/Branding";
 
 export function App() {
   // The buyer's link works without signing in.
   const buyer = window.location.pathname.match(/^\/p\/([0-9a-f]{64})\/?$/);
   if (buyer) return <BuyerProposal token={buyer[1]!} />;
+  const confirm = window.location.pathname.match(/^\/c\/([0-9a-f]{64})\/?$/);
+  if (confirm) return <BuyerConfirm token={confirm[1]!} />;
   return <SignedInApp />;
 }
 

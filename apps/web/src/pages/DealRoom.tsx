@@ -7,6 +7,7 @@ import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } f
 import { TechnicalWin } from "../components/TechnicalWin";
 import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
+import { BuyerConfirmCard } from "../components/BuyerConfirm";
 
 
 const ASK: Record<string, string> = DEFAULT_ASKS;
@@ -21,7 +22,7 @@ function lensLabels(m: MethodologyScore | undefined): Record<string, string> {
 }
 
 const sourceLine = (e: Evidence) =>
-  [e.speaker, e.source_type === "rep_entry" ? "rep entry" : e.source_type, e.source_ref.includes("@") ? e.source_ref.split("@").pop() : null, shortDate(e.occurred_at)]
+  [e.speaker, e.source_type === "rep_entry" ? "rep entry" : e.source_type === "buyer_action" && e.source_ref.startsWith("confirm:") ? "Buyer Confirm" : e.source_type, e.source_ref.includes("@") ? e.source_ref.split("@").pop() : null, shortDate(e.occurred_at)]
     .filter(Boolean).join(" · ");
 
 export function DealRoom({ me }: { me: Me }) {
@@ -48,7 +49,10 @@ export function DealRoom({ me }: { me: Me }) {
     const buyer = evidence.filter((e) => e.question_key === rep.question_key && e.source_type !== "rep_entry");
     const contra = buyer.find((e) => e.status === "contradicted");
     const support = buyer.find((e) => e.status === "verified");
-    return { rep, result: contra ? "contradicted" : support ? "verified" : "claimed", label: contra ? "Contradicted" : support ? "Matches" : "Not found", record: contra ?? support };
+    // A correction on Buyer Confirm is the buyer's own version: it verifies the question but doesn't match the entry.
+    const fixed = support?.source_ref.endsWith(":corrected");
+    return { rep, result: contra ? "contradicted" : fixed ? "at_risk" : support ? "verified" : "claimed",
+      label: contra ? "Contradicted" : fixed ? "Buyer corrected" : support ? "Matches" : "Not found", record: contra ?? support };
   });
 
   return (
@@ -219,6 +223,7 @@ export function DealRoom({ me }: { me: Me }) {
               <div style={{ fontSize: 12, color: "#7fa1c9" }}>From the default playbook · editable in Playbook Studio</div>
             </section>
           )}
+          {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
           {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
           <TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} />
         </aside>
