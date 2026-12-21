@@ -26,6 +26,7 @@ import { momentRoutes } from "./routes/moments.js";
 import { teamMomentumRoutes } from "./routes/teamMomentum.js";
 import { captureRoutes, capturePublicRoutes } from "./routes/capture.js";
 import type { CaptureDeps } from "./capture/providers.js";
+import { reviewRoutes } from "./routes/review.js";
 import { confirmRoutes, publicConfirmRoutes } from "./routes/confirm.js";
 import type { NotifyDeps } from "./notify.js";
 import { accountRoutes, type Researcher } from "./routes/accounts.js";
@@ -188,6 +189,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(momentRoutes, { inContext, notify: deps.notify, now });
       secured.register(teamMomentumRoutes, { inContext, now });
       secured.register(captureRoutes, { inContext, pool: deps.pool, capture: deps.capture, gateway: deps.gateway });
+      secured.register(reviewRoutes, { inContext, now });
       secured.register(confirmRoutes, { inContext, now });
       secured.register(moduleRoutes, { inContext });
       secured.register(accountRoutes, { inContext, gateway: deps.gateway, research: deps.research });

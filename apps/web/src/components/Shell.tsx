@@ -25,7 +25,7 @@ const LEAD: Item[] = [
   { to: "/team-forecast", label: "Team forecast", icon: "team", roles: ["manager", "vp", "cro", "revops", "admin"], feature: "forecast" },
   { to: "/team-pace", label: "Team pace", icon: "forecast", roles: ["manager", "vp", "cro", "revops", "admin"] },
   { to: "/customer-health", label: "Customer health", icon: "today", roles: ["cco", "vp", "cro", "revops", "admin"], feature: "csm_workbench" },
-  { to: "/coaching", label: "Manager Hub", icon: "coaching", soon: true, roles: ["manager", "vp", "cro", "cco", "revops", "admin"] },
+  { to: "/coaching", label: "Weekly review", icon: "coaching", roles: ["manager", "vp", "cro", "cco", "revops", "admin"] },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
   { to: "/admin/journey", label: "Buyer journey", icon: "forecast", roles: ["admin", "revops"] },
