@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { createHash, timingSafeEqual } from "node:crypto";
-import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import fastifyStatic from "@fastify/static";
 import Anthropic from "@anthropic-ai/sdk";
 import type pg from "pg";
@@ -32,6 +32,7 @@ import type { AiGateway } from "@verity/ai";
 declare module "fastify" {
   interface FastifyRequest {
     ctx: RequestContext;
+    replyRef?: FastifyReply;
   }
 }
 
@@ -57,7 +58,7 @@ export type InContext = <T>(req: FastifyRequest, fn: (db: Db) => Promise<T>) => 
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test", trustProxy: true });
-  const inContext: InContext = (req, fn) => withContext(deps.pool, req.ctx, fn);
+  const inContext: InContext = (req, fn) => sendAfterCommit(req.replyRef, () => withContext(deps.pool, req.ctx, fn));
   const now = deps.now ?? (() => new Date());
   const prefix = deps.prefix ?? "";
 
@@ -120,6 +121,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
     api.register(async (secured) => {
       secured.addHook("onRequest", async (req, reply) => {
+        req.replyRef = reply;
         try {
           req.ctx = await deps.authenticate(req.headers.authorization);
         } catch (err) {
@@ -191,6 +193,32 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
   }
   return app;
+}
+
+/**
+ * Many handlers send their reply from inside the transaction (`return reply.code(201).send(...)`). Sent as is, the
+ * response leaves before COMMIT, so a client that acts on it at once (asks again, opens what it just made) can miss
+ * the write. While the transaction runs, a send is held, and it goes out once the transaction has committed.
+ * Fastify's reply is awaitable (it settles when the response finishes), so it's made plain while held.
+ */
+async function sendAfterCommit<T>(reply: FastifyReply | undefined, run: () => Promise<T>): Promise<T> {
+  if (!reply || reply.sent) return run();
+  let held: { payload: unknown } | null = null;
+  const own = reply as unknown as Record<string, unknown>;
+  own.send = (payload?: unknown) => { held = { payload }; return reply; };
+  own.then = undefined;
+  let result: T;
+  try {
+    result = await run();
+  } finally {
+    delete own.send;
+    delete own.then;
+  }
+  if (held) {
+    reply.send((held as { payload: unknown }).payload);
+    return reply as unknown as T;
+  }
+  return result;
 }
 
 /** Staging access code: constant-time comparison and a cap of 10 wrong tries per address per 15 minutes. */
