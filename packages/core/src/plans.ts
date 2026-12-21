@@ -12,7 +12,7 @@ export const FEATURES = [
   { key: "se_workbench", label: "SE Workbench", core: false },
   { key: "ai_research", label: "AI account research", core: false },
   { key: "csm_workbench", label: "CSM Workbench and customer health", core: false },
-  { key: "claude_builder", label: "Claude builder (coming soon)", core: false },
+  { key: "claude_builder", label: "Claude builder", core: false },
 ] as const;
 
 export type FeatureKey = (typeof FEATURES)[number]["key"];

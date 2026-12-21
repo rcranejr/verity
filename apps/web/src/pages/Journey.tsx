@@ -43,7 +43,56 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * The customer's own buyer journey: start from a Verity template, rename, redefine, add, remove and reorder gates.
  * Verity's core rules keep every gate grounded in buyer evidence, and a preview shows which deals would move first.
  */
-export function Journey() {
+interface Proposal { summary: string; gates: GateDef[]; problems: string[]; attempts: number; impact: { moves: Move[]; back: number; forward: number; unchanged: number } | null }
+interface ChatLine { role: "user" | "assistant"; text: string; proposal?: Proposal | null }
+
+/** Build with Claude: the admin says what they want, Claude proposes, Verity checks it, the admin reviews and applies. */
+function Builder({ working, onReview }: { working: GateDef[] | undefined; onReview: (p: Proposal) => void }) {
+  const [lines, setLines] = useState<ChatLine[]>([]);
+  const [text, setText] = useState("");
+  const send = useMutation({
+    mutationFn: (message: string) => api<{ reply: string; proposal: Proposal | null }>("/builder/journey", { method: "POST",
+      body: JSON.stringify({ message, history: lines.slice(-10).map((l) => ({ role: l.role, text: l.text })), working }) }),
+    onSuccess: (r) => setLines((l) => [...l, { role: "assistant", text: r.reply, proposal: r.proposal }]),
+    onError: (e) => setLines((l) => [...l, { role: "assistant", text: (e as Error).message }]),
+  });
+  const submit = () => { const m = text.trim(); if (!m || send.isPending) return; setLines((l) => [...l, { role: "user", text: m }]); setText(""); send.mutate(m); };
+  return (
+    <section className="card builder">
+      <div className="card-head"><h2><Icon name="spark" size={16} /> Build with Claude</h2></div>
+      {lines.length === 0 && <div className="note">Describe the change in your own words, like "add a security review after Prove" or "call the second gate Discovery call". Claude proposes it, Verity checks it against the core rules, and nothing changes until you save.</div>}
+      <div className="chat">
+        {lines.map((l, i) => (
+          <div key={i} className={`msg ${l.role}`}>
+            <div>{l.text}</div>
+            {l.proposal && (
+              <div className="proposal">
+                <b>{l.proposal.summary}</b>
+                {l.proposal.problems.length ? (
+                  <><div className="note">This still breaks Verity's core rules, so it can't be used:</div><ul className="jproblems">{l.proposal.problems.map((p) => <li key={p}>{p}</li>)}</ul></>
+                ) : (
+                  <>
+                    {l.proposal.impact && <div className="note">{l.proposal.impact.back} open deals would move back, {l.proposal.impact.forward} forward.</div>}
+                    {l.proposal.attempts > 1 && <div className="note">Claude's first try broke a core rule; Verity sent it back and this is the fixed version.</div>}
+                    <button className="btn primary small" onClick={() => onReview(l.proposal!)}>Review in the editor</button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+        {send.isPending && <div className="msg assistant"><span className="note">Claude is drafting, then Verity checks it…</span></div>}
+      </div>
+      <form className="chatin" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <textarea aria-label="Ask Claude" rows={2} value={text} maxLength={2000} placeholder="What would you like to change?"
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} />
+        <button className="btn primary" disabled={!text.trim() || send.isPending}>Send</button>
+      </form>
+    </section>
+  );
+}
+
+export function Journey({ features }: { features: string[] }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["journey"], queryFn: () => api<State>("/journey") });
   const [gates, setGates] = useState<GateDef[] | null>(null);
@@ -211,7 +260,10 @@ export function Journey() {
           )}
         </div>
 
-        <div className="col" style={{ flex: "1 1 300px" }}>
+        <div className="col" style={{ flex: "1 1 320px" }}>
+          {editing && features.includes("claude_builder") && (
+            <Builder working={changed ? gates : undefined} onReview={(p) => { setSaved(null); setGates(structuredClone(p.gates)); setBasedOn("claude"); setNote(p.summary); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+          )}
           <section className="card">
             <div className="card-head"><h2>Verity's core rules</h2></div>
             <div className="note" style={{ marginBottom: 8 }}>Every journey follows these. They're what make the evidence trustworthy, so they can't be changed (ontology {d.ontologyVersion}).</div>

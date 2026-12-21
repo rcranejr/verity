@@ -8,3 +8,4 @@ export * from "./prompts/draftFollowUp.js";
 export { draftFollowUpAndUpdates } from "./followUpService.js";
 export * from "./prompts/rewriteProposalSection.js";
 export * from "./prompts/draftVertical.js";
+export * from "./prompts/buildJourney.js";

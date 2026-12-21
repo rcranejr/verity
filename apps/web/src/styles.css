@@ -283,3 +283,14 @@ td.fwd { color: var(--green); font-weight: 600; }
 .jrules, .jhist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5; }
 .jrules li { display: flex; gap: 8px; align-items: flex-start; }
 .jrules svg { flex: none; margin-top: 4px; color: var(--green); }
+
+/* Build with Claude */
+.builder .card-head h2 { display: flex; align-items: center; gap: 8px; }
+.builder .chat { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; max-height: 460px; overflow-y: auto; }
+.builder .msg { font-size: 14px; line-height: 1.5; padding: 9px 12px; border-radius: 12px; max-width: 92%; }
+.builder .msg.user { align-self: flex-end; background: var(--accent); color: #fff; }
+.builder .msg.assistant { align-self: flex-start; background: #f1f5f9; }
+.builder .proposal { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.builder .chatin { display: flex; gap: 8px; align-items: flex-end; }
+.builder .chatin textarea { flex: 1; resize: vertical; }
+.btn.small { padding: 6px 11px; font-size: 13px; }

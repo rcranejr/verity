@@ -13,9 +13,28 @@ import { installVerticalLibrary } from "../../../packages/db/src/verticalLibrary
 
 const SECRET = "test-secret-at-least-32-characters-long";
 let draftEvidenceId = "";
+/** A stand-in for Claude in the journey builder: renames a gate, tries to sneak in a claim-only gate (then fixes it when told), or just answers. */
+function fakeBuilder(content: string) {
+  const journey = JSON.parse(content.split("The journey as it stands:\n")[1]!.split("\n\n")[0]!);
+  const request = content.split("The admin's request:\n")[1]!.split("\n\n")[0]!;
+  const fixing = content.includes("Your last proposal broke these core rules");
+  let out: unknown;
+  if (request.includes("rename")) {
+    journey[1].label = "Discovery call";
+    out = { reply: "Renamed Plan & open to Discovery call.", proposal: { summary: "Renamed gate 2", gates: journey } };
+  } else if (request.includes("legal")) {
+    const legal = { key: "legal", label: "Legal review", meaning: "Their lawyers have the paper.", requires: fixing
+      ? { kind: "all", of: [{ kind: "verified", question: "process" }, { kind: "fact", fact: "proposalSent" }] }
+      : { kind: "fact", fact: "proposalSent" } };
+    journey.splice(journey.length - 1, 0, legal);
+    out = { reply: fixing ? "Added Legal review, cleared when the buyer confirms the paper process." : "Added Legal review.", proposal: { summary: "Added Legal review", gates: journey } };
+  } else out = { reply: "A gate clears only on buyer evidence, so a deal can't skip one.", proposal: null };
+  return { content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 50, output_tokens: 20 } };
+}
+
 const fakeModel = {
   messages: {
-    create: async (req: { system: string }) => req.system.includes("follow-up recap") ? ({
+    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
       content: [{ type: "text", text: JSON.stringify({
         recap: { subject: "Recap: business case", body: "Marcus, thanks for the time today.", nextSteps: [{ text: "Send the order form", owner: "rep1", due: null }] },
         crmUpdates: [
@@ -1054,5 +1073,38 @@ describe("the customer's own buyer journey", () => {
 
     // Back to the standard journey for the tests that follow.
     expect((await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: j.templates[0].gates, basedOn: "default" } })).json().version).toBe(2);
+  });
+});
+
+describe("the Claude builder", () => {
+  it("turns a request into a checked, previewed proposal, fixes one that breaks a core rule, and never saves on its own", async () => {
+    const admin = await as("admin"), rep = await as("rep1");
+    expect((await app.inject({ method: "POST", url: "/builder/journey", headers: rep, payload: { message: "rename gate 2" } })).statusCode).toBe(403);
+    const before = (await app.inject({ url: "/journey", headers: admin })).json();
+
+    const r1 = (await app.inject({ method: "POST", url: "/builder/journey", headers: admin, payload: { message: "Please rename gate 2 to Discovery call" } })).json();
+    expect(r1.reply).toContain("Discovery call");
+    expect(r1.proposal.problems).toEqual([]);
+    expect(r1.proposal.gates[1].label).toBe("Discovery call");
+    expect(r1.proposal.impact.moves.length).toBeGreaterThan(0);
+    expect(r1.proposal.impact.moves.every((m: { direction: string; to: string }) => m.direction === "renamed" && m.to === "Discovery call")).toBe(true);
+
+    // Claude's first try lets a sent proposal alone clear a gate; Verity sends the broken rule back and Claude fixes it.
+    const r2 = (await app.inject({ method: "POST", url: "/builder/journey", headers: admin,
+      payload: { message: "add a legal review before close", history: [{ role: "user", text: "Please rename gate 2" }, { role: "assistant", text: r1.reply }], working: r1.proposal.gates } })).json();
+    expect(r2.proposal.attempts).toBe(2);
+    expect(r2.proposal.problems).toEqual([]);
+    expect(r2.proposal.gates.map((g: { label: string }) => g.label)).toEqual(expect.arrayContaining(["Discovery call", "Legal review"]));
+    expect(r2.reply).toContain("paper process");
+
+    // A question gets an answer and no proposal.
+    const r3 = (await app.inject({ method: "POST", url: "/builder/journey", headers: admin, payload: { message: "Why can't deals skip a gate?" } })).json();
+    expect(r3.proposal).toBeNull();
+
+    // Nothing was saved, and every Claude call is logged.
+    expect((await app.inject({ url: "/journey", headers: admin })).json().history.length).toBe(before.history.length);
+    const calls = await withContext(pool, { tenantId: s.tenantA, userId: s.users.admin }, async (db) =>
+      (await db.query("SELECT count(*)::int AS n FROM ai_calls WHERE prompt_id = 'build_journey'")).rows[0].n);
+    expect(calls).toBe(4);
   });
 });
