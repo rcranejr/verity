@@ -140,10 +140,10 @@ export function OrgToday() {
               <tbody>
                 {d.reps.map((r) => (
                   <tr key={r.id} style={{ borderTop: "1px solid var(--line)" }}>
-                    <td style={{ padding: "9px 0" }}><b>{r.name}</b><div className="note">{r.role}{r.truth !== null ? ` · proof ${r.truth}%` : ""}</div></td>
+                    <td style={{ padding: "9px 0" }}><b>{r.name}</b><div className="note">{r.role}{r.truth !== null ? ` · open deals ${r.truth}% proof` : ""}</div></td>
                     <td>{moneyK(r.call)}</td>
                     <td style={{ color: r.backed < r.call * 0.8 ? "#b91c1c" : undefined, fontWeight: 600 }}>{moneyK(r.backed)}</td>
-                    <td>{r.pace ? (r.pace.goal ? `${r.pace.meetings} of ${r.pace.goal}` : String(r.pace.meetings)) : "—"}</td>
+                    <td>{r.pace ? (r.pace.goal ? (r.pace.meetings >= r.pace.goal ? <>{r.pace.meetings} <span className="note">(goal {r.pace.goal}, met)</span></> : `${r.pace.meetings} of ${r.pace.goal}`) : <>{r.pace.meetings} <span className="note">(no goal set)</span></>) : "—"}</td>
                     <td className="note">{r.needs}</td>
                   </tr>
                 ))}
