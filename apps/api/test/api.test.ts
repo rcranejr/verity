@@ -68,6 +68,8 @@ const fakeModel = {
         { questionKey: "decider", status: "verified", quote: "The CFO signs anything over $200K.", speaker: "dana@ridge.test", at: "p1", summary: "CFO signs" },
       ] }) }],
       usage: { input_tokens: 10, output_tokens: 5 },
+    }) : req.system.includes("first-touch sales email") ? ({
+      content: [{ type: "text", text: JSON.stringify({ subject: "Your new VP of Sales", body: "Dana,\n\nCongrats on the move. Worth 20 minutes next week?\n\nRep" }) }], usage: { input_tokens: 10, output_tokens: 5 },
     }) : req.system.includes("proposal that a buyer will read") ? ({
       content: [{ type: "text", text: JSON.stringify({ text: "Every week you wait costs real money." }) }], usage: { input_tokens: 10, output_tokens: 5 },
     }) : req.system.includes("account plan") ? ({
@@ -958,6 +960,9 @@ describe("weekly evidence review", () => {
     const seen = (await app.inject({ url: `/deals/${s.deals.rep2}/reviews`, headers: await as("rep2") })).json();
     expect(seen[0]).toMatchObject({ outcome: "coach", note: "Get the RFP timeline from Dana", reviewer: "mgr1", week: "2027-01-04" });
     expect((await app.inject({ url: `/deals/${s.deals.rep2}/reviews`, headers: await as("rep1") })).json()).toEqual([]);   // can't see a peer's deal
+  });
+});
+
 describe("buyer confirm", () => {
   it("turns the buyer's confirmations and corrections into buyer evidence, through a no-login link", async () => {
     const rep = await as("rep1");
@@ -1469,5 +1474,51 @@ describe("custom fields and the stage map", () => {
 
     // Back to no fields and no stage map for the tests that follow.
     expect((await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: j.gates } })).statusCode).toBe(200);
+  });
+});
+
+describe("plays from signals", () => {
+  it("builds a play from a signal, lets the rep edit and rewrite it, and counts how it went", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL }); await admin.connect();
+    const acc = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id) VALUES ($1,'Plover Freight',$2) RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    const sig = (await admin.query("INSERT INTO account_signals (tenant_id, account_id, source, kind, headline, suggested_opener, occurred_at, person_name, person_title) VALUES ($1,$2,'linkedin','person_move','Dana Ruiz joined as VP of Sales','Congrats on the move.','2027-01-05T12:00:00Z','Dana Ruiz','VP of Sales') RETURNING id",
+      [s.tenantA, acc])).rows[0].id;
+    await admin.end();
+    const rep = await as("rep1");
+
+    const p = await app.inject({ method: "POST", url: "/plays", headers: rep, payload: { accountId: acc, signalId: sig } });
+    expect(p.statusCode).toBe(201);
+    const play = p.json();
+    expect(play).toMatchObject({ account: "Plover Freight", status: "draft", canRewrite: true });
+    expect(play.contact.name).toBe("Dana Ruiz");
+    expect(play.body).toMatch(/^Dana,/);
+    expect(play.followUps).toHaveLength(2);
+    expect(play.whyNow.length).toBeGreaterThan(0);
+    // Same signal again opens the same play.
+    expect((await app.inject({ method: "POST", url: "/plays", headers: rep, payload: { accountId: acc, signalId: sig } })).json().id).toBe(play.id);
+    // Another rep can't start a play on an account that isn't theirs, or touch this one.
+    expect((await app.inject({ method: "POST", url: "/plays", headers: await as("rep2"), payload: { accountId: acc, signalId: sig } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "PATCH", url: `/plays/${play.id}`, headers: await as("rep2"), payload: { subject: "x" } })).statusCode).toBe(404);
+
+    const edited = (await app.inject({ method: "PATCH", url: `/plays/${play.id}`, headers: rep, payload: { subject: "Congrats, Dana" } })).json();
+    expect(edited.subject).toBe("Congrats, Dana");
+    const rewritten = (await app.inject({ method: "POST", url: `/plays/${play.id}/rewrite`, headers: rep, payload: {} })).json();
+    expect(rewritten.subject).toBe("Your new VP of Sales");
+
+    const sent = (await app.inject({ method: "POST", url: `/plays/${play.id}/status`, headers: rep, payload: { status: "sent" } })).json();
+    expect(sent.status).toBe("sent");
+    expect(sent.results).toMatchObject({ sent: 1, booked: 0 });
+    const booked = (await app.inject({ method: "POST", url: `/plays/${play.id}/status`, headers: rep, payload: { status: "booked" } })).json();
+    expect(booked.results).toMatchObject({ sent: 1, booked: 1 });
+    // Sent and booked count in the Signal Sprint too, so the account leaves the sprint.
+    expect((await app.inject({ url: "/build-block", headers: rep })).json().accounts.find((x: { accountId: string }) => x.accountId === acc)).toBeUndefined();
+
+    const list = (await app.inject({ url: "/plays", headers: rep })).json();
+    expect(list.mine[0]).toMatchObject({ account: "Plover Freight", status: "booked" });
+    expect(list.board.find((b: { play: string }) => b.play === play.play)).toMatchObject({ sent: 1, booked: 1 });
+    // A peer sees the counts, never the account.
+    const peer = (await app.inject({ url: "/plays", headers: await as("rep2") })).json();
+    expect(peer.mine).toEqual([]);
+    expect(JSON.stringify(peer.board)).not.toContain("Plover");
   });
 });
