@@ -878,6 +878,48 @@ describe("buyer moments", () => {
   });
 });
 
+describe("team momentum", () => {
+  it("shows peers' buyer confirmations and wins without their deal names; their manager sees the deals", async () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    await db.query(`INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
+      VALUES ($1, $2, 'decider', 'verified', 'call', 'call:team', 'Dana', 'The COO signs', 'COO signs', '2027-01-05T15:00:00Z', 'ai')`, [s.tenantA, s.deals.rep2]);
+    // Typed notes don't count, same as the truth streak.
+    await db.query(`INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, summary, occurred_at, created_by)
+      VALUES ($1, $2, 'worth', 'verified', 'rep_entry', 'note', 'I think 2M', '2027-01-05T16:00:00Z', 'user')`, [s.tenantA, s.deals.rep2]);
+    const won = (await db.query(`INSERT INTO deals (tenant_id, owner_id, name, amount, stage, is_closed, is_won) VALUES ($1, $2, 'Rep2 big win', 250000, 'closed_won', true, true) RETURNING id`,
+      [s.tenantA, s.users.rep2])).rows[0].id;
+    await db.query("UPDATE deal_stage_history SET entered_at = '2027-01-06T10:00:00Z' WHERE deal_id = $1", [won]);
+    await db.end();
+
+    const rep = (await app.inject({ url: "/team/momentum?tz=UTC", headers: await as("rep1") })).json();
+    expect(rep.scope).toBe("peers");
+    expect(rep.board.map((b: { name: string }) => b.name)).toEqual(expect.arrayContaining(["rep1", "rep2"]));
+    expect(rep.board.some((b: { name: string }) => b.name === "rep3")).toBe(false);
+    const peerLine = rep.feed.find((f: { text: string }) => f.text.startsWith("rep2's buyer named who decides and pays"));
+    expect(peerLine).toMatchObject({ text: "rep2's buyer named who decides and pays on a $100K deal", dealId: null, mine: false });
+    expect(rep.feed).toContainEqual(expect.objectContaining({ kind: "won", text: "rep2 won a $250K deal", dealId: null }));
+    expect(JSON.stringify(rep)).not.toMatch(/Rep2 deal|Rep2 big win/);
+    expect(rep.feed.some((f: { text: string }) => f.text.includes("what it's worth"))).toBe(false);
+    expect(rep.board.find((b: { name: string }) => b.name === "rep2").confirmed).toBeGreaterThanOrEqual(1);
+
+    const mgr = (await app.inject({ url: "/team/momentum?tz=UTC", headers: await as("mgr1") })).json();
+    expect(mgr.scope).toBe("org");
+    expect(mgr.feed.find((f: { text: string }) => f.text.startsWith("rep2's buyer named who decides"))).toMatchObject({ text: "rep2's buyer named who decides and pays on Rep2 deal", dealId: s.deals.rep2 });
+    expect(mgr.feed).toContainEqual(expect.objectContaining({ kind: "won", text: "rep2 won Rep2 big win, $250K", dealId: won }));
+    expect(mgr.board.find((b: { name: string }) => b.name === "rep2")).toMatchObject({ won: 1, wonAmount: 250000 });
+    expect(mgr.totals.won).toBe(1);
+
+    // Tenant B sees none of it.
+    const other = (await app.inject({ url: "/team/momentum?tz=UTC", headers: { authorization: `Bearer ${await token(`sso-${s.users.otherRep}`, `org_${s.tenantB}`)}` } })).json();
+    expect(JSON.stringify(other)).not.toContain("rep2");
+
+    // The morning digest carries what the team moved.
+    const digest = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, (c) => buildDigest(c, s.users.rep1, new Date("2027-01-06T08:00:00Z"), "UTC"));
+    expect(digest?.lines.join(" ")).toContain("Team since yesterday: rep2's buyer named who decides and pays on a $100K deal");
+  });
+});
+
 describe("proposal builder: branding, sections, forecast", () => {
   let pid = "";
   const logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

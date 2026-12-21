@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, moneyK } from "../api";
 import { Skeleton } from "../components/ui";
+import { TeamMomentum } from "../components/TeamMomentum";
 
 type Org = {
   me: { name: string; role: string }; scope: "team" | "company"; period: "q" | "next";
@@ -158,6 +159,7 @@ export function OrgToday() {
         </div>
 
         <div className="col" style={{ flex: "1 1 280px" }}>
+          <TeamMomentum limit={8} />
           <div className="card">
             <div className="lbl" style={{ marginBottom: 8 }}>Waiting on you</div>
             {d.approvals.length === 0 && <div className="note">Nothing to approve.</div>}

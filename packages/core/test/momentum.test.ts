@@ -47,6 +47,11 @@ describe("truth streak", () => {
     expect(s.today).toBe(false);
     expect(s.week.map((d) => d.hit)).toEqual([true, true, true, true, false]);
     expect(truthStreak([...days, "2026-12-18"], "2026-12-18").days).toBe(6);
+    // On a Monday the boxes still show the run from last week.
+    const mon = truthStreak([...days, "2026-12-18"], "2026-12-21");
+    expect(mon.days).toBe(6);
+    expect(mon.week.map((d) => d.day).join("")).toBe("TWTFM");
+    expect(mon.week.map((d) => d.hit)).toEqual([true, true, true, true, false]);
     expect(truthStreak(["2026-12-16"], "2026-12-18").days).toBe(0); // missed Thursday
   });
 
