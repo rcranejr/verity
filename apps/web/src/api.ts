@@ -138,6 +138,12 @@ export interface BuildBlockData {
   week: { meetings: number; goal: number } | null;
   today: Partial<Record<"booked" | "sent" | "skip", number>>;
 }
+export interface PlayData {
+  id: string; accountId: string; account: string; signalId: string | null; play: string; status: "draft" | "sent" | "replied" | "booked" | "skipped"; sentAt: string | null;
+  contact: { name: string; title: string | null; email: string | null; why: string } | null;
+  whyNow: string[]; subject: string; body: string; followUps: { afterDays: number; body: string }[];
+  results: { sent: number; replied: number; booked: number }; canRewrite: boolean;
+}
 export interface TeamPaceData {
   manager: string; weekOf: string;
   team: { quarterLabel: string | null; quota: number; needed: number; backed: number; coverage: number | null; targetCoverage: number | null; short: number; meetings: number; goal: number; onPace: number; reps: number; unverified: number; weeksLeft: number | null };

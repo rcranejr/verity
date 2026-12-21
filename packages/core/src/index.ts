@@ -22,3 +22,4 @@ export * from "./journey.js";
 export * from "./customLayer.js";
 export * from "./capture.js";
 export * from "./review.js";
+export * from "./plays.js";
