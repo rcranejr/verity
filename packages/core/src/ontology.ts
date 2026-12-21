@@ -93,19 +93,24 @@ export function needsBuyerProof(req: Requirement): boolean {
 
 // ------------------------------------------------------------------------------------------------ journey gates
 
-export interface GateDef { key: string; label: string; meaning: string; requires: Requirement; core: boolean }
+/**
+ * What a gate means to Verity's code, whatever the customer calls it. The code keys off roles, never gate names,
+ * so a customer can rename or redefine any gate. Every journey has one start gate (first) and one won gate (last).
+ */
+export type GateRole = "start" | "close_plan" | "won";
+export interface GateDef { key: string; label: string; meaning: string; requires: Requirement; core: boolean; role?: GateRole }
 
 export const JOURNEY_GATES: GateDef[] = [
-  { key: "target", label: "Target", meaning: "It's a deal.", requires: { kind: "always" }, core: true },
+  { key: "target", label: "Target", meaning: "It's a deal.", requires: { kind: "always" }, core: true, role: "start" },
   { key: "plan_open", label: "Plan & open", meaning: "The buyer met with us.", requires: { kind: "fact", fact: "buyerEvidence" }, core: true },
   { key: "discover", label: "Discover", meaning: "Their problem and its cost.",
     requires: { kind: "all", of: [{ kind: "verified", question: "why_change" }, { kind: "verified_or_claimed", question: "worth" }] }, core: true },
   { key: "prove", label: "Prove", meaning: "They agreed what we'll be judged on.", requires: { kind: "verified", question: "criteria" }, core: true },
   { key: "agree_plan", label: "Agree the plan", meaning: "Close plan and signer, from them.",
-    requires: { kind: "all", of: [{ kind: "verified", question: "process" }, { kind: "verified", question: "decider" }] }, core: true },
+    requires: { kind: "all", of: [{ kind: "verified", question: "process" }, { kind: "verified", question: "decider" }] }, core: true, role: "close_plan" },
   { key: "propose", label: "Propose", meaning: "The number, confirmed.",
     requires: { kind: "all", of: [{ kind: "fact", fact: "proposalSent" }, { kind: "verified", question: "worth" }] }, core: true },
-  { key: "close", label: "Close", meaning: "Won.", requires: { kind: "fact", fact: "isWon" }, core: true },
+  { key: "close", label: "Close", meaning: "Won.", requires: { kind: "fact", fact: "isWon" }, core: true, role: "won" },
 ];
 
 /** The gate a deal is working on: 1-based position of the first gate not cleared, or gates.length + 1 when all are. */

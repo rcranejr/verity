@@ -111,9 +111,10 @@ describe("ontology in the Console", () => {
     expect((await app.inject({ method: "POST", url: "/console/ontology/draft", headers: h })).statusCode).toBe(409);
     const doc = first.live;
     // A broken edit is reported, not published
-    const broken = { ...doc, gates: doc.gates.filter((g: { key: string }) => g.key !== "prove") };
+    const broken = structuredClone(doc);
+    broken.gates.find((g: { key: string }) => g.key === "prove").requires = { kind: "verified_or_claimed", question: "criteria" };
     const r1 = (await app.inject({ method: "PUT", url: "/console/ontology/draft", headers: h, payload: { doc: broken } })).json();
-    expect(r1.problems).toContain('Gate "prove" is used by Verity\'s code and can\'t be removed.');
+    expect(r1.problems).toContain('Default journey: Gate "Prove": it must need something the buyer verified. A rep\'s claim alone can\'t clear it.');
     expect((await app.inject({ method: "POST", url: "/console/ontology/publish", headers: h })).statusCode).toBe(400);
     // A good edit: rename a gate, tighten the claimed range, weight sponsor higher
     const good = structuredClone(doc);

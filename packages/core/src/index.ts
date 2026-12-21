@@ -18,3 +18,4 @@ export * from "./ontology.js";
 export * from "./plans.js";
 export * from "./ontologyDoc.js";
 export * from "./rdf.js";
+export * from "./journey.js";

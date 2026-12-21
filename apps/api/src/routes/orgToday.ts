@@ -1,6 +1,6 @@
 import { COMPANY_ROLES, LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
-import { currentGate, evidenceCategory, fiscalQuarterOf, quarterBounds, type FiscalQuarter, type GateDef } from "@verity/core";
+import { currentGate, evidenceCategory, gateWithRole, fiscalQuarterOf, quarterBounds, type FiscalQuarter, type GateDef } from "@verity/core";
 import { loadOntology } from "../ontology.js";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
@@ -90,6 +90,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
       const sellers = people.filter((p) => p.role === "rep" || p.role === "manager" || p.role === "vp" || p.role === "cro");
       const ids = sellers.map((p) => p.id);
       const journey = (await loadOntology(db)).gates;
+      const closePlan = gateWithRole(journey, "close_plan"); // where the buyer agrees how they'll sign, whatever this customer calls it
       const deals = await dealsFor(db, ids, q, at, journey);
       const quota = Number((await db.query<{ v: string | null }>("SELECT sum(amount) AS v FROM quotas WHERE user_id = ANY($1::uuid[]) AND fiscal_year = $2 AND fiscal_quarter = $3",
         [people.filter((p) => p.role === "rep").map((p) => p.id), q.fiscalYear, q.quarter])).rows[0]!.v ?? 0);
@@ -102,11 +103,11 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         const mine = deals.filter((d) => d.ownerId === p.id);
         const nn = numbers(mine);
         const run = await runwayFor(db, p.id, at);
-        const stuck = mine.filter((d) => !d.isClosed && d.gate === 5 && (d.daysInStage ?? 0) >= 21);
+        const stuck = closePlan ? mine.filter((d) => !d.isClosed && d.gate === closePlan && (d.daysInStage ?? 0) >= 21) : [];
         const commitGap = mine.filter((d) => !d.isClosed && d.call === "commit" && d.evidence !== "commit");
         reps.push({ id: p.id, name: p.name, role: "AE", call: nn.call, backed: nn.backed, truth: nn.truth,
           pace: run ? { meetings: run.meetingsThisWeek, goal: run.weeklyGoal } : null,
-          needs: commitGap[0] ? `${commitGap[0].name}: Commit with no buyer-verified close plan` : stuck.length ? `${stuck.length} deal${stuck.length === 1 ? "" : "s"} stuck at \u201cAgree the plan\u201d` : nn.openCount === 0 && !nn.won ? "No deals this quarter" : nn.call === nn.won && nn.openCount ? `${nn.openCount} open, nothing in Commit yet` : "On track" });
+          needs: commitGap[0] ? `${commitGap[0].name}: Commit with no buyer-verified close plan` : stuck.length ? `${stuck.length} deal${stuck.length === 1 ? "" : "s"} stuck at \u201c${journey[closePlan - 1]!.label}\u201d` : nn.openCount === 0 && !nn.won ? "No deals this quarter" : nn.call === nn.won && nn.openCount ? `${nn.openCount} open, nothing in Commit yet` : "On track" });
       }
       const others = [];
       for (const p of people.filter((x) => x.role === "se")) {
