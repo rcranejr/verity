@@ -66,12 +66,14 @@ export function truthStreak(verifiedDays: string[], today: string) {
     days++;
     k = addDays(k, -1);
   }
-  const offset = (weekday(today) + 6) % 7; // days since Monday
-  const monday = addDays(today, -offset);
-  const week = ["M", "T", "W", "T", "F"].map((d, i) => {
-    const key = addDays(monday, i);
-    return { day: d, date: key, hit: hit.has(key), future: key > today };
-  });
+  // The last five working days ending today, so Monday still shows last week's run next to the count.
+  const names = ["S", "M", "T", "W", "T", "F", "S"];
+  const recent: string[] = [];
+  for (let k2 = today; recent.length < 5; k2 = addDays(k2, -1)) {
+    const wd = weekday(k2);
+    if (wd !== 0 && wd !== 6) recent.unshift(k2);
+  }
+  const week = recent.map((key) => ({ day: names[weekday(key)], date: key, hit: hit.has(key), future: false }));
   return { days, today: hit.has(today), week };
 }
 
@@ -174,4 +176,56 @@ export function leaderTip(f: TipFacts): { tip: string; because: string } {
     };
   }
   return { tip: "Before you hang up, ask for the next step and a date. A meeting without one is a meeting that didn't happen.", because: "Your forecast deals all have recent buyer contact." };
+}
+
+/** One team event: a buyer confirmation or a won deal. Peer deals come without name (reps can't read them). */
+export interface TeamEvent {
+  kind: "confirmed" | "won";
+  userId: string;
+  repName: string;
+  dealId: string | null;
+  dealName: string | null;
+  accountName: string | null;
+  amount: number;
+  questionKey: string | null;
+  at: Date;
+}
+
+const CONFIRMED: Record<string, string> = {
+  why_change: "confirmed why they need to change", worth: "put a number on what it's worth", decider: "named who decides and pays",
+  champion: "showed who is fighting for us", process: "laid out how they buy", criteria: "confirmed what they'll judge us on",
+  competition: "named who else they're looking at", why_now: "confirmed why it has to happen now",
+};
+
+const k$ = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
+
+/** The line a team feed shows for one event. Names a deal only when the viewer may see it. */
+export function teamEventText(e: TeamEvent, meId?: string): string {
+  const you = e.userId === meId;
+  const first = you ? "You" : e.repName.split(" ")[0];
+  const deal = e.dealName ? (e.accountName && !e.dealName.includes(e.accountName) ? `${e.accountName} (${e.dealName})` : e.dealName) : `a ${k$(e.amount)} deal`;
+  if (e.kind === "won") return `${first} won ${deal}${e.dealName ? `, ${k$(e.amount)}` : ""}`;
+  return `${you ? "Your" : `${first}'s`} buyer ${CONFIRMED[e.questionKey ?? ""] ?? "confirmed something"} on ${deal}`;
+}
+
+/**
+ * The team's week: a feed of who moved what, a board of confirmations and wins per person since Monday,
+ * and a team truth streak (a working day counts when anyone on the team got a buyer confirmation).
+ * The board is sorted by confirmations, not dollars, so the habit is what wins.
+ */
+export function teamMomentum(events: TeamEvent[], people: { id: string; name: string }[], meId: string, now: Date, timeZone: string) {
+  const today = dayKey(now, timeZone);
+  const monday = addDays(today, -((weekday(today) + 6) % 7));
+  const thisWeek = events.filter((e) => dayKey(e.at, timeZone) >= monday);
+  const board = people.map((p) => {
+    const mine = thisWeek.filter((e) => e.userId === p.id);
+    const won = mine.filter((e) => e.kind === "won");
+    return { userId: p.id, name: p.name, me: p.id === meId,
+      confirmed: mine.filter((e) => e.kind === "confirmed").length, won: won.length, wonAmount: won.reduce((a, e) => a + e.amount, 0) };
+  }).sort((a, b) => b.confirmed - a.confirmed || b.wonAmount - a.wonAmount || a.name.localeCompare(b.name));
+  const streak = truthStreak([...new Set(events.filter((e) => e.kind === "confirmed").map((e) => dayKey(e.at, timeZone)))], today);
+  const feed = events.slice(0, 15).map((e) => ({ kind: e.kind, at: e.at.toISOString(), text: teamEventText(e, meId), dealId: e.dealId, mine: e.userId === meId }));
+  const totals = { confirmed: board.reduce((a, b) => a + b.confirmed, 0), won: board.reduce((a, b) => a + b.won, 0), wonAmount: board.reduce((a, b) => a + b.wonAmount, 0),
+    movers: board.filter((b) => b.confirmed > 0 || b.won > 0).length, people: board.length };
+  return { feed, board, streak, totals };
 }

@@ -341,3 +341,14 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .nav .bellpanel a.bellfoot { justify-content: center; color: var(--accent, #0f2a4a); font-weight: 600; }
 .nav .bellpanel .linkbtn { color: var(--accent, #0f2a4a); }
 .nav { z-index: 30; }
+
+/* Team momentum feed */
+.team-momentum .tm-board { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.team-momentum .tm-row { display: flex; align-items: center; gap: 10px; font-size: 14px; padding: 6px 8px; border-radius: 8px; }
+.team-momentum .tm-row.me { background: #f0fdfa; font-weight: 600; }
+.team-momentum .tm-rank { width: 18px; color: var(--muted, #64748b); font-size: 12px; text-align: right; }
+.team-momentum .tm-n { color: #0f766e; font-weight: 600; font-size: 13px; }
+.team-momentum .tm-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; }
+.team-momentum .tm-feed li { display: flex; gap: 10px; align-items: baseline; }
+.team-momentum .tm-dot { width: 8px; height: 8px; border-radius: 50%; background: #14b8a6; flex: none; transform: translateY(-1px); }
+.team-momentum .tm-feed li.won .tm-dot { background: #0f2a4a; }

@@ -4,6 +4,7 @@ import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { maskWebhook, send, webhookProblem, type Message, type NotifyDeps } from "../notify.js";
 import { todayFor } from "./today.js";
+import { teamMomentumFor } from "./teamMomentum.js";
 
 const k = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
 
@@ -16,16 +17,19 @@ export async function buildDigest(db: Db, userId: string, at: Date, timeZone: st
   const since = new Date(at.getTime() - 24 * 3_600_000);
   const moments = (await db.query<{ title: string }>(
     "SELECT title FROM moments WHERE user_id = app_user_id() AND created_at >= $1 AND created_at <= $2 ORDER BY created_at DESC LIMIT 5", [since, at])).rows;
-  if (!t.actions.length && !moments.length) return null;
+  const team = await teamMomentumFor(db, userId, at, timeZone);
+  const teamNews = team.feed.filter((f) => !f.mine && new Date(f.at) >= since).slice(0, 3).map((f) => f.text);
+  if (!t.actions.length && !moments.length && !teamNews.length) return null;
   const worth = t.actions.reduce((a, x) => a + x.worth, 0);
   const lines: string[] = [];
   t.actions.forEach((a, i) => lines.push(`${i + 1}. ${a.title} (${a.context})${a.ask ? ` Ask: "${a.ask}"` : ""}`));
   if (moments.length) lines.push(`Since yesterday: ${moments.map((m) => m.title).join("; ")}.`);
+  if (teamNews.length) lines.push(`Team since yesterday: ${teamNews.join("; ")}.`);
   if (t.momentum.streak?.days) lines.push(`Truth streak: ${t.momentum.streak.days} day${t.momentum.streak.days === 1 ? "" : "s"}.`);
   const first = t.name.split(" ")[0];
   const title = t.actions.length
     ? `Morning, ${first}. ${t.actions.length} move${t.actions.length === 1 ? "" : "s"}${worth ? ` put ${k(worth)} of evidence behind your number` : " for today"}.`
-    : `Morning, ${first}. Here's what buyers did since yesterday.`;
+    : moments.length ? `Morning, ${first}. Here's what buyers did since yesterday.` : `Morning, ${first}. Here's what your team moved since yesterday.`;
   return { title, lines, link: "/today" };
 }
 

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { projectRunway } from "@verity/core";
 import { api, money, moneyK, type CrmUpdate, type MoveOutcome, type Runway, type TodayAction, type TodayData , type WaitingAsks } from "../api";
 import { Icon, Skeleton } from "../components/ui";
+import { TeamMomentum } from "../components/TeamMomentum";
 
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(" AM", "").replace(" PM", "");
@@ -205,7 +206,7 @@ export function Today() {
         <div className="streak">
           <div className="lbl" style={{ color: "#cbd5e1" }}>Truth streak</div>
           <div><span style={{ fontFamily: "var(--display)", fontSize: 34, fontWeight: 700 }}>{m.streak.days}</span> <span style={{ color: "#cbd5e1" }}>day{m.streak.days === 1 ? "" : "s"}</span></div>
-          <div style={{ display: "flex", gap: 6 }} aria-label={`This week: a buyer confirmed something on ${m.streak.week.filter((d) => d.hit).length} of 5 days`}>
+          <div style={{ display: "flex", gap: 6 }} aria-label={`Last 5 working days: a buyer confirmed something on ${m.streak.week.filter((d) => d.hit).length}`}>
             {m.streak.week.map((d) => (
               <div key={d.date} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
                 <div style={{ width: 26, height: 26, borderRadius: 8, background: d.hit ? "#2dd4bf" : "transparent", border: `1px solid ${d.future ? "#1e4976" : "#2e5a8e"}` }} />
@@ -348,6 +349,8 @@ export function Today() {
               ))}
             </div>
           </section>
+
+          <TeamMomentum />
 
           <section className="card dark" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div className="lbl" style={{ color: "#7fa1c9" }}>Leader tip</div>
