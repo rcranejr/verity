@@ -1,43 +1,20 @@
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  COMPANY_ROLES, EXTENSION_PUBLISHERS, FEATURES, JOURNEY_GATES, LEADER_ROLES, ONTOLOGY_VERSION, PLANS, PULSE_PARTS, ROLES,
-  CONCEPTS, TENANT_STATUSES, TRUTH_WEIGHT_BOUNDS, DEFAULT_WEIGHTS, type Requirement,
-} from "@verity/core";
+import { FEATURES, PLANS, ROLES, TENANT_STATUSES } from "@verity/core";
+import { Ontology } from "./ontology";
 import "./styles.css";
+import { api, store, when, type Staff } from "./shared";
 
 // ------------------------------------------------------------------------------------------------ api
 
-const TOKEN = "verity.console.token";
-const store = {
-  get: () => { try { return localStorage.getItem(TOKEN); } catch { return null; } },
-  set: (t: string) => { try { localStorage.setItem(TOKEN, t); } catch { /* storage unavailable */ } },
-  clear: () => { try { localStorage.removeItem(TOKEN); } catch { /* storage unavailable */ } },
-};
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = store.get();
-  const res = await fetch(`/api/console${path}`, {
-    ...init,
-    headers: { ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-  });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    if (res.status === 401 && path !== "/sign-in") { store.clear(); window.dispatchEvent(new Event("console:signed-out")); }
-    throw new Error(body?.error ?? `Request failed (${res.status})`);
-  }
-  return body as T;
-}
-
-interface Staff { id: string; name: string; email: string; role: "owner" | "support" | "viewer" }
 interface Tenant { id: string; name: string; orgId: string; plan: string; status: string; region: string; createdAt: string; users: number; deals: number; lastActivity: string | null }
 interface TenantDetail extends Omit<Tenant, "users" | "deals" | "lastActivity"> {
+  ontologyVersion: string | null;
   overrides: Record<string, boolean>; features: string[]; roles: { role: string; n: number }[];
   activity: { at: string; action: string; details: Record<string, unknown>; staff: string | null }[];
 }
 interface Activity { at: string; action: string; details: Record<string, unknown>; staff: string | null; customer: string | null }
 
-const when = (s: string | null) => (s ? new Date(s).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "None yet");
 const planName = (k: string) => PLANS.find((p) => p.key === k)?.name ?? k;
 const featureName = (k: string) => FEATURES.find((f) => f.key === k)?.label ?? k;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -47,6 +24,12 @@ function describe(a: { action: string; details: Record<string, unknown> }) {
   if (a.action === "feature_switched") return `${featureName(d.feature ?? "")}: ${d.enabled === null ? "back to plan default" : d.enabled ? "switched on" : "switched off"}`;
   if (a.action === "customer_updated") return [d.after?.plan && `Plan set to ${planName(d.after.plan)}`, d.after?.status && `Status set to ${d.after.status}`].filter(Boolean).join(", ");
   if (a.action === "signed_in") return "Signed in";
+  if (a.action === "ontology_published") return `Published ontology ${(a.details as { version?: string }).version}`;
+  if (a.action === "ontology_rolled_back") return `Rolled the ontology back to ${(a.details as { to?: string }).to}`;
+  if (a.action === "ontology_draft_started") return "Started an ontology draft";
+  if (a.action === "ontology_draft_discarded") return "Discarded the ontology draft";
+  if (a.action === "customer_updated" && (a.details as { after?: { ontologyVersion?: string | null } }).after?.ontologyVersion !== undefined)
+    return `Ontology set to ${(a.details as { after: { ontologyVersion: string | null } }).after.ontologyVersion ?? "latest"}`;
   return a.action;
 }
 
@@ -95,7 +78,7 @@ function App() {
       <main>
         {view.name === "customers" && <Customers open={(id) => go(`customer-${id}`)} />}
         {view.name === "customer" && <Customer id={view.id} canChange={staff.role !== "viewer"} />}
-        {view.name === "ontology" && <Ontology />}
+        {view.name === "ontology" && <Ontology staff={staff} />}
         {view.name === "plans" && <Plans />}
         {view.name === "activity" && <ActivityLog />}
       </main>
@@ -179,6 +162,7 @@ function Customers({ open }: { open: (id: string) => void }) {
 
 function Customer({ id, canChange }: { id: string; canChange: boolean }) {
   const { data, error, reload } = useLoad<TenantDetail>(`/tenants/${id}`);
+  const onto = useLoad<{ versions: { version: string }[] }>("/ontology");
   const [busy, setBusy] = useState("");
   const [fail, setFail] = useState("");
   const act = async (what: string, path: string, method: string, body: object) => {
@@ -209,6 +193,11 @@ function Customer({ id, canChange }: { id: string; canChange: boolean }) {
           <select id="status" value={data.status} disabled={!canChange || !!busy} onChange={(e) => act("status", `/tenants/${id}`, "PATCH", { status: e.target.value })}>
             {TENANT_STATUSES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}
           </select>
+          <label htmlFor="onto">Ontology version</label>
+          <select id="onto" value={data.ontologyVersion ?? ""} disabled={!canChange || !!busy} onChange={(e) => act("onto", `/tenants/${id}`, "PATCH", { ontologyVersion: e.target.value || null })}>
+            <option value="">Latest published</option>
+            {(onto.data?.versions ?? []).map((v) => <option key={v.version} value={v.version}>Hold on {v.version}</option>)}
+          </select>
           <h2 className="gap">People by role</h2>
           <ul className="roles">{data.roles.map((r) => <li key={r.role}><span>{ROLES.find((x) => x.key === r.role)?.label ?? r.role}</span><b>{r.n}</b></li>)}</ul>
         </section>
@@ -236,73 +225,6 @@ function Customer({ id, canChange }: { id: string; canChange: boolean }) {
       <section className="panel">
         <h2>What Verity staff changed here</h2>
         {data.activity.length ? <ul className="log">{data.activity.map((a, i) => <li key={i}><span>{when(a.at)}</span><b>{a.staff ?? "Verity"}</b> {describe(a)}</li>)}</ul> : <p className="mute">Nothing yet.</p>}
-      </section>
-    </>
-  );
-}
-
-function req(r: Requirement): string[] {
-  const q = (k: string) => ({ why_change: "Why change?", worth: "What is it worth?", decider: "Who decides and pays?", champion: "Who is fighting for us?", process: "How do they buy?", criteria: "What will they judge us on?", competition: "Who else are we up against?", why_now: "Why now?" } as Record<string, string>)[k] ?? k;
-  switch (r.kind) {
-    case "always": return [];
-    case "verified": return [`${q(r.question)} verified`];
-    case "verified_or_claimed": return [`${q(r.question)} at least claimed`];
-    case "fact": return [{ buyerEvidence: "The buyer met with us", proposalSent: "Proposal sent", isWon: "Deal won" }[r.fact]];
-    case "all": return r.of.flatMap(req);
-    case "any": return [`One of: ${r.of.flatMap(req).join(" / ")}`];
-  }
-}
-
-function Range({ label, value, lo, hi, min, max, fmt }: { label: string; value: number; lo: number; hi: number; min: number; max: number; fmt: (v: number) => string }) {
-  const p = (v: number) => ((v - min) / (max - min)) * 100;
-  return (
-    <div className="range">
-      <span>{label}</span>
-      <div className="track"><div className="band" style={{ left: `${p(lo)}%`, width: `${Math.max(1.5, p(hi) - p(lo))}%` }} /><div className="mark" style={{ left: `${p(value)}%` }} /></div>
-      <b>{fmt(value)}</b>
-      <span className="mute small">{fmt(lo)} to {fmt(hi)}</span>
-    </div>
-  );
-}
-
-function Ontology() {
-  return (
-    <>
-      <div className="head">
-        <h1>Ontology {ONTOLOGY_VERSION}</h1>
-        <p className="mute">The live rules every customer runs on. Only Verity changes these, by publishing a new version in code; customers build on top of them.</p>
-      </div>
-      <section className="panel">
-        <h2>Concepts</h2>
-        <div className="concepts">{CONCEPTS.map((c) => <div key={c.key} className={c.extensible ? "open" : "locked"}><b>{c.label}</b><p>{c.meaning}</p><span>{c.extensible ? "Customers can extend" : "Locked"}</span></div>)}</div>
-      </section>
-      <section className="panel">
-        <h2>Journey gates</h2>
-        <ol className="gates">{JOURNEY_GATES.map((g) => <li key={g.key}><b>{g.label}</b><p>{g.meaning}</p>{req(g.requires).map((t) => <span key={t}>{t}</span>)}</li>)}</ol>
-      </section>
-      <div className="two">
-        <section className="panel">
-          <h2>Deal Truth weights</h2>
-          <p className="mute small">Marker: default. Band: what a customer may choose.</p>
-          {(Object.keys(TRUTH_WEIGHT_BOUNDS) as (keyof typeof TRUTH_WEIGHT_BOUNDS)[]).map((k) => {
-            const [lo, hi] = TRUTH_WEIGHT_BOUNDS[k];
-            const days = k === "halfLifeDays";
-            return <Range key={k} label={{ verified: "Verified", claimed: "Claimed by rep", contradicted: "Contradicted", halfLifeDays: "Half-life", recencyFloor: "Recency floor" }[k]}
-              value={DEFAULT_WEIGHTS[k]} lo={lo} hi={hi} min={days ? 0 : -1} max={days ? 180 : 1} fmt={(v) => (days ? `${v} days` : String(v))} />;
-          })}
-        </section>
-        <section className="panel">
-          <h2>Pulse weights</h2>
-          <p className="mute small">Must add up to 100%.</p>
-          {PULSE_PARTS.map((p) => <Range key={p.key} label={p.label} value={p.weight} lo={p.bounds[0]} hi={p.bounds[1]} min={0} max={0.4} fmt={(v) => `${Math.round(v * 100)}%`} />)}
-        </section>
-      </div>
-      <section className="panel">
-        <h2>Roles</h2>
-        <div className="scroll"><table>
-          <thead><tr><th>Role</th><th>Leads a team</th><th>Whole company</th><th>Publishes changes</th></tr></thead>
-          <tbody>{ROLES.map((r) => <tr key={r.key}><td>{r.label}</td><td>{LEADER_ROLES.includes(r.key) ? "Yes" : ""}</td><td>{COMPANY_ROLES.includes(r.key) ? "Yes" : ""}</td><td>{EXTENSION_PUBLISHERS.includes(r.key) ? "Yes" : ""}</td></tr>)}</tbody>
-        </table></div>
       </section>
     </>
   );

@@ -16,3 +16,4 @@ export * from "./personality.js";
 export * from "./pulse.js";
 export * from "./ontology.js";
 export * from "./plans.js";
+export * from "./ontologyDoc.js";

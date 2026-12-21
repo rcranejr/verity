@@ -144,11 +144,11 @@ export const TRUTH_WEIGHT_BOUNDS: Record<keyof ScoreWeights, Range> = {
 const clampTo = (v: number, [lo, hi]: Range) => Math.max(lo, Math.min(hi, v));
 
 /** A customer's saved weights, held inside the ontology's bounds. Unknown or non-numeric values fall back to the default. */
-export function boundedTruthWeights(saved: object | null | undefined): ScoreWeights {
-  const out = { ...DEFAULT_WEIGHTS };
-  for (const k of Object.keys(TRUTH_WEIGHT_BOUNDS) as (keyof ScoreWeights)[]) {
+export function boundedTruthWeights(saved: object | null | undefined, bounds: Record<keyof ScoreWeights, Range> = TRUTH_WEIGHT_BOUNDS, defaults: ScoreWeights = DEFAULT_WEIGHTS): ScoreWeights {
+  const out = { ...defaults };
+  for (const k of Object.keys(bounds) as (keyof ScoreWeights)[]) {
     const v = (saved as Record<string, unknown> | null | undefined)?.[k];
-    if (typeof v === "number" && Number.isFinite(v)) out[k] = clampTo(v, TRUTH_WEIGHT_BOUNDS[k]);
+    if (typeof v === "number" && Number.isFinite(v)) out[k] = clampTo(v, bounds[k]);
   }
   return out;
 }

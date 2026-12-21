@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { RENEWAL_STAGES, pulse, renewalGates, type PulseInput, type RenewalStage } from "@verity/core";
 import { audit, type Db } from "@verity/db";
+import { loadOntology } from "../ontology.js";
 import type { InContext } from "../app.js";
 
 const DAY = 86_400_000;
@@ -27,7 +28,8 @@ export async function customerView(db: Db, c: any, at: Date) {
     sentiment: c.sentiment, sentimentQuote: c.sentiment_quote, sentimentSource: c.sentiment_source,
     openTickets: c.open_tickets, severeTickets: c.severe_tickets, outside: outside.map((s) => ({ headline: s.headline, at: new Date(s.occurred_at) })),
   };
-  const p = pulse(input);
+  const weights = Object.fromEntries((await loadOntology(db)).pulseParts.map((x) => [x.key, x.weight]));
+  const p = pulse(input, weights);
   const arr = Number(c.arr);
   const days = c.renewal_date ? Math.ceil((new Date(c.renewal_date).getTime() - at.getTime()) / DAY) : null;
   const stage = c.renewal_stage as RenewalStage;
