@@ -1,4 +1,4 @@
-# Verity
+# Selverity
 
 Evidence-based sales intelligence: deal truth, forecasting and coaching, built so every claim traces back to something the buyer said.
 
@@ -27,8 +27,8 @@ This repository holds the **Foundation** (weeks 1–3 of the build plan): the en
 | Proposal content | Every proposal section built from the account plan, labeled Sourced / Needs buyer / Missing. | `packages/core/src/proposalContent.ts` |
 | 4Vs | Value (value engineering, time to value, ongoing value), Vision (future state, gap, capability coverage, team alignment), Velocity (days in stage vs. won deals, from stage history), Volume (pipeline coverage, deal count vs. team median, activity behind each deal). | `packages/core/src/fourVs.ts`, `packages/core/src/volume.ts` |
 | Rep forecast | Own call vs. CRM vs. evidence at each checkpoint, locked snapshots with what changed since, how the commit moved, leader tips, own Volume and call accuracy. | `apps/web/src/pages/Forecast.tsx` |
-| CRM connection | Admins connect HubSpot (and Salesforce) with OAuth; tokens are encrypted and refreshed automatically; sync runs every 15 minutes or on demand, with a run history; CRM owners become Verity users in a click; CRM stages map to Verity stages. | `packages/crm/src/oauth.ts`, `packages/crm/src/runner.ts`, `apps/web/src/pages/Integrations.tsx` |
-| Today | The rep's home screen: top 3 actions ranked by dollars at stake (with the reason shown), today's meetings with a goal and a pre-call brief, CRM updates Verity filled from calls (each citing its source line) approved in one click and written back to Salesforce or HubSpot, recap email drafts, and the quarter at a glance. | `packages/core/src/today.ts`, `apps/api/src/routes/today.ts`, `apps/web/src/pages/Today.tsx` |
+| CRM connection | Admins connect HubSpot (and Salesforce) with OAuth; tokens are encrypted and refreshed automatically; sync runs every 15 minutes or on demand, with a run history; CRM owners become Selverity users in a click; CRM stages map to Selverity stages. | `packages/crm/src/oauth.ts`, `packages/crm/src/runner.ts`, `apps/web/src/pages/Integrations.tsx` |
+| Today | The rep's home screen: top 3 actions ranked by dollars at stake (with the reason shown), today's meetings with a goal and a pre-call brief, CRM updates Selverity filled from calls (each citing its source line) approved in one click and written back to Salesforce or HubSpot, recap email drafts, and the quarter at a glance. | `packages/core/src/today.ts`, `apps/api/src/routes/today.ts`, `apps/web/src/pages/Today.tsx` |
 | Team forecast | Manager and VP roll-up by checkpoint: each rep's call vs. evidence vs. CRM, call accuracy over 4 quarters, per-rep manager commit, team call with a required reason when above the team or the evidence, commits the evidence doesn't back, Volume per rep. Activities sync from Salesforce and HubSpot. | `apps/api/src/routes/teamForecast.ts`, `apps/web/src/pages/TeamForecast.tsx` |
 | HubSpot test app | Project files and plain-English steps to connect a HubSpot developer test account. | `integrations/hubspot-app` |
 

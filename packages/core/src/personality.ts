@@ -237,7 +237,7 @@ export function triggerFor(traits: { id: string; kind: string; term: string; rul
 
 export interface Benchmarks { source: "yours" | "research"; closed: number; winRate: number | null; cycleMonths: [number, number] | number | null; pilotShare: number | null; note: string }
 
-/** The customer's own numbers once there are 15 closed deals in the vertical; Verity's researched norms until then. */
+/** The customer's own numbers once there are 15 closed deals in the vertical; Selverity's researched norms until then. */
 export function benchmarks(closed: { won: boolean; days: number | null; hadPilot: boolean }[], norms: Norms): Benchmarks {
   if (closed.length >= 15) {
     const days = closed.filter((d) => d.won && d.days !== null).map((d) => d.days!).sort((a, b) => a - b);
@@ -248,5 +248,5 @@ export function benchmarks(closed: { won: boolean; days: number | null; hadPilot
       note: `From your ${closed.length} closed deals in this vertical.` };
   }
   return { source: "research", closed: closed.length, winRate: null, cycleMonths: norms.cycleMonths ?? null, pilotShare: null,
-    note: `${closed.length} closed deal${closed.length === 1 ? "" : "s"} here so far. Verity uses researched norms until there are 15.` };
+    note: `${closed.length} closed deal${closed.length === 1 ? "" : "s"} here so far. Selverity uses researched norms until there are 15.` };
 }

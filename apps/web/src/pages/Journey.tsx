@@ -49,8 +49,8 @@ const ROLE: Record<string, string> = { start: "Start", close_plan: "Close plan",
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * The customer's own buyer journey: start from a Verity template, rename, redefine, add, remove and reorder gates.
- * Verity's core rules keep every gate grounded in buyer evidence, and a preview shows which deals would move first.
+ * The customer's own buyer journey: start from a Selverity template, rename, redefine, add, remove and reorder gates.
+ * Selverity's core rules keep every gate grounded in buyer evidence, and a preview shows which deals would move first.
  */
 interface Proposal extends Layer { summary: string; problems: string[]; attempts: number; impact: Impact | null; changed: Record<keyof Layer, boolean> }
 interface ChatLine { role: "user" | "assistant"; text: string; proposal?: Proposal | null }
@@ -85,7 +85,7 @@ function StageMap({ d, layer, editing, edit }: { d: State; layer: Layer; editing
         <h2>Sales stages</h2>
         {editing && empty && <button className="btn small" onClick={() => edit((l) => { l.stageGates = { ...d.suggestedStageGates }; })}>Use a suggested map</button>}
       </div>
-      <div className="note" style={{ marginBottom: 10 }}>Which gate a deal in each CRM stage should already have cleared. A stage never clears a gate: when a deal's stage is ahead of its buyer evidence, Verity flags it.</div>
+      <div className="note" style={{ marginBottom: 10 }}>Which gate a deal in each CRM stage should already have cleared. A stage never clears a gate: when a deal's stage is ahead of its buyer evidence, Selverity flags it.</div>
       <table className="stagemap">
         <thead><tr><th>Sales stage</th><th>Should have cleared</th></tr></thead>
         <tbody>{d.stages.map((st) => (
@@ -157,7 +157,7 @@ function FieldsEditor({ d, layer, editing, edit }: { d: State; layer: Layer; edi
   );
 }
 
-/** Build with Claude: the admin says what they want, Claude proposes, Verity checks it, the admin reviews and applies. */
+/** Build with Claude: the admin says what they want, Claude proposes, Selverity checks it, the admin reviews and applies. */
 function Builder({ working, onReview }: { working: Layer | undefined; onReview: (p: Proposal) => void }) {
   const [lines, setLines] = useState<ChatLine[]>([]);
   const [text, setText] = useState("");
@@ -171,7 +171,7 @@ function Builder({ working, onReview }: { working: Layer | undefined; onReview: 
   return (
     <section className="card builder">
       <div className="card-head"><h2><Icon name="spark" size={16} /> Build with Claude</h2></div>
-      {lines.length === 0 && <div className="note">Describe the change in your own words, like "add a security review after Prove", "Negotiation means they agreed the plan" or "add a budget field the buyer has to confirm". Claude proposes it, Verity checks it against the core rules, and nothing changes until you save.</div>}
+      {lines.length === 0 && <div className="note">Describe the change in your own words, like "add a security review after Prove", "Negotiation means they agreed the plan" or "add a budget field the buyer has to confirm". Claude proposes it, Selverity checks it against the core rules, and nothing changes until you save.</div>}
       <div className="chat">
         {lines.map((l, i) => (
           <div key={i} className={`msg ${l.role}`}>
@@ -180,11 +180,11 @@ function Builder({ working, onReview }: { working: Layer | undefined; onReview: 
               <div className="proposal">
                 <b>{l.proposal.summary}</b>
                 {l.proposal.problems.length ? (
-                  <><div className="note">This still breaks Verity's core rules, so it can't be used:</div><ul className="jproblems">{l.proposal.problems.map((p) => <li key={p}>{p}</li>)}</ul></>
+                  <><div className="note">This still breaks Selverity's core rules, so it can't be used:</div><ul className="jproblems">{l.proposal.problems.map((p) => <li key={p}>{p}</li>)}</ul></>
                 ) : (
                   <>
                     {l.proposal.impact && <div className="note">{impactLine(l.proposal.impact, l.proposal.changed)}</div>}
-                    {l.proposal.attempts > 1 && <div className="note">Claude's first try broke a core rule; Verity sent it back and this is the fixed version.</div>}
+                    {l.proposal.attempts > 1 && <div className="note">Claude's first try broke a core rule; Selverity sent it back and this is the fixed version.</div>}
                     <button className="btn primary small" onClick={() => onReview(l.proposal!)}>Review in the editor</button>
                   </>
                 )}
@@ -192,7 +192,7 @@ function Builder({ working, onReview }: { working: Layer | undefined; onReview: 
             )}
           </div>
         ))}
-        {send.isPending && <div className="msg assistant"><span className="note">Claude is drafting, then Verity checks it…</span></div>}
+        {send.isPending && <div className="msg assistant"><span className="note">Claude is drafting, then Selverity checks it…</span></div>}
       </div>
       <form className="chatin" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <textarea aria-label="Ask Claude" rows={2} value={text} maxLength={2000} placeholder="What would you like to change?"
@@ -257,18 +257,18 @@ export function Journey({ features }: { features: string[] }) {
         <div>
           <div className="crumb">Admin</div>
           <h1>Buyer journey</h1>
-          <div className="note">Your gates, stages and fields, in your words. Verity's core rules keep every gate grounded in what the buyer actually said or did.</div>
+          <div className="note">Your gates, stages and fields, in your words. Selverity's core rules keep every gate grounded in what the buyer actually said or did.</div>
         </div>
       </div>
 
-      {d.journey.problems.length > 0 && <div className="error">Part of what you saved no longer follows Verity's core rules, so it's set aside until it's fixed: {d.journey.problems.join(" ")}</div>}
+      {d.journey.problems.length > 0 && <div className="error">Part of what you saved no longer follows Selverity's core rules, so it's set aside until it's fixed: {d.journey.problems.join(" ")}</div>}
       {saved && <div className="okmsg" role="status"><Icon name="check" size={14} /> {saved}</div>}
 
       <div className="row">
         <div className="col" style={{ flex: "999 1 560px", minWidth: 0 }}>
           <section className="card">
             <div className="card-head">
-              <h2>{d.journey.kind === "custom" ? `Your journey, version ${d.journey.version}` : "You're on the Verity standard journey"}</h2>
+              <h2>{d.journey.kind === "custom" ? `Your journey, version ${d.journey.version}` : "You're on the Selverity standard journey"}</h2>
               {editing && (
                 <label className="note" style={{ display: "flex", gap: 8, alignItems: "center" }}>Start from
                   <select aria-label="Start from a template" value="" onChange={(e) => applyTemplate(e.target.value)}>
@@ -351,7 +351,7 @@ export function Journey({ features }: { features: string[] }) {
                 <button className="btn" onClick={() => { setLayer(structuredClone(running(d))); setBasedOn(d.journey.basedOn); }}>Undo changes</button></div>
               {problems.length > 0 ? (
                 <>
-                  <div className="note">This breaks Verity's core rules, so it can't be saved yet:</div>
+                  <div className="note">This breaks Selverity's core rules, so it can't be saved yet:</div>
                   <ul className="jproblems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
                 </>
               ) : preview?.impact ? (
@@ -399,7 +399,7 @@ export function Journey({ features }: { features: string[] }) {
             <Builder working={changed ? layer : undefined} onReview={(p) => { setSaved(null); setLayer({ gates: structuredClone(p.gates), stageGates: { ...p.stageGates }, fields: structuredClone(p.fields) }); setBasedOn("claude"); setNote(p.summary); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
           )}
           <section className="card">
-            <div className="card-head"><h2>Verity's core rules</h2></div>
+            <div className="card-head"><h2>Selverity's core rules</h2></div>
             <div className="note" style={{ marginBottom: 8 }}>Every journey follows these. They're what make the evidence trustworthy, so they can't be changed (ontology {d.ontologyVersion}).</div>
             <ul className="jrules">{d.coreRules.map((r) => <li key={r}><Icon name="check" size={13} /> {r}</li>)}</ul>
           </section>

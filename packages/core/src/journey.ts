@@ -3,15 +3,15 @@ import { JOURNEY_GATES, currentGate, needsBuyerProof, type DealState, type GateD
 
 /**
  * The buyer journey in three layers:
- *   1. Core rules (Verity's IP, locked): what any journey must respect, below in CORE_RULES. Also exported as SHACL.
- *   2. Templates (published by Verity in the Console): starting journeys a customer can copy.
+ *   1. Core rules (Selverity's IP, locked): what any journey must respect, below in CORE_RULES. Also exported as SHACL.
+ *   2. Templates (published by Selverity in the Console): starting journeys a customer can copy.
  *   3. The customer's own journey: their gates, names, definitions and order, checked against the core rules.
- * Customers own what their process is. Verity owns what counts as true.
+ * Customers own what their process is. Selverity owns what counts as true.
  */
 
 export const GATE_ROLES: { key: GateRole; label: string; meaning: string }[] = [
   { key: "start", label: "Start", meaning: "Where every deal begins. Always first, always cleared." },
-  { key: "close_plan", label: "Close plan", meaning: "Where the buyer agrees how and when they'll sign. Verity coaches on deals stuck here." },
+  { key: "close_plan", label: "Close plan", meaning: "Where the buyer agrees how and when they'll sign. Selverity coaches on deals stuck here." },
   { key: "won", label: "Won", meaning: "The deal is won. Always last." },
 ];
 
@@ -104,7 +104,7 @@ export interface JourneyTemplate { key: string; label: string; description: stri
 
 const g = (key: string, label: string, meaning: string, requires: Requirement, role?: GateRole): GateDef => ({ key, label, meaning, requires, core: false, ...(role ? { role } : {}) });
 
-/** Starting journeys Verity ships besides the default one. Published versions of the ontology carry their own copies. */
+/** Starting journeys Selverity ships besides the default one. Published versions of the ontology carry their own copies. */
 export const BUILT_IN_TEMPLATES: JourneyTemplate[] = [
   {
     key: "transactional", label: "Transactional", description: "Short sales cycle, one decision maker, few steps.",

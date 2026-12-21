@@ -1092,7 +1092,7 @@ describe("capture: calendar, email and recorder", () => {
     // Every customer has a system user that background work runs as.
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
-    await db.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, 'system-a@verity.test', 'Verity system', 'admin', true) ON CONFLICT DO NOTHING", [s.tenantA]);
+    await db.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, 'system-a@verity.test', 'Selverity system', 'admin', true) ON CONFLICT DO NOTHING", [s.tenantA]);
     await db.end();
     expect((await app.inject({ method: "POST", url: "/capture/hooks", headers: await as("rep1"), payload: { label: "Fireflies" } })).statusCode).toBe(403);
     const hook = (await app.inject({ method: "POST", url: "/capture/hooks", headers: await as("admin"), payload: { label: "Fireflies" } })).json();
@@ -1149,7 +1149,7 @@ describe("proposal builder: branding, sections, forecast", () => {
     expect(r.formats.one.sections[2]).toMatchObject({ name: "A word from our CEO", text: "We'd love to work with you.", source: "custom" });
   });
 
-  it("Verity changes a section on request, without AI where a rule will do", async () => {
+  it("Selverity changes a section on request, without AI where a rule will do", async () => {
     const h = await as("rep1");
     const a = (await app.inject({ method: "POST", url: `/proposals/${pid}/assist`, headers: h, payload: { format: "full", key: "roi", action: "chart" } })).json();
     expect(a.proposal.formats.full.sections.find((x: { key: string }) => x.key === "roi").layout).toBe("chart");
@@ -1242,7 +1242,7 @@ describe("account personality: moves, asks and Vertical Studio", () => {
     const ev = (await app.inject({ url: `/deals/${deal}`, headers: h })).json();
     expect(JSON.stringify(ev)).toContain("Legal takes two weeks");
     const task = (await app.inject({ method: "POST", url: `/accounts/${acc}/asks`, headers: h, payload: { moveKey: "signs", personName: "Sam Cole", channel: "task", askText: "Sam, who signs?" } })).json();
-    expect(task.crmTask.ok).toBe(false);                 // no HubSpot here: saved as a Verity task
+    expect(task.crmTask.ok).toBe(false);                 // no HubSpot here: saved as a Selverity task
   });
 
   it("a rep can mark a trait as not true at their account, and take it back", async () => {
@@ -1266,7 +1266,7 @@ describe("account personality: moves, asks and Vertical Studio", () => {
     expect(v.stats.verticals).toBeGreaterThan(20);
   });
 
-  it("adding a vertical: Verity drafts, an admin reviews every trait, then publishes", async () => {
+  it("adding a vertical: Selverity drafts, an admin reviews every trait, then publishes", async () => {
     const h = await as("admin");
     const made = await app.inject({ method: "POST", url: "/admin/verticals", headers: h, payload: { parentId: trucking, name: "Tanker carrier", synonyms: ["tanker", "hazmat carrier"], sizeUnit: "trucks" } });
     expect(made.statusCode).toBe(201);
@@ -1381,7 +1381,7 @@ describe("the Claude builder", () => {
     expect(r1.proposal.impact.moves.length).toBeGreaterThan(0);
     expect(r1.proposal.impact.moves.every((m: { direction: string; to: string }) => m.direction === "renamed" && m.to === "Discovery call")).toBe(true);
 
-    // Claude's first try lets a sent proposal alone clear a gate; Verity sends the broken rule back and Claude fixes it.
+    // Claude's first try lets a sent proposal alone clear a gate; Selverity sends the broken rule back and Claude fixes it.
     const r2 = (await app.inject({ method: "POST", url: "/builder/journey", headers: admin,
       payload: { message: "add a legal review before close", history: [{ role: "user", text: "Please rename gate 2" }, { role: "assistant", text: r1.reply }],
         working: { gates: r1.proposal.gates, stageGates: r1.proposal.stageGates, fields: r1.proposal.fields } } })).json();

@@ -57,7 +57,7 @@ async function hasBuilder(db: Db) {
 
 /**
  * The Claude builder (layer 3, by conversation). An admin says what they want; Claude proposes changes to their
- * journey, stage map and custom fields; Verity checks them against the core rules (in code and with SHACL), gives
+ * journey, stage map and custom fields; Selverity checks them against the core rules (in code and with SHACL), gives
  * Claude one chance to fix a broken proposal, and previews what it would do to open deals. Nothing is saved here:
  * the admin applies a proposal with the same PUT /journey a hand edit uses.
  */
@@ -77,14 +77,14 @@ export const builderRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
         : { gates: doc.gates, stageGates: live.stageGates, fields: live.fields };
       const input = {
         request: b.data.message, conversation: b.data.history, journey: current.gates, stages, stageGates: current.stageGates, fields: current.fields,
-        templates: [{ key: "default", label: "Verity standard", description: "Verity's default journey.", gates: verityGates.map((g) => g.label) },
+        templates: [{ key: "default", label: "Selverity standard", description: "Selverity's default journey.", gates: verityGates.map((g) => g.label) },
           ...(doc.templates ?? []).map((t) => ({ key: t.key, label: t.label, description: t.description, gates: t.gates.map((g) => g.label) }))],
         coreRules: [...CORE_RULES, ...LAYER_RULES], questions: QUESTIONS.map((q) => ({ key: q.key, label: q.label })),
       };
 
       let out: BuildJourneyOutput;
       try { out = (await gateway.run(db, req.ctx, buildJourneyV2, input, [])).output; }
-      catch (e) { if (e instanceof OutputError) return reply.code(502).send({ error: "Claude's answer didn't come back in a form Verity could check. Try saying it another way." }); throw e; }
+      catch (e) { if (e instanceof OutputError) return reply.code(502).send({ error: "Claude's answer didn't come back in a form Selverity could check. Try saying it another way." }); throw e; }
 
       const counts = await fieldValueCounts(db);
       const check = (l: CustomerLayer) => problemsWith(l, stages, counts, live.fields);

@@ -127,7 +127,7 @@ const notify: NotifyDeps = {
 };
 startNotifier(pool, notify, buildDigest);
 
-// Verity Console (staff only): on when its secret, its sign-in code and the admin database connection are all set.
+// Selverity Console (staff only): on when its secret, its sign-in code and the admin database connection are all set.
 let consoleConfig: ConsoleConfig | undefined;
 if (process.env.CONSOLE_SECRET && process.env.CONSOLE_ACCESS_CODE && adminUrl) {
   const { default: pg } = await import("pg");

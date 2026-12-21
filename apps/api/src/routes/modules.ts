@@ -29,7 +29,7 @@ export const moduleRoutes: FastifyPluginAsync<{ inContext: InContext }> = async 
       if (!m) return reply.code(404).send({ error: "Unknown module" });
       const b = change.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "Invalid change" });
-      if (m.core && !b.data.enabled) return reply.code(400).send({ error: `${m.name} is part of Verity's core and can't be turned off` });
+      if (m.core && !b.data.enabled) return reply.code(400).send({ error: `${m.name} is part of Selverity's core and can't be turned off` });
       const current = (await loadModuleSettings(db)).get(m.key);
       const licenseRef = b.data.licenseRef === undefined ? current?.licenseRef ?? null : b.data.licenseRef?.trim() || null;
       if (m.tier === "licensed" && b.data.enabled && !licenseRef) {

@@ -2,7 +2,7 @@ import type { QuestionKey } from "./dealTruth.js";
 import type { PlanInput } from "./fourVs.js";
 
 /**
- * Methodology modules. A customer turns on the ones it uses. "included" modules ship with Verity;
+ * Methodology modules. A customer turns on the ones it uses. "included" modules ship with Selverity;
  * "licensed" modules are owned by a training company and stay off until the customer enters a license reference.
  * The tier and rights-holder fields are a working classification for planning, to be confirmed with counsel
  * and the rights holders before launch.
@@ -24,12 +24,12 @@ export interface ModuleDef {
 }
 
 export const MODULES: ModuleDef[] = [
-  // Verity's own
-  { key: "deal_truth", name: "Verity Deal Proof", kind: "qualification", tier: "included", core: true, description: "Eight evidence-backed questions under every methodology." },
-  { key: "four_vs", name: "Verity 4Vs", kind: "qualification", tier: "included", core: true, description: "Value, Vision, Velocity and Volume." },
+  // Selverity's own
+  { key: "deal_truth", name: "Selverity Deal Proof", kind: "qualification", tier: "included", core: true, description: "Eight evidence-backed questions under every methodology." },
+  { key: "four_vs", name: "Selverity 4Vs", kind: "qualification", tier: "included", core: true, description: "Value, Vision, Velocity and Volume." },
   {
-    key: "problem_to_outcome", name: "Verity Problem-to-Outcome", kind: "discovery", tier: "included",
-    description: "Verity's own current-state to future-state discovery: problems, impact, the gap, and a reason to act now.",
+    key: "problem_to_outcome", name: "Selverity Problem-to-Outcome", kind: "discovery", tier: "included",
+    description: "Selverity's own current-state to future-state discovery: problems, impact, the gap, and a reason to act now.",
     elements: { "Current state": ["plan.current_state"], Problems: ["why_change"], Impact: ["worth"], "Future state": ["plan.future_state"], "The gap": ["plan.gap"], "Reason to act now": ["why_now"] },
   },
   // Widely published qualification frameworks

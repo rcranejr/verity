@@ -32,7 +32,7 @@ export async function loadLibrary(db: Db) {
 }
 type Library = Awaited<ReturnType<typeof loadLibrary>>;
 
-/** Text Verity knows about the account, for classification: the plan, white space and research. */
+/** Text Selverity knows about the account, for classification: the plan, white space and research. */
 async function accountText(db: Db, accountId: string) {
   const r = (await db.query<{ t: string | null }>(
     `SELECT concat_ws(' ', p.current_state, p.future_state, p.relationship_history, p.snapshot::text,
@@ -277,7 +277,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
-  /** Send an ask. Email and meetings open in the rep's own mailbox; Verity records it here. A task can go to HubSpot. */
+  /** Send an ask. Email and meetings open in the rep's own mailbox; Selverity records it here. A task can go to HubSpot. */
   app.post<{ Params: { id: string } }>("/accounts/:id/asks", (req, reply) =>
     inContext(req, async (db) => {
       const b = askBody.safeParse(req.body);
@@ -287,14 +287,14 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
       let crmTask: { ok: boolean; message: string; id?: string } | null = null;
       if (b.data.channel === "task") {
         const real = deal?.crm_id && !deal.crm_id.startsWith("demo") && (await db.query("SELECT 1 FROM crm_connections WHERE provider = 'hubspot'")).rowCount;
-        if (!real || !crm) crmTask = { ok: false, message: "No HubSpot deal to attach it to, so it\u2019s saved as a Verity task." };
+        if (!real || !crm) crmTask = { ok: false, message: "No HubSpot deal to attach it to, so it\u2019s saved as a Selverity task." };
         else {
           try {
             const adapter = await adapterFor(db, "hubspot", crm.deps);
             if (!adapter.createTask) throw new Error("This CRM can\u2019t create tasks yet");
             const t = await adapter.createTask({ dealCrmId: deal!.crm_id!, subject: b.data.subject ?? "Ask the buyer", body: b.data.askText, dueAt: new Date(now().getTime() + DAY) });
             crmTask = { ok: true, message: "Task created in HubSpot for tomorrow.", id: t.crmId };
-          } catch (e) { crmTask = { ok: false, message: `Couldn\u2019t create it in HubSpot (${(e as Error).message}). Saved as a Verity task.` }; }
+          } catch (e) { crmTask = { ok: false, message: `Couldn\u2019t create it in HubSpot (${(e as Error).message}). Saved as a Selverity task.` }; }
         }
       }
       const row = (await db.query(
@@ -405,7 +405,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
-  /** Accounts Verity is less than 70% sure about, with the places they could go. */
+  /** Accounts Selverity is less than 70% sure about, with the places they could go. */
   app.get("/admin/classification-queue", (req, reply) =>
     inContext(req, async (db) => {
       if (!LEADERS.includes(await roleOf(db))) return reply.code(403).send({ error: "This view is for managers and admins" });
@@ -440,7 +440,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
       const below = lib.nodes.filter((n) => n.id === node.id || chainOf(n.id, lib.nodes).some((x) => x.id === node.id)).reduce((a, n) => a + (coverage.get(n.id) ?? 0), 0);
       return { traitId: t.id, nodeId: node.id, node: node.name, text: t.text,
         head: `${c.reps} reps marked \u201C${t.text}\u201D as not true at ${c.overrides} of ${below} ${pluralName(node.name)}.`,
-        detail: "Verity stops suggesting moves from it if you make it \u201CSometimes\u201D. Their marks stay on those accounts either way.",
+        detail: "Selverity stops suggesting moves from it if you make it \u201CSometimes\u201D. Their marks stay on those accounts either way.",
         cta: "Make it \u201CSometimes\u201D" };
     }).filter(Boolean);
   }
@@ -507,7 +507,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
-  /** Add a vertical: placed under a parent as a draft, then Verity drafts its traits with Claude when it can. */
+  /** Add a vertical: placed under a parent as a draft, then Selverity drafts its traits with Claude when it can. */
   app.post("/admin/verticals", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await studio(db, reply))) return;
@@ -548,13 +548,13 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
         const rule = t.kind === "calendar" && t.months?.length ? { type: /budget/i.test(t.term) ? "budget" : "blackout", months: t.months } : t.match ? { match: t.match } : {};
         const r = await db.query(`INSERT INTO vertical_traits (tenant_id, node_id, key, kind, term_id, text, strength, rule, source, origin, status)
           VALUES (app_tenant_id(),$1,$2,$3,$4,$5,$6,$7,$8,'yours','draft') ON CONFLICT (tenant_id, node_id, key) DO NOTHING RETURNING id`,
-          [nodeId, key, t.kind, termId, t.text, t.strength, JSON.stringify(rule), `Drafted by Verity: ${t.source}`]);
+          [nodeId, key, t.kind, termId, t.text, t.strength, JSON.stringify(rule), `Drafted by Selverity: ${t.source}`]);
         n += r.rows.length;
       }
       await db.query("UPDATE vertical_nodes SET draft_step = greatest(draft_step, 3) WHERE id = $1", [nodeId]);
-      return { ok: true, count: n, message: `Verity drafted ${n} traits. Review each one before you publish.` };
+      return { ok: true, count: n, message: `Selverity drafted ${n} traits. Review each one before you publish.` };
     } catch (e) {
-      return { ok: false, count: 0, message: `Verity couldn\u2019t draft this one (${(e as Error).message}). Add traits yourself.` };
+      return { ok: false, count: 0, message: `Selverity couldn\u2019t draft this one (${(e as Error).message}). Add traits yourself.` };
     }
   }
 
@@ -620,7 +620,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
-  /** A new term Verity proposed: add it to the shared list, or treat it as an existing term. */
+  /** A new term Selverity proposed: add it to the shared list, or treat it as an existing term. */
   app.post<{ Params: { id: string } }>("/admin/terms/:id", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await studio(db, reply))) return;

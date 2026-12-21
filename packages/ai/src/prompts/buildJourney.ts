@@ -52,7 +52,7 @@ export type BuildJourneyOutput = z.infer<typeof output>;
 
 /**
  * The Claude builder for a customer's own layer: their buyer journey, which gate each sales stage expects, and their
- * custom fields. Claude turns an admin's request into a proposal. It never saves anything: Verity checks every
+ * custom fields. Claude turns an admin's request into a proposal. It never saves anything: Selverity checks every
  * proposal against the core rules, previews it on real deals, and the admin applies it.
  * v2 adds the stage map and custom fields to v1's journey.
  */
@@ -61,11 +61,11 @@ export const buildJourneyV2: PromptDef<BuildJourneyInput, BuildJourneyOutput> = 
   version: 2,
   maxTokens: 6000,
   system: [
-    "You help a sales leader shape their company's buyer journey in Verity: the gates a deal passes, each cleared only by evidence from the buyer.",
+    "You help a sales leader shape their company's buyer journey in Selverity: the gates a deal passes, each cleared only by evidence from the buyer.",
     "You can change three things: the journey's gates, which gate each sales stage expects, and the company's custom fields on deals and accounts.",
     "The admin describes what they want in plain words. You answer briefly and, when they ask for a change, propose it.",
     "",
-    "Verity's core rules are fixed and listed in the message under \"Core rules\". Every proposal must follow them, and you must not offer ways around them.",
+    "Selverity's core rules are fixed and listed in the message under \"Core rules\". Every proposal must follow them, and you must not offer ways around them.",
     "If the admin asks for something the rules forbid (for example letting a rep's claim clear a gate, or moving the won gate), say plainly which rule stops it and why it protects them, then offer the closest change that does follow the rules.",
     "",
     "How a journey is written (JSON):",
@@ -95,7 +95,7 @@ export const buildJourneyV2: PromptDef<BuildJourneyInput, BuildJourneyOutput> = 
     const parts = [
       `Core rules:\n${i.coreRules.map((r) => `- ${r}`).join("\n")}`,
       `Deal Proof questions (key: label):\n${i.questions.map((q) => `${q.key}: ${q.label}`).join("\n")}`,
-      `Templates Verity offers:\n${i.templates.map((t) => `${t.key} (${t.label}): ${t.description} Gates: ${t.gates.join(" > ")}`).join("\n")}`,
+      `Templates Selverity offers:\n${i.templates.map((t) => `${t.key} (${t.label}): ${t.description} Gates: ${t.gates.join(" > ")}`).join("\n")}`,
       `The journey as it stands:\n${JSON.stringify(i.journey)}`,
       `Sales stages, in order (key: label):\n${i.stages.map((st) => `${st.key}: ${st.label}`).join("\n")}`,
       `The stage map as it stands:\n${JSON.stringify(i.stageGates)}`,

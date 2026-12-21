@@ -6,7 +6,7 @@ import {
 import { BUILT_IN_TEMPLATES, journeyProblems, withRoles, type JourneyTemplate } from "./journey.js";
 
 /**
- * The ontology as data. Verity staff edit a draft of this document in the Verity Console, check it, and publish it
+ * The ontology as data. Selverity staff edit a draft of this document in the Selverity Console, check it, and publish it
  * as a new version; the app reads the published version at runtime. The calculations (how truth and pulse are
  * worked out) stay in code: the document names them and sets their weights and ranges.
  */
@@ -18,7 +18,7 @@ export interface OntologyDoc {
   relations: OntologyRelation[];
   /** The default journey: what a customer runs on until they pick a template or build their own. */
   gates: GateDef[];
-  /** Other starting journeys Verity publishes. Customers copy one and change it within the core rules. */
+  /** Other starting journeys Selverity publishes. Customers copy one and change it within the core rules. */
   templates?: JourneyTemplate[];
   truthWeights: { defaults: ScoreWeights; bounds: Record<keyof ScoreWeights, Range> };
   pulseParts: PulsePartDef[];
@@ -45,7 +45,7 @@ export const BUILT_IN_RELATIONS: OntologyRelation[] = [
   { from: "promise", to: "pulse", label: "proven in" },
 ];
 
-/** The ontology as shipped in code: version 1.0.0, used until Verity publishes one from the Console. */
+/** The ontology as shipped in code: version 1.0.0, used until Selverity publishes one from the Console. */
 export function builtInOntology(): OntologyDoc {
   return structuredClone({
     version: ONTOLOGY_VERSION,
@@ -73,7 +73,7 @@ export function validateOntology(doc: OntologyDoc): string[] {
     keys.add(c.key);
     if (!c.label?.trim()) p.push(`Concept "${c.key}" needs a label.`);
   }
-  for (const k of REQUIRED_CONCEPTS) if (!keys.has(k)) p.push(`Concept "${k}" is used by Verity's code and can't be removed.`);
+  for (const k of REQUIRED_CONCEPTS) if (!keys.has(k)) p.push(`Concept "${k}" is used by Selverity's code and can't be removed.`);
   for (const k of ["evidence", "question", "pulse"]) if (doc.concepts?.find((c) => c.key === k)?.extensible) p.push(`"${k}" must stay locked: customers can't extend it.`);
   for (const r of doc.relations ?? []) {
     if (!keys.has(r.from) || !keys.has(r.to)) p.push(`Relationship "${r.label}" points at a concept that doesn't exist.`);

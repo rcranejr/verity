@@ -141,7 +141,7 @@ export function buildActions(input: TodayInput): TodayAction[] {
     const n = input.pendingUpdates.count;
     out.push({
       kind: "crm_updates", context: `CRM · ${n} update${n === 1 ? "" : "s"}`,
-      title: "Approve the fields Verity filled from your calls",
+      title: "Approve the fields Selverity filled from your calls",
       detail: `${[...new Set(input.pendingUpdates.fields)].join(", ")}. About ${Math.max(10, n * 7)} seconds.`,
       link: "#crm-updates", button: "Review", value: input.pendingUpdates.amount * 0.25,
       why: "Keeps your CRM, and your manager's view, accurate without typing",

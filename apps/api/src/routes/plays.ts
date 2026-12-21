@@ -114,7 +114,7 @@ export const playRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: Ai
   /** Claude rewrites the first touch from the play's facts only. */
   app.post<{ Params: { id: string } }>("/plays/:id/rewrite", (req, reply) =>
     inContext(req, async (db) => {
-      if (!gateway) return reply.code(409).send({ error: "Claude isn't connected for this Verity" });
+      if (!gateway) return reply.code(409).send({ error: "Claude isn't connected for this Selverity" });
       const b = rewriteBody.safeParse(req.body ?? {});
       const r = uuid.safeParse(req.params.id).success ? await load(db, req.params.id) : undefined;
       if (!b.success || !r) return reply.code(404).send({ error: "Play not found" });

@@ -94,7 +94,7 @@ export function BuildBlock() {
       ) : (
         <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ fontFamily: "var(--display)", fontSize: 26, fontWeight: 600 }}>Block done.</div>
-          <div className="note">{tally.booked} meeting{tally.booked === 1 ? "" : "s"} booked and {tally.sent} sent. Verity brings back new accounts as new signals arrive.</div>
+          <div className="note">{tally.booked} meeting{tally.booked === 1 ? "" : "s"} booked and {tally.sent} sent. Selverity brings back new accounts as new signals arrive.</div>
           <Link to="/today" className="btn primary">Back to Today</Link>
         </section>
       )}

@@ -182,7 +182,7 @@ export function OrgToday() {
               <Link to="/team-pace" className="linkish">Team pace</Link>
               <Link to="/csm" className="linkish">CSM Workbench</Link>
             </div>
-            {company && <div className="note" style={{ marginTop: 10 }}>Forecast accuracy by quarter appears once a full quarter has closed in Verity.</div>}
+            {company && <div className="note" style={{ marginTop: 10 }}>Forecast accuracy by quarter appears once a full quarter has closed in Selverity.</div>}
           </div>
         </div>
       </div>

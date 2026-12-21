@@ -2,8 +2,8 @@ import { QUESTION_KEYS, type QuestionKey } from "./dealTruth.js";
 import { DEFAULT_WEIGHTS, type ScoreWeights } from "./truthScore.js";
 
 /**
- * The Verity ontology: the concepts Verity reasons about, the rules between them, and the limits on what a
- * customer may change. Only Verity edits and publishes this file. Customers shape their own Verity through
+ * The Selverity ontology: the concepts Selverity reasons about, the rules between them, and the limits on what a
+ * customer may change. Only Selverity edits and publishes this file. Customers shape their own Selverity through
  * extensions (custom fields, gates, weights, vocabulary), and every extension is checked against these rules,
  * so the evidence logic keeps working whatever a customer builds.
  */
@@ -94,7 +94,7 @@ export function needsBuyerProof(req: Requirement): boolean {
 // ------------------------------------------------------------------------------------------------ journey gates
 
 /**
- * What a gate means to Verity's code, whatever the customer calls it. The code keys off roles, never gate names,
+ * What a gate means to Selverity's code, whatever the customer calls it. The code keys off roles, never gate names,
  * so a customer can rename or redefine any gate. Every journey has one start gate (first) and one won gate (last).
  */
 export type GateRole = "start" | "close_plan" | "won";
@@ -199,15 +199,15 @@ function requirementErrors(req: Requirement, path = "requires"): string[] {
 
 /**
  * Check one extension against the ontology and the customer's existing extensions. Returns plain-English
- * problems; an empty list means it may be published. This is the only gate between Claude and a customer's Verity.
+ * problems; an empty list means it may be published. This is the only gate between Claude and a customer's Selverity.
  */
 export function validateExtension(ext: Extension, existing: Extension[] = []): string[] {
   const errs: string[] = [];
   switch (ext.kind) {
     case "field": {
       const c = conceptByKey.get(ext.concept);
-      if (!c) errs.push(`"${ext.concept}" is not a Verity concept.`);
-      else if (!c.extensible) errs.push(`${c.label} is part of Verity's core and can't take custom fields.`);
+      if (!c) errs.push(`"${ext.concept}" is not a Selverity concept.`);
+      else if (!c.extensible) errs.push(`${c.label} is part of Selverity's core and can't take custom fields.`);
       if (!KEY.test(ext.key)) errs.push("Field key must be lowercase letters, numbers and underscores, 2-40 long.");
       if (!ext.label.trim()) errs.push("Field needs a label.");
       if (ext.type === "choice" && !(ext.options?.length)) errs.push("A choice field needs at least one option.");
@@ -246,7 +246,7 @@ export function validateExtension(ext: Extension, existing: Extension[] = []): s
       break;
     }
     case "term": {
-      if (!conceptByKey.has(ext.concept)) errs.push(`"${ext.concept}" is not a Verity concept.`);
+      if (!conceptByKey.has(ext.concept)) errs.push(`"${ext.concept}" is not a Selverity concept.`);
       if (!ext.label.trim() || ext.label.length > 40) errs.push("A term needs a label of 1-40 characters.");
       break;
     }

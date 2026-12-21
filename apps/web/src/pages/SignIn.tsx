@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
+import logo from "../../../../packages/brand/selverity-white.svg";
 import { api, ApiError } from "../api";
 import { Avatar, Icon } from "../components/ui";
 
@@ -42,7 +43,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexWrap: "wrap" }}>
       <section style={{ flex: "1 1 420px", background: "linear-gradient(160deg, #0f2a4a 0%, #0a1d33 60%, #163a60 100%)", color: "#fff", padding: "56px 56px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 32 }}>
-        <div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>verity<span style={{ color: "var(--accent-2)" }}>.</span></div>
+        <img src={logo} alt="Selverity" style={{ width: 210, maxWidth: "100%" }} />
         <div style={{ maxWidth: 480 }}>
           <div style={{ fontFamily: "var(--display)", fontSize: 40, fontWeight: 600, lineHeight: 1.1 }}>Evidence over opinion.</div>
           <p style={{ color: "#cbd5e1", fontSize: 17, lineHeight: 1.6 }}>Every deal answer, forecast and coaching tip backed by what the buyer actually said.</p>

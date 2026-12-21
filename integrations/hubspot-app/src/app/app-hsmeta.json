@@ -2,8 +2,8 @@
   "uid": "verity_test_connection",
   "type": "app",
   "config": {
-    "name": "Verity (test connection)",
-    "description": "Connects Verity to a HubSpot developer test account for building and testing. Reads deals, contacts, companies, owners and products; updates deal amounts from quotes.",
+    "name": "Selverity (test connection)",
+    "description": "Connects Selverity to a HubSpot developer test account for building and testing. Reads deals, contacts, companies, owners and products; updates deal amounts from quotes.",
     "distribution": "private",
     "auth": {
       "type": "static",

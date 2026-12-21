@@ -89,7 +89,7 @@ describe("CRM sync", () => {
   it("writes approved updates back to the CRM with the CRM's own stage names, and records failures", async () => {
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     await admin.connect();
-    const system = (await admin.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Verity sync', 'admin', true) RETURNING id",
+    const system = (await admin.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Selverity sync', 'admin', true) RETURNING id",
       [s.tenantA, `sync-${s.tenantA}@verity.internal`])).rows[0].id;
     const ctx = { tenantId: s.tenantA, userId: system };
     const dealId = (await admin.query("SELECT id FROM deals WHERE crm_id = '006A' AND tenant_id = $1", [s.tenantA])).rows[0].id;

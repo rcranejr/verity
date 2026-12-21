@@ -2,8 +2,8 @@
   "uid": "verity_crm_connection",
   "type": "app",
   "config": {
-    "name": "Verity",
-    "description": "Connects a HubSpot account to Verity: syncs deals, companies, owners and activity, and writes back updates the deal owner approves.",
+    "name": "Selverity",
+    "description": "Connects a HubSpot account to Selverity: syncs deals, companies, owners and activity, and writes back updates the deal owner approves.",
     "distribution": "private",
     "auth": {
       "type": "oauth",

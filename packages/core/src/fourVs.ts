@@ -1,5 +1,5 @@
 /**
- * The 4Vs (Value, Vision, Velocity, Volume), Verity's signature framework.
+ * The 4Vs (Value, Vision, Velocity, Volume), Selverity's signature framework.
  * Value and Vision come from the account plan; Velocity from CRM stage history; Volume (per rep) from pipeline and activity.
  * Every score is 0-100 with plain-English reasons, and only buyer-confirmed inputs count fully.
  */
