@@ -1,7 +1,7 @@
 import rdf from "@zazuko/env/web.js";
 import SHACLValidator from "rdf-validate-shacl";
 import { Parser } from "n3";
-import { dealTurtle, gateRules, ontologyTurtle, type DealRdf, type OntologyDoc } from "@verity/core";
+import { coreRuleShapes, dealTurtle, gateRules, journeyTurtle, ontologyTurtle, type DealRdf, type GateDef, type OntologyDoc } from "@verity/core";
 import type { Db } from "@verity/db";
 
 /**
@@ -61,4 +61,14 @@ export async function loadDealRdf(db: Db, dealId: string, statuses: Record<strin
     evidence: evidence.map((e) => ({ id: e.id, question: e.question_key, status: e.status, sourceType: e.source_type, sourceRef: e.source_ref, sourceUrl: e.source_url,
       speaker: e.speaker, quote: e.quote, summary: e.summary, occurredAt: e.occurred_at, createdBy: e.created_by, aiCallId: e.ai_call_id })),
   };
+}
+
+/** The core rules, compiled once: they change only with a Verity release. */
+let coreValidator: SHACLValidator | null = null;
+
+/** Checks a journey against the core rules with the SHACL engine. Returns each broken rule's message; empty means it conforms. */
+export async function checkJourney(gates: GateDef[]): Promise<string[]> {
+  coreValidator ??= new SHACLValidator(parse(coreRuleShapes()), { factory: rdf });
+  const report = await coreValidator.validate(parse(journeyTurtle(gates, "https://verity.app/id/journey/check", "Journey")));
+  return [...new Set(report.results.flatMap((r) => r.message.map((m) => m.value)))];
 }

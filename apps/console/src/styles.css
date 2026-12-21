@@ -136,3 +136,12 @@ table.wt input { width: 90px; font-size: 15px; padding: 6px 8px; }
 table.wt td, table.wt th { padding: 8px 10px 8px 0; }
 .badnum { color: var(--red); }
 td.acts { white-space: nowrap; text-align: right; }
+
+/* Journeys: roles, core rules and templates */
+.gate-edit .role { margin-left: 6px; font-size: 11px; font-weight: 600; background: var(--navy); color: #fff; border-radius: 999px; padding: 1px 7px; }
+.rules { margin: 6px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.7; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; align-items: center; }
+.tabs button:not(.link) { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+.tabs button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.tmeta { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; margin-bottom: 12px; align-items: center; }
+.gate-edit label input { width: auto; margin: 0 4px 0 0; }

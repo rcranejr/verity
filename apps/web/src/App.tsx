@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { Journey } from "./pages/Journey";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, session, type Me } from "./api";
 import { Shell } from "./components/Shell";
@@ -66,6 +67,7 @@ function SignedInApp() {
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
         <Route path="/admin/branding" element={<Branding />} />
+        <Route path="/admin/journey" element={<Journey />} />
         <Route path="/admin/verticals" element={<VerticalStudio />} />
         <Route path="/admin/personality" element={<PersonalityEngine />} />
         <Route path="/admin/personality/:id" element={<PersonalityEngine />} />

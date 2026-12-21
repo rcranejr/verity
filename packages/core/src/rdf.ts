@@ -1,6 +1,7 @@
 import { QUESTIONS } from "./dealTruth.js";
 import type { OntologyDoc } from "./ontologyDoc.js";
-import type { DealFact, Requirement } from "./ontology.js";
+import type { DealFact, GateDef, Requirement } from "./ontology.js";
+import { CORE_RULES, GATE_ROLES, JOURNEY_LIMITS } from "./journey.js";
 
 /**
  * The ontology and deal data as RDF, in W3C standards: OWL/RDFS for meaning, SHACL for the rules, PROV-O for where
@@ -131,6 +132,13 @@ v:order a owl:DatatypeProperty ; rdfs:range xsd:integer .`);
     const parts = g.requires.kind === "all" ? g.requires.of : g.requires.kind === "always" ? [] : [g.requires];
     for (const p of parts) out.push(ruleShape(rules[n++]!, p));
   }
+  out.push("\n# Gate roles and the core rules every journey follows");
+  for (const r of GATE_ROLES) out.push(`v:role_${r.key} a v:GateRole ; rdfs:label ${lit(r.label)} ; rdfs:comment ${lit(r.meaning)} .`);
+  CORE_RULES.forEach((r, i) => out.push(`v:core_rule_${i + 1} a v:CoreRule ; rdfs:comment ${lit(r)} .`));
+  out.push(coreRuleShapes(false));
+  out.push("\n# Journeys: the default one and the templates customers start from");
+  out.push(journeyTurtle(doc.gates, `${VERITY_NS}journey_default`, "Default journey", false));
+  for (const t of doc.templates ?? []) out.push(journeyTurtle(t.gates, `${VERITY_NS}journey_${t.key}`, t.label, false));
   return out.join("\n") + "\n";
 }
 
@@ -182,4 +190,88 @@ ${ans} a v:Answer ; v:question ${question(a.question)} ; v:status ${status(a.sta
     out.push(`${deal} v:hasEvidence ${ev} .`);
   }
   return out.join("\n") + "\n";
+}
+
+// ------------------------------------------------------------------------------------------------ journeys and the core rules
+
+const REQ_CLASS: Record<string, string> = {
+  always: "v:AlwaysRequirement", verified: "v:VerifiedRequirement", verified_or_claimed: "v:VerifiedOrClaimedRequirement",
+  fact: "v:FactRequirement", all: "v:AllOf", any: "v:AnyOf",
+};
+function requirementNode(r: Requirement): string {
+  switch (r.kind) {
+    case "always": return `[ a ${REQ_CLASS.always} ]`;
+    case "verified": case "verified_or_claimed": return `[ a ${REQ_CLASS[r.kind]} ; v:question ${question(r.question)} ]`;
+    case "fact": return `[ a ${REQ_CLASS.fact} ; v:fact ${lit(r.fact)} ]`;
+    case "all": case "any": return `[ a ${REQ_CLASS[r.kind]} ; v:part ${r.of.map(requirementNode).join(" , ")} ]`;
+  }
+}
+
+/** A journey as RDF: its gates in order (linked by v:next), each typed by its role, with its requirement as a tree. */
+export function journeyTurtle(gates: GateDef[], iri: string, label: string, withPrefixes = true): string {
+  const gate = (k: string) => `<${iri}/gate/${encodeURIComponent(k)}>`;
+  const out: string[] = withPrefixes ? [PREFIXES] : [];
+  out.push(`<${iri}> a v:Journey ; rdfs:label ${lit(label)}${gates.length ? ` ;\n  v:gate ${gates.map((x) => gate(x.key)).join(", ")}` : ""} .`);
+  gates.forEach((x, i) => {
+    const types = ["v:JourneyGate", x.role === "start" ? "v:StartGate" : x.role === "won" ? "v:WonGate" : "v:MiddleGate", ...(x.role === "close_plan" ? ["v:ClosePlanGate"] : [])];
+    const lines = [`${gate(x.key)} a ${types.join(", ")} ; v:order ${i + 1}`];
+    if (x.label) lines.push(`rdfs:label ${lit(x.label)}`);
+    if (x.meaning) lines.push(`rdfs:comment ${lit(x.meaning)}`);
+    if (x.requires) lines.push(`v:requires ${requirementNode(x.requires)}`);
+    if (i < gates.length - 1) lines.push(`v:next ${gate(gates[i + 1]!.key)}`);
+    out.push(`${lines.join(" ;\n  ")} .`);
+  });
+  return out.join("\n") + "\n";
+}
+
+/** Unrolled to the deepest nesting a journey allows, since SHACL has no recursion. */
+function nestedShapes(): string {
+  const out: string[] = [];
+  out.push(`v:IsVerified a sh:NodeShape ; sh:class v:VerifiedRequirement .
+v:IsBuyerEvidence a sh:NodeShape ; sh:class v:FactRequirement ; sh:property [ sh:path v:fact ; sh:hasValue "buyerEvidence" ] .
+v:IsWonFact a sh:NodeShape ; sh:class v:FactRequirement ; sh:property [ sh:path v:fact ; sh:hasValue "isWon" ] .
+v:NeedsBuyerProof0 a sh:NodeShape ; sh:or ( v:IsVerified v:IsBuyerEvidence ) .
+v:MentionsWon0 a sh:NodeShape ; sh:node v:IsWonFact .`);
+  for (let k = 1; k < JOURNEY_LIMITS.maxDepth; k++) {
+    out.push(`v:AllWithProof${k} a sh:NodeShape ; sh:class v:AllOf ; sh:property [ sh:path v:part ; sh:qualifiedValueShape v:NeedsBuyerProof${k - 1} ; sh:qualifiedMinCount 1 ] .
+v:AnyWithProof${k} a sh:NodeShape ; sh:class v:AnyOf ; sh:property [ sh:path v:part ; sh:minCount 1 ; sh:node v:NeedsBuyerProof${k - 1} ] .
+v:NeedsBuyerProof${k} a sh:NodeShape ; sh:or ( v:IsVerified v:IsBuyerEvidence v:AllWithProof${k} v:AnyWithProof${k} ) .
+v:MentionsWon${k} a sh:NodeShape ; sh:or ( v:IsWonFact [ sh:property [ sh:path v:part ; sh:qualifiedValueShape v:MentionsWon${k - 1} ; sh:qualifiedMinCount 1 ] ] ) .`);
+  }
+  return out.join("\n");
+}
+
+/**
+ * The core rules as SHACL shapes over journeys: rules that check other rules. Any journey, Verity's or a customer's,
+ * is loaded with journeyTurtle and validated against these. Messages match CORE_RULES.
+ */
+export function coreRuleShapes(withPrefixes = true): string {
+  const top = JOURNEY_LIMITS.maxDepth - 1;
+  const L = JOURNEY_LIMITS;
+  return `${withPrefixes ? PREFIXES : ""}
+# Core rules: every journey, Verity's or a customer's, must conform.
+${nestedShapes()}
+
+v:JourneyRule a sh:NodeShape ; sh:targetClass v:Journey ;
+  sh:property [ sh:path v:gate ; sh:minCount ${L.minGates} ; sh:maxCount ${L.maxGates} ; sh:message ${lit(`A journey has ${L.minGates} to ${L.maxGates} gates.`)} ] ,
+    [ sh:path v:gate ; sh:qualifiedValueShape [ sh:class v:StartGate ] ; sh:qualifiedMinCount 1 ; sh:qualifiedMaxCount 1 ; sh:message "There is exactly one start gate." ] ,
+    [ sh:path v:gate ; sh:qualifiedValueShape [ sh:class v:WonGate ] ; sh:qualifiedMinCount 1 ; sh:qualifiedMaxCount 1 ; sh:message "There is exactly one won gate." ] ,
+    [ sh:path v:gate ; sh:qualifiedValueShape [ sh:class v:ClosePlanGate ] ; sh:qualifiedMaxCount 1 ; sh:message "There is at most one close plan gate." ] .
+
+v:GateRule a sh:NodeShape ; sh:targetClass v:JourneyGate ;
+  sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:maxCount 1 ; sh:minLength 1 ; sh:maxLength ${L.labelMax} ; sh:message "Every gate has a name of up to ${L.labelMax} characters." ] ,
+    [ sh:path v:requires ; sh:minCount 1 ; sh:maxCount 1 ; sh:message "Every gate has exactly one requirement." ] .
+
+v:StartGateRule a sh:NodeShape ; sh:targetClass v:StartGate ;
+  sh:property [ sh:path [ sh:inversePath v:next ] ; sh:maxCount 0 ; sh:message "The start gate comes first." ] ,
+    [ sh:path v:requires ; sh:class v:AlwaysRequirement ; sh:message "The start gate is always cleared." ] .
+
+v:WonGateRule a sh:NodeShape ; sh:targetClass v:WonGate ;
+  sh:property [ sh:path v:next ; sh:maxCount 0 ; sh:message "The won gate comes last." ] ,
+    [ sh:path v:requires ; sh:node v:IsWonFact ; sh:message "Only a won deal clears the won gate." ] .
+
+v:MiddleGateRule a sh:NodeShape ; sh:targetClass v:MiddleGate ;
+  sh:property [ sh:path v:requires ; sh:node v:NeedsBuyerProof${top} ; sh:message "Every gate between start and won needs something the buyer verified." ] ,
+    [ sh:path v:requires ; sh:not v:MentionsWon${top} ; sh:message "Only the won gate can depend on the deal being won." ] .
+`;
 }

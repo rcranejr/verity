@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { QUESTIONS, REQUIRED_CONCEPTS, REQUIRED_GATES, type GateDef, type OntologyDoc, type Requirement } from "@verity/core";
+import { CORE_RULES, QUESTIONS, REQUIRED_CONCEPTS, type GateDef, type OntologyDoc, type Requirement } from "@verity/core";
 import { api, when, type Staff } from "./shared";
 
 interface Version { version: string; notes: string; changes: string[]; publishedAt: string; publishedBy: string | null; pinned: number }
@@ -121,7 +121,9 @@ export function Ontology({ staff }: { staff: Staff }) {
       )}
 
       <Concepts doc={shown} editing={editing} edit={edit} />
+      <CoreRules />
       <Gates doc={shown} editing={editing} edit={edit} />
+      <Templates doc={shown} editing={editing} edit={edit} />
       <div className="two">
         <TruthWeights doc={shown} editing={editing} edit={edit} />
         <PulseWeights doc={shown} editing={editing} edit={edit} />
@@ -212,64 +214,119 @@ function Concepts({ doc, editing, edit }: EditProps) {
   );
 }
 
-function Gates({ doc, editing, edit }: EditProps) {
-  const setReq = (i: number, c: Cond[]) => edit((d) => { d.gates[i]!.requires = fromConds(c); });
+const ROLE_LABEL: Record<string, string> = { start: "Start", close_plan: "Close plan", won: "Won" };
+
+/** One journey's gates. Used for the default journey and for each template; the core rules apply to both. */
+function JourneyGates({ gates, editing, set }: { gates: GateDef[]; editing: boolean; set: (f: (g: GateDef[]) => void) => void }) {
+  const setReq = (i: number, c: Cond[]) => set((g) => { g[i]!.requires = fromConds(c); });
+  return (
+    <ol className="gate-edit">
+      {gates.map((g: GateDef, i) => {
+        const conds = toConds(g.requires);
+        const fixed = g.role === "start" || g.role === "won";
+        const middle = i > 0 && i < gates.length - 1;
+        return (
+          <li key={g.key}>
+            <div className="gnum">Gate {i + 1}{g.role ? <span className="role">{ROLE_LABEL[g.role]}</span> : null}</div>
+            {editing ? (
+              <>
+                <input aria-label={`Gate ${i + 1} name`} value={g.label} onChange={(e) => set((d) => { d[i]!.label = e.target.value; })} />
+                <input aria-label={`Gate ${i + 1} meaning`} value={g.meaning} onChange={(e) => set((d) => { d[i]!.meaning = e.target.value; })} />
+                {g.role === "start" ? <p className="mute small">Always cleared.</p> : g.role === "won" ? <p className="mute small">Cleared when the deal is won.</p>
+                  : conds === null ? <p className="mute small">{reqText(g.requires)} (edit in code)</p> : (
+                  <div className="conds">
+                    {conds.map((c, j) => (
+                      <span key={j} className="cond">
+                        {c.kind === "fact" ? FACTS[c.fact] : (
+                          <>
+                            <select aria-label="Question" value={c.question} onChange={(e) => setReq(i, conds.map((x, k) => (k === j ? { ...(x as Cond & { question: string }), question: e.target.value } : x)))}>
+                              {QUESTIONS.map((q) => <option key={q.key} value={q.key}>{q.label}</option>)}
+                            </select>
+                            <select aria-label="How sure" value={c.kind} onChange={(e) => setReq(i, conds.map((x, k) => (k === j ? { ...(x as Cond & { question: string }), kind: e.target.value as "verified" } : x)))}>
+                              <option value="verified">verified by the buyer</option><option value="verified_or_claimed">at least claimed</option>
+                            </select>
+                          </>
+                        )}
+                        <button className="link" aria-label="Remove condition" onClick={() => setReq(i, conds.filter((_, k) => k !== j))}>×</button>
+                      </span>
+                    ))}
+                    <select aria-label="Add a condition" value="" onChange={(e) => { const v = e.target.value; if (!v) return;
+                      setReq(i, [...conds, v.startsWith("fact:") ? { kind: "fact", fact: v.slice(5) as keyof typeof FACTS } : { kind: "verified", question: v }]); }}>
+                      <option value="">Add a condition…</option>
+                      {QUESTIONS.map((q) => <option key={q.key} value={q.key}>{q.label}</option>)}
+                      {(["buyerEvidence", "proposalSent"] as const).map((k) => <option key={k} value={`fact:${k}`}>{FACTS[k]}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div className="row-ctl">
+                  {middle && <label className="small mute">
+                    <input type="checkbox" checked={g.role === "close_plan"} onChange={(e) => set((d) => { d.forEach((x) => { if (x.role === "close_plan") delete x.role; }); if (e.target.checked) d[i]!.role = "close_plan"; })} /> Close plan gate
+                  </label>}
+                  {middle && i > 1 && <button className="link" onClick={() => set((d) => { d.splice(i - 1, 0, d.splice(i, 1)[0]!); })}>Move up</button>}
+                  {middle && i < gates.length - 2 && <button className="link" onClick={() => set((d) => { d.splice(i + 1, 0, d.splice(i, 1)[0]!); })}>Move down</button>}
+                  {g.role !== "won" && <button className="link" onClick={() => set((d) => { const key = `gate_${Date.now().toString(36)}`;
+                    d.splice(i + 1, 0, { key, label: "New gate", meaning: "", requires: { kind: "verified", question: "criteria" }, core: false }); })}>Add a gate after this</button>}
+                  {!fixed && <button className="link" onClick={() => set((d) => { d.splice(i, 1); })}>Remove</button>}
+                </div>
+              </>
+            ) : (
+              <>
+                <b>{g.label}</b><p>{g.meaning}</p>
+                {g.role !== "start" && <span className="req">{reqText(g.requires)}</span>}
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function CoreRules() {
   return (
     <section className="panel">
-      <h2>Journey gates</h2>
-      <p className="mute small">A deal sits at the first gate the buyer hasn't cleared. Every gate after Target needs something the buyer verified. The seven core gates stay in order; you can add gates between them.</p>
-      <ol className="gate-edit">
-        {doc.gates.map((g: GateDef, i) => {
-          const conds = toConds(g.requires);
-          const core = REQUIRED_GATES.includes(g.key);
-          return (
-            <li key={g.key}>
-              <div className="gnum">Gate {i + 1}{core ? "" : " · added"}</div>
-              {editing ? (
-                <>
-                  <input aria-label={`Gate ${i + 1} name`} value={g.label} onChange={(e) => edit((d) => { d.gates[i]!.label = e.target.value; })} />
-                  <input aria-label={`Gate ${i + 1} meaning`} value={g.meaning} onChange={(e) => edit((d) => { d.gates[i]!.meaning = e.target.value; })} />
-                  {g.key === "target" ? <p className="mute small">Always cleared.</p> : conds === null ? <p className="mute small">{reqText(g.requires)} (edit in code)</p> : (
-                    <div className="conds">
-                      {conds.map((c, j) => (
-                        <span key={j} className="cond">
-                          {c.kind === "fact" ? FACTS[c.fact] : (
-                            <>
-                              <select aria-label="Question" value={c.question} onChange={(e) => setReq(i, conds.map((x, k) => (k === j ? { ...(x as Cond & { question: string }), question: e.target.value } : x)))}>
-                                {QUESTIONS.map((q) => <option key={q.key} value={q.key}>{q.label}</option>)}
-                              </select>
-                              <select aria-label="How sure" value={c.kind} onChange={(e) => setReq(i, conds.map((x, k) => (k === j ? { ...(x as Cond & { question: string }), kind: e.target.value as "verified" } : x)))}>
-                                <option value="verified">verified by the buyer</option><option value="verified_or_claimed">at least claimed</option>
-                              </select>
-                            </>
-                          )}
-                          <button className="link" aria-label="Remove condition" onClick={() => setReq(i, conds.filter((_, k) => k !== j))}>×</button>
-                        </span>
-                      ))}
-                      <select aria-label="Add a condition" value="" onChange={(e) => { const v = e.target.value; if (!v) return;
-                        setReq(i, [...conds, v.startsWith("fact:") ? { kind: "fact", fact: v.slice(5) as keyof typeof FACTS } : { kind: "verified", question: v }]); }}>
-                        <option value="">Add a condition…</option>
-                        {QUESTIONS.map((q) => <option key={q.key} value={q.key}>{q.label}</option>)}
-                        {Object.entries(FACTS).map(([k, l]) => <option key={k} value={`fact:${k}`}>{l}</option>)}
-                      </select>
-                    </div>
-                  )}
-                  <div className="row-ctl">
-                    {g.key !== "close" && <button className="link" onClick={() => edit((d) => { const key = `gate_${Date.now().toString(36)}`;
-                      d.gates.splice(i + 1, 0, { key, label: "New gate", meaning: "", requires: { kind: "verified", question: "criteria" }, core: false }); })}>Add a gate after this</button>}
-                    {!core && <button className="link" onClick={() => edit((d) => { d.gates.splice(i, 1); })}>Remove</button>}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <b>{g.label}</b><p>{g.meaning}</p>
-                  {g.key !== "target" && <span className="req">{reqText(g.requires)}</span>}
-                </>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+      <h2>Core rules</h2>
+      <p className="mute small">Verity's rules of truth. Every journey follows them: the default one, every template, and each customer's own. They are checked in code and by SHACL, and change only with a Verity release.</p>
+      <ul className="rules">{CORE_RULES.map((r) => <li key={r}>{r}</li>)}</ul>
+    </section>
+  );
+}
+
+function Gates({ doc, editing, edit }: EditProps) {
+  return (
+    <section className="panel">
+      <h2>Default journey</h2>
+      <p className="mute small">What every customer runs on until they pick a template or build their own. A deal sits at the first gate the buyer hasn't cleared. Gates carry roles the code relies on (Start, Close plan, Won), so names and definitions are free to change.</p>
+      <JourneyGates gates={doc.gates} editing={editing} set={(f) => edit((d) => f(d.gates))} />
+    </section>
+  );
+}
+
+function Templates({ doc, editing, edit }: EditProps) {
+  const list = doc.templates ?? [];
+  const [pick, setPick] = useState(0);
+  const t = list[Math.min(pick, list.length - 1)];
+  const i = list.indexOf(t!);
+  return (
+    <section className="panel">
+      <h2>Journey templates</h2>
+      <p className="mute small">Starting points customers can copy and change in their own Verity, within the core rules.</p>
+      <div className="tabs">
+        {list.map((x, k) => <button key={x.key} className={k === i ? "on" : ""} onClick={() => setPick(k)}>{x.label || x.key}</button>)}
+        {editing && <button className="link" onClick={() => { edit((d) => { (d.templates ??= []).push({ key: `template_${Date.now().toString(36)}`, label: "New template", description: "", gates: structuredClone(d.gates) }); }); setPick(list.length); }}>Add a template</button>}
+      </div>
+      {!t ? <p className="mute small">No templates in this version.</p> : (
+        <>
+          {editing ? (
+            <div className="tmeta">
+              <input aria-label="Template name" value={t.label} onChange={(e) => edit((d) => { d.templates![i]!.label = e.target.value; })} />
+              <input aria-label="Template description" value={t.description} onChange={(e) => edit((d) => { d.templates![i]!.description = e.target.value; })} />
+              <button className="link" onClick={() => { edit((d) => { d.templates!.splice(i, 1); }); setPick(0); }}>Remove template</button>
+            </div>
+          ) : <p>{t.description}</p>}
+          <JourneyGates gates={t.gates} editing={editing} set={(f) => edit((d) => f(d.templates![i]!.gates))} />
+        </>
+      )}
     </section>
   );
 }

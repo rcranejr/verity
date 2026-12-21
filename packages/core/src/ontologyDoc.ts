@@ -1,9 +1,9 @@
-import { QUESTION_KEYS } from "./dealTruth.js";
 import { DEFAULT_WEIGHTS, type ScoreWeights } from "./truthScore.js";
 import {
-  CONCEPTS, JOURNEY_GATES, ONTOLOGY_VERSION, PULSE_PARTS, TRUTH_WEIGHT_BOUNDS, needsBuyerProof,
-  type GateDef, type PulsePartDef, type Range, type Requirement,
+  CONCEPTS, JOURNEY_GATES, ONTOLOGY_VERSION, PULSE_PARTS, TRUTH_WEIGHT_BOUNDS,
+  type GateDef, type PulsePartDef, type Range,
 } from "./ontology.js";
+import { BUILT_IN_TEMPLATES, journeyProblems, withRoles, type JourneyTemplate } from "./journey.js";
 
 /**
  * The ontology as data. Verity staff edit a draft of this document in the Verity Console, check it, and publish it
@@ -16,15 +16,16 @@ export interface OntologyDoc {
   version: string;
   concepts: OntologyConcept[];
   relations: OntologyRelation[];
+  /** The default journey: what a customer runs on until they pick a template or build their own. */
   gates: GateDef[];
+  /** Other starting journeys Verity publishes. Customers copy one and change it within the core rules. */
+  templates?: JourneyTemplate[];
   truthWeights: { defaults: ScoreWeights; bounds: Record<keyof ScoreWeights, Range> };
   pulseParts: PulsePartDef[];
 }
 
 /** Concepts the code depends on: they can be renamed and redescribed, never removed. */
 export const REQUIRED_CONCEPTS = ["account", "deal", "stakeholder", "evidence", "question", "gate", "promise", "signal", "pulse", "proposal", "customer"];
-/** Gates the code depends on, in this order. Verity can rename them, change what clears them and add gates between them. */
-export const REQUIRED_GATES = JOURNEY_GATES.map((g) => g.key);
 /** Outer limits no ontology version may cross, whatever staff set. */
 const HARD_LIMITS: Record<keyof ScoreWeights, Range> = { verified: [1, 1], claimed: [0, 0.75], contradicted: [-1, 0], halfLifeDays: [1, 365], recencyFloor: [0, 1] };
 const PULSE_KEYS = PULSE_PARTS.map((p) => p.key);
@@ -51,24 +52,13 @@ export function builtInOntology(): OntologyDoc {
     concepts: CONCEPTS.map((c) => ({ ...c })),
     relations: BUILT_IN_RELATIONS,
     gates: JOURNEY_GATES,
+    templates: BUILT_IN_TEMPLATES,
     truthWeights: { defaults: DEFAULT_WEIGHTS, bounds: TRUTH_WEIGHT_BOUNDS },
     pulseParts: PULSE_PARTS,
   });
 }
 
 const KEY = /^[a-z][a-z0-9_]{1,39}$/;
-
-function requirementProblems(req: Requirement, where: string): string[] {
-  switch (req?.kind) {
-    case "always": return [];
-    case "verified": case "verified_or_claimed":
-      return (QUESTION_KEYS as string[]).includes(req.question) ? [] : [`${where}: "${req.question}" is not a Deal Truth question.`];
-    case "fact": return ["buyerEvidence", "proposalSent", "isWon"].includes(req.fact) ? [] : [`${where}: "${req.fact}" is not a deal fact.`];
-    case "all": case "any":
-      return Array.isArray(req.of) && req.of.length ? req.of.flatMap((r) => requirementProblems(r, where)) : [`${where}: "${req.kind}" needs at least one requirement.`];
-    default: return [`${where}: unknown requirement.`];
-  }
-}
 
 /** Everything wrong with an ontology document, in plain English. An empty list means it can be published. */
 export function validateOntology(doc: OntologyDoc): string[] {
@@ -90,22 +80,17 @@ export function validateOntology(doc: OntologyDoc): string[] {
     if (!r.label?.trim()) p.push(`A relationship from "${r.from}" to "${r.to}" needs a label.`);
   }
 
-  // Gates: required ones present and in order, Target first, Close last, every other gate needs buyer proof
-  const gateKeys = (doc.gates ?? []).map((g) => g.key);
-  if (new Set(gateKeys).size !== gateKeys.length) p.push("Two gates share a key.");
-  const order = REQUIRED_GATES.map((k) => gateKeys.indexOf(k));
-  REQUIRED_GATES.forEach((k, i) => { if (order[i] === -1) p.push(`Gate "${k}" is used by Verity's code and can't be removed.`); });
-  if (order.every((i) => i >= 0) && order.some((v, i) => i > 0 && v < order[i - 1]!)) p.push("The core gates must stay in their order.");
-  if (gateKeys[0] !== "target") p.push("Target must be the first gate.");
-  if (gateKeys[gateKeys.length - 1] !== "close") p.push("Close must be the last gate.");
-  for (const g of doc.gates ?? []) {
-    if (!KEY.test(g.key)) p.push(`Gate key "${g.key}" must be lowercase letters, numbers and underscores.`);
-    if (!g.label?.trim()) p.push(`Gate "${g.key}" needs a label.`);
-    const reqP = requirementProblems(g.requires, `Gate "${g.label || g.key}"`);
-    p.push(...reqP);
-    if (!reqP.length && g.key !== "target" && g.key !== "close" && !needsBuyerProof(g.requires))
-      p.push(`Gate "${g.label}" must need something the buyer verified.`);
+  // Journeys: the default one and every template must follow the core rules.
+  p.push(...journeyProblems(withRoles(doc.gates ?? [])).map((x) => `Default journey: ${x}`));
+  const tkeys = new Set<string>();
+  for (const t of doc.templates ?? []) {
+    if (!KEY.test(t.key ?? "")) p.push(`Template key "${t.key}" must be lowercase letters, numbers and underscores.`);
+    if (tkeys.has(t.key) || t.key === "default") p.push(`Template "${t.key}" appears twice.`);
+    tkeys.add(t.key);
+    if (!t.label?.trim()) p.push(`Template "${t.key}" needs a name.`);
+    p.push(...journeyProblems(t.gates ?? []).map((x) => `Template "${t.label || t.key}": ${x}`));
   }
+  if ((doc.templates ?? []).length > 12) p.push("At most 12 templates.");
 
   // Truth weights
   const tw = doc.truthWeights;
@@ -166,6 +151,9 @@ export function diffOntology(a: OntologyDoc, b: OntologyDoc): string[] {
   }
   for (const [k, g] of ag) if (!bg.has(k)) out.push(`Removed gate ${g.label}`);
   if (JSON.stringify(a.gates.map((g) => g.key)) !== JSON.stringify(b.gates.map((g) => g.key)) && [...bg.keys()].every((k) => ag.has(k))) out.push("Reordered gates");
+  const at = new Map((a.templates ?? []).map((t) => [t.key, t])), bt = new Map((b.templates ?? []).map((t) => [t.key, t]));
+  for (const [k, t] of bt) { const o = at.get(k); if (!o) out.push(`Added template ${t.label}`); else if (!same(o, t)) out.push(`Changed template ${t.label}`); }
+  for (const [k, t] of at) if (!bt.has(k)) out.push(`Removed template ${t.label}`);
   if (!same(a.truthWeights, b.truthWeights)) out.push("Changed Deal Truth weights or ranges");
   if (!same(a.pulseParts, b.pulseParts)) out.push("Changed pulse weights or ranges");
   return out;

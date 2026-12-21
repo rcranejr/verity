@@ -3,7 +3,7 @@ import { SignJWT, jwtVerify } from "jose";
 import type pg from "pg";
 import { z } from "zod";
 import {
-  FEATURE_KEYS, PLAN_KEYS, TENANT_STATUSES, builtInOntology, diffOntology, effectiveFeatures, nextVersion, ontologyJsonLd, ontologyTurtle,
+  FEATURE_KEYS, PLAN_KEYS, TENANT_STATUSES, builtInOntology, diffOntology, effectiveFeatures, nextVersion, ontologyJsonLd, ontologyTurtle, withRoles, BUILT_IN_TEMPLATES,
   truthWeightImpact, validateOntology, type OntologyDoc,
 } from "@verity/core";
 import { createAccessGate } from "./app.js";
@@ -129,8 +129,10 @@ export const consoleRoutes: FastifyPluginAsync<ConsoleConfig> = async (app, cfg)
 
     // ---------------------------------------------------------------------------------------------- ontology
 
-    const live = async (): Promise<OntologyDoc> =>
-      (await cfg.pool.query<{ doc: OntologyDoc }>("SELECT doc FROM ontology_versions WHERE status = 'published' ORDER BY published_at DESC LIMIT 1")).rows[0]?.doc ?? builtInOntology();
+    const live = async (): Promise<OntologyDoc> => {
+      const doc = (await cfg.pool.query<{ doc: OntologyDoc }>("SELECT doc FROM ontology_versions WHERE status = 'published' ORDER BY published_at DESC LIMIT 1")).rows[0]?.doc ?? builtInOntology();
+      return { ...doc, gates: withRoles(doc.gates), templates: doc.templates ?? BUILT_IN_TEMPLATES };
+    };
     const isOwner = (req: FastifyRequest) => req.staff.role === "owner";
     /** Problems, changes against the live version, and which customers a draft would affect. */
     const review = async (doc: OntologyDoc) => {
@@ -145,10 +147,12 @@ export const consoleRoutes: FastifyPluginAsync<ConsoleConfig> = async (app, cfg)
       const pinned = (await cfg.pool.query<{ name: string; v: string }>("SELECT name, ontology_version AS v FROM tenants WHERE ontology_version IS NOT NULL ORDER BY name")).rows;
       return { version, problems, changes, impact, pinned };
     };
+    const gateSchema = z.object({ key: z.string(), label: z.string(), meaning: z.string(), requires: z.any(), core: z.boolean(), role: z.enum(["start", "close_plan", "won"]).optional() });
     const docSchema = z.object({
       version: z.string(), concepts: z.array(z.object({ key: z.string(), label: z.string(), meaning: z.string(), extensible: z.boolean() })).max(200),
       relations: z.array(z.object({ from: z.string(), to: z.string(), label: z.string() })).max(500),
-      gates: z.array(z.object({ key: z.string(), label: z.string(), meaning: z.string(), requires: z.any(), core: z.boolean() })).max(30),
+      gates: z.array(gateSchema).max(30),
+      templates: z.array(z.object({ key: z.string(), label: z.string(), description: z.string(), gates: z.array(gateSchema).max(30) })).max(12).optional(),
       truthWeights: z.object({ defaults: z.record(z.string(), z.number()), bounds: z.record(z.string(), z.tuple([z.number(), z.number()])) }),
       pulseParts: z.array(z.object({ key: z.string(), label: z.string(), weight: z.number(), bounds: z.tuple([z.number(), z.number()]) })).max(20),
     });

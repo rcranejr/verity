@@ -1012,3 +1012,47 @@ describe("account personality: moves, asks and Vertical Studio", () => {
     await admin.end();
   });
 });
+
+describe("the customer's own buyer journey", () => {
+  it("everyone reads it; only admins and RevOps change it, within the core rules, after a preview of which deals move", async () => {
+    const rep = await as("rep1"), admin = await as("admin");
+    const j = (await app.inject({ url: "/journey", headers: rep })).json();
+    expect(j).toMatchObject({ canEdit: false, journey: { kind: "default" } });
+    expect(j.templates.map((t: { key: string }) => t.key)).toEqual(["default", "transactional", "enterprise"]);
+    expect(j.coreRules.length).toBeGreaterThan(5);
+    const transactional = j.templates[1].gates;
+    expect((await app.inject({ method: "POST", url: "/journey/preview", headers: rep, payload: { gates: transactional } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "PUT", url: "/journey", headers: rep, payload: { gates: transactional } })).statusCode).toBe(403);
+
+    // A gate a rep's claim could clear breaks the core rules: previewed with the reason, refused on save.
+    const bad = structuredClone(transactional);
+    bad[1].requires = { kind: "verified_or_claimed", question: "why_change" };
+    const p = (await app.inject({ method: "POST", url: "/journey/preview", headers: admin, payload: { gates: bad } })).json();
+    expect(p.problems).toEqual(['Gate "Qualify": it must need something the buyer verified. A rep\'s claim alone can\'t clear it.']);
+    expect(p.impact).toBeNull();
+    expect((await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: bad } })).statusCode).toBe(422);
+
+    // A renamed transactional journey is fine: preview, save, and the deal's gates follow it.
+    transactional[1].label = "First real conversation";
+    const ok = (await app.inject({ method: "POST", url: "/journey/preview", headers: admin, payload: { gates: transactional, basedOn: "transactional" } })).json();
+    expect(ok.problems).toEqual([]);
+    expect(ok.impact.back + ok.impact.forward + ok.impact.unchanged).toBeGreaterThan(0);
+    const saved = await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: transactional, basedOn: "transactional", note: "Shorter cycle" } });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().version).toBe(1);
+    const after = (await app.inject({ url: "/journey", headers: rep })).json();
+    expect(after.journey).toMatchObject({ kind: "custom", version: 1, basedOn: "transactional" });
+    expect(after.history[0]).toMatchObject({ version: 1, note: "Shorter cycle", gates: 4 });
+    const g = (await app.inject({ url: `/deals/${s.deals.rep1}/gates`, headers: rep })).json();
+    expect(g.gates.map((x: { label: string }) => x.label)).toEqual(["Target", "First real conversation", "Agree terms", "Close"]);
+
+    // The database itself refuses a rep's write and any edit of a saved version.
+    await expect(withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, (db) =>
+      db.query("INSERT INTO tenant_journey_versions (tenant_id, version, gates, based_on) VALUES ($1, 99, '[]', 'x')", [s.tenantA]))).rejects.toThrow(/row-level security/);
+    await expect(withContext(pool, { tenantId: s.tenantA, userId: s.users.admin }, (db) =>
+      db.query("UPDATE tenant_journey_versions SET note = 'changed'"))).rejects.toThrow(/permission denied|permanent/);
+
+    // Back to the standard journey for the tests that follow.
+    expect((await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: j.templates[0].gates, basedOn: "default" } })).json().version).toBe(2);
+  });
+});

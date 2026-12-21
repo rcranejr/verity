@@ -250,3 +250,36 @@ tbody tr:last-child td { border-bottom: 0; }
 .journey .now .mark { background: #F59E0B; color: #fff; }
 .journey-why { margin-top: 14px; }
 .journey-why ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; color: var(--ink-2); line-height: 1.6; }
+
+/* Admin: the customer's own buyer journey */
+.okmsg { display: flex; align-items: center; gap: 8px; color: var(--green); background: var(--green-bg); padding: 10px 12px; border-radius: 9px; font-size: 14px; }
+.linkbtn { border: 0; background: none; padding: 0; font-size: 13px; color: var(--accent); font-weight: 500; cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; }
+.jgates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.jgates > li { display: flex; gap: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fff; }
+.jgates > li.role-start, .jgates > li.role-won { background: #f8fafc; }
+.jgates > li.role-close_plan { border-color: #99f6e4; }
+.jnum { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+.jbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.jtitle { display: flex; align-items: center; gap: 10px; }
+.jtitle input { font-weight: 600; flex: 1; }
+.jreq { font-size: 13px; color: var(--green); background: #f0fdfa; border-radius: 8px; padding: 4px 9px; align-self: flex-start; }
+.jconds { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.jcond { display: inline-flex; gap: 4px; align-items: center; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 9px; padding: 4px; font-size: 13px; color: var(--green); }
+.jcond select, .jconds > select { padding: 5px 8px; font-size: 13px; }
+.jcond .x { border: 0; background: none; color: var(--muted); font-size: 16px; padding: 0 4px; cursor: pointer; }
+.jctl { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 13px; color: var(--muted); }
+.jctl label { display: inline-flex; gap: 6px; align-items: center; }
+.jctl input[type=checkbox] { padding: 0; }
+.jproblems { margin: 8px 0 0; padding-left: 18px; color: var(--amber); font-size: 14px; line-height: 1.6; }
+.jimpact { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+.jimpact > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; }
+.jimpact b { font-family: var(--display); font-size: 24px; }
+.jimpact span { font-size: 13px; color: var(--muted); }
+td.back { color: var(--amber); font-weight: 600; }
+td.fwd { color: var(--green); font-weight: 600; }
+.jsave { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.jsave input { flex: 1 1 260px; }
+.jrules, .jhist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5; }
+.jrules li { display: flex; gap: 8px; align-items: flex-start; }
+.jrules svg { flex: none; margin-top: 4px; color: var(--green); }
