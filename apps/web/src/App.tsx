@@ -33,6 +33,7 @@ import { Customer, Customers } from "./pages/Customers";
 import { Proposals } from "./pages/Proposals";
 import { ProposalPage } from "./pages/Proposal";
 import { BuyerProposal } from "./pages/BuyerProposal";
+import { EvidenceReview } from "./pages/EvidenceReview";
 import { Branding } from "./pages/Branding";
 
 export function App() {
@@ -93,7 +94,7 @@ function SignedInApp() {
         <Route path="/proposals" element={<Proposals />} />
         <Route path="/proposals/:id" element={<ProposalPage />} />
         <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
-        <Route path="/coaching" element={<ComingSoon title="Manager Hub" week="11" />} />
+        <Route path="/coaching" element={<EvidenceReview />} />
         <Route path="*" element={<ComingSoon title="Page not found" />} />
       </Routes>
     </Shell>

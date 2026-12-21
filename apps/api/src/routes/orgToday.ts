@@ -13,10 +13,10 @@ const COMPANY: string[] = COMPANY_ROLES;
 const money = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : `$${Math.round(n / 1000)}K`);
 const first = (n: string) => n.split(" ")[0] ?? n;
 
-type Person = { id: string; name: string; role: string; manager_id: string | null };
+export type Person = { id: string; name: string; role: string; manager_id: string | null };
 
 /** The deals of a set of people in one quarter, each with its truth, its evidence forecast and the buyer gate it's working on. */
-async function dealsFor(db: Db, ids: string[], q: FiscalQuarter, at: Date, journey: GateDef[]) {
+export async function dealsFor(db: Db, ids: string[], q: FiscalQuarter, at: Date, journey: GateDef[]) {
   const rows = (await db.query<{ id: string; name: string; owner_id: string; amount: string; stage: string; is_closed: boolean; is_won: boolean; rep_category: string | null; close_date: string | null; entered: Date | null; buyer: boolean; sent: boolean }>(
     `SELECT d.id, d.name, d.owner_id, d.amount, d.stage, d.is_closed, d.is_won, d.rep_category, d.close_date::text AS close_date,
        (SELECT max(h.entered_at) FROM deal_stage_history h WHERE h.deal_id = d.id) AS entered,

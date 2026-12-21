@@ -227,6 +227,22 @@ export function DealRoom({ me }: { me: Me }) {
   );
 }
 
+const REVIEW: Record<string, string> = { holds: "Evidence holds", coach: "Let's talk about this one", move_call: "The call should move" };
+
+/** The latest note from the weekly evidence review, so the rep sees what their manager decided. */
+function LatestReview({ dealId }: { dealId: string }) {
+  const q = useQuery({ queryKey: ["deal-reviews", dealId], queryFn: () => api<{ outcome: string; note: string | null; reviewer: string; week: string }[]>(`/deals/${dealId}/reviews`) });
+  const r = q.data?.[0];
+  if (!r) return null;
+  return (
+    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div className="lbl">Weekly review · {r.reviewer} · week of {shortDate(r.week)}</div>
+      <div style={{ fontWeight: 600 }}>{REVIEW[r.outcome] ?? r.outcome}</div>
+      {r.note && <div style={{ fontSize: 14, lineHeight: 1.5 }}>&ldquo;{r.note}&rdquo;</div>}
+    </section>
+  );
+}
+
 function RepEntry({ dealId, onSaved }: { dealId: string; onSaved: () => void }) {
   const [questionKey, setQ] = useState("why_now");
   const [summary, setSummary] = useState("");
