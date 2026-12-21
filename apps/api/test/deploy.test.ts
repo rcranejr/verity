@@ -8,7 +8,7 @@ import { AuthError } from "../src/auth.js";
 import { APP_URL } from "../../../packages/db/test/env.js";
 
 const dist = mkdtempSync(join(tmpdir(), "verity-web-"));
-writeFileSync(join(dist, "index.html"), "<!doctype html><title>Verity</title>");
+writeFileSync(join(dist, "index.html"), "<!doctype html><title>Selverity</title>");
 const pool = createPool(APP_URL);
 const app = buildApp({
   pool, prefix: "/api", webDist: dist, accessCode: "correct horse",
@@ -23,7 +23,7 @@ describe("one deployable unit", () => {
     expect((await app.inject({ url: "/api/health" })).json()).toMatchObject({ ok: true });
     const page = await app.inject({ url: "/forecast" });
     expect(page.headers["content-type"]).toContain("text/html");
-    expect(page.body).toContain("<title>Verity</title>");
+    expect(page.body).toContain("<title>Selverity</title>");
     expect((await app.inject({ url: "/api/no-such-thing" })).statusCode).toBe(404);
     expect((await app.inject({ url: "/api/deals" })).statusCode).toBe(401);
   });

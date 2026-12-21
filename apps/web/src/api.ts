@@ -1,6 +1,6 @@
 import type { ProposalFacts, ResolvedSection } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
-/** Typed client for the Verity API. Every request carries the signed-in user's token. */
+/** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
 
 export const session = {

@@ -6,7 +6,7 @@ import { seedCustomerBook } from "./demo-customers.js";
 export const DEMO_ORG = "demo";
 
 /**
- * Creates "Demo Co": a sales team and deals matching the Verity design screens, with evidence.
+ * Creates "Demo Co": a sales team and deals matching the Selverity design screens, with evidence.
  * Close dates are set inside the current calendar quarter so the forecast always has data.
  * Users sign in (development only) with their email; their SSO subject is their email.
  * Safe to run twice: does nothing if the demo company already exists.
@@ -229,7 +229,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
 
     // Jordan's day (Today screen): three meetings in New York time, yesterday's Kestrel demo with a recap draft,
-    // and CRM updates Verity proposed from calls, each citing the line it came from.
+    // and CRM updates Selverity proposed from calls, each citing the line it came from.
     const nyParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(now);
     const np = (t: string) => Number(nyParts.find((p) => p.type === t)!.value);
     const nyOffsetHours = (Date.UTC(np("year"), np("month") - 1, np("day"), np("hour")) - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours())) / 3_600_000;
@@ -261,7 +261,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
     await db.query(
       `INSERT INTO follow_ups (tenant_id, deal_id, call_id, meeting_title, subject, body, next_steps, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [tenantId, kestrelId, kestrelCall, "yesterday's demo", "Kestrel + Verity: recap and next steps",
+      [tenantId, kestrelId, kestrelCall, "yesterday's demo", "Kestrel + Selverity: recap and next steps",
        "Hi Tom,\n\nThanks for the time yesterday. You told us store managers spend Monday mornings rebuilding the delivery schedule by hand, and that's the problem we'd solve first.\n\nWhat we agreed:\n1. I'll return your security questionnaire by Friday.\n2. I'll send pricing for 40 stores.\n3. We'll book a call with your IT lead before the steering group meets on January 12.\n\nAnything I missed, just reply here.\n\nThanks,\nJordan",
        JSON.stringify([{ text: "Return the security questionnaire", owner: "Jordan Reyes", due: "Friday" }, { text: "Send pricing for 40 stores", owner: "Jordan Reyes", due: null },
          { text: "Book a call with Kestrel's IT lead", owner: "Jordan Reyes", due: "Before Jan 12" }]), nyAt(15, 5, -1)]);

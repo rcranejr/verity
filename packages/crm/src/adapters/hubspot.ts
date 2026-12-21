@@ -43,7 +43,7 @@ export class HubSpotAdapter implements CrmAdapter {
     };
     type R = { results: { id: string; properties: Record<string, string | null> }[]; paging?: { next?: { after: string } } };
     const page = await this.call<R>("/crm/v3/objects/deals/search", { method: "POST", body: JSON.stringify(body) });
-    // Each deal's company becomes its Verity account.
+    // Each deal's company becomes its Selverity account.
     const companyOf = new Map<string, string>();
     const companyName = new Map<string, string>();
     const companyInfo = new Map<string, { industry: string | null; employees: number | null; website: string | null }>();
@@ -202,7 +202,7 @@ export class HubSpotAdapter implements CrmAdapter {
       let companyId = await find("companies", "domain", c.company.domain);
       if (!companyId) {
         companyId = await create("companies", { name: c.company.name, domain: c.company.domain,
-          description: `Made-up company created by Verity test data (${c.company.industry}).`, hubspot_owner_id: ownerId });
+          description: `Made-up company created by Selverity test data (${c.company.industry}).`, hubspot_owner_id: ownerId });
         created.companies++;
       }
       const contactIds: string[] = [];

@@ -67,7 +67,7 @@ export async function layerImpact(db: Db, live: { doc: { gates: GateDef[] } } & 
 
 /**
  * The customer's own buyer journey (layer 3). Everyone can read it; admins and RevOps change it, starting from a
- * Verity template, and every change is checked against the core rules and previewed against real deals first.
+ * Selverity template, and every change is checked against the core rules and previewed against real deals first.
  * The Claude builder will call these same routes.
  */
 /** Only admins and RevOps change the journey, by hand or with Claude. */
@@ -92,7 +92,7 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
         stageGates: savedRow?.stage_gates ?? {}, fields: savedRow?.fields ?? [],
         running: { stageGates: live.stageGates, fields: live.fields }, suggestedStageGates: suggestStageGates(stages, saved), stages, fieldConcepts: FIELD_CONCEPTS, fieldTypes: FIELD_TYPES, fieldValues: await fieldValueCounts(db),
         coreRules: [...CORE_RULES, ...LAYER_RULES], roles: GATE_ROLES,
-        templates: [{ key: "default", label: "Verity standard", description: "Verity's default journey.", gates: verityGates }, ...(doc.templates ?? [])],
+        templates: [{ key: "default", label: "Selverity standard", description: "Selverity's default journey.", gates: verityGates }, ...(doc.templates ?? [])],
         history,
       };
     }),
@@ -103,7 +103,7 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
     inContext(req, async (db) => {
       if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
       const b = body.safeParse(req.body);
-      if (!b.success) return reply.code(400).send({ error: "That isn't a journey Verity can read", details: b.error.issues });
+      if (!b.success) return reply.code(400).send({ error: "That isn't a journey Selverity can read", details: b.error.issues });
       const next: CustomerLayer = { gates: b.data.gates as GateDef[], stageGates: b.data.stageGates, fields: b.data.fields as CustomFieldDef[] };
       const live = await loadOntologyWithJourney(db);
       const counts = await fieldValueCounts(db);
@@ -116,12 +116,12 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
     inContext(req, async (db) => {
       if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
       const b = body.safeParse(req.body);
-      if (!b.success) return reply.code(400).send({ error: "That isn't a journey Verity can read", details: b.error.issues });
+      if (!b.success) return reply.code(400).send({ error: "That isn't a journey Selverity can read", details: b.error.issues });
       const next: CustomerLayer = { gates: b.data.gates as GateDef[], stageGates: b.data.stageGates, fields: b.data.fields as CustomFieldDef[] };
       const live = await loadOntologyWithJourney(db);
       const counts = await fieldValueCounts(db);
       const problems = await problemsWith(next, live.stages, counts, live.fields);
-      if (problems.length) return reply.code(422).send({ error: "This change breaks Verity's core rules", problems });
+      if (problems.length) return reply.code(422).send({ error: "This change breaks Selverity's core rules", problems });
       const impact = await layerImpact(db, live, next, counts);
       const version = (await db.query<{ v: number }>("SELECT coalesce(max(version), 0) + 1 AS v FROM tenant_journey_versions")).rows[0]!.v;
       await db.query("INSERT INTO tenant_journey_versions (tenant_id, version, gates, stage_gates, fields, based_on, note, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",

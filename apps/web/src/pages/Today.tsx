@@ -342,7 +342,7 @@ export function Today() {
             </div>
             {t.crmUpdates.length === 0 ? <div className="empty">Nothing to approve. Your CRM is up to date.</div> : (
               <>
-                <div className="note" style={{ marginBottom: 8 }}>Verity filled these from your calls. Each one shows the line it came from. Approving changes the deal here and writes it back to your CRM.</div>
+                <div className="note" style={{ marginBottom: 8 }}>Selverity filled these from your calls. Each one shows the line it came from. Approving changes the deal here and writes it back to your CRM.</div>
                 {t.crmUpdates.map((u, i) => (
                   <div key={u.id} style={{ display: "flex", gap: 14, alignItems: "flex-start", padding: "12px 0", borderTop: i ? "1px solid var(--line)" : undefined, flexWrap: "wrap" }}>
                     <div style={{ flex: "1 1 300px", minWidth: 0 }}>
@@ -387,7 +387,7 @@ export function Today() {
             </section>}
         {tab === "recaps" && <section className="card">
             <div className="card-head"><h2>Recap drafts</h2></div>
-            {t.followUps.length === 0 ? <div className="note">No drafts waiting. Verity drafts a recap after each call you import.</div> : t.followUps.map((f, i) => (
+            {t.followUps.length === 0 ? <div className="note">No drafts waiting. Selverity drafts a recap after each call you import.</div> : t.followUps.map((f, i) => (
               <Link key={f.id} to={`/follow-ups/${f.id}`} style={{ display: "block", padding: "10px 0", borderTop: i ? "1px solid var(--line)" : undefined, color: "var(--ink)" }}>
                 <div style={{ fontWeight: 600, fontSize: 14 }}>{f.subject}</div>
                 <div className="note">{f.dealName} · from {f.meetingTitle}</div>
@@ -402,7 +402,7 @@ export function Today() {
                   {m.take.map((d) => <option key={d.dealId} value={d.dealId}>{d.name} · {moneyK(d.amount)}</option>)}
                 </select>
               </div>
-              {!take ? <div className="note">Pick a deal you want to count on. Verity shows the buyer answers it still needs, and what each one adds.</div> : (
+              {!take ? <div className="note">Pick a deal you want to count on. Selverity shows the buyer answers it still needs, and what each one adds.</div> : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {take.commitNeeds.length > 0 && <div style={{ fontSize: 14 }}>To count as <b>Commit</b>, the buyer has to confirm the close plan:</div>}
                   {[...take.commitNeeds, ...take.alsoOpen].map((n) => (

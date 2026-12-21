@@ -64,7 +64,7 @@ function coaching(deals: Deal[], people: Person[], journey: GateDef[]) {
     const rep = nameOf(d.ownerId);
     if (d.call === "commit" && d.evidence !== "commit")
       out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${first(rep)} has ${d.name} in Commit, but the buyer hasn\u2019t confirmed the close plan.`,
-        why: `Proof ${d.truth}%. Verity counts it as ${d.evidence === "best_case" ? "Best case" : "Pipeline"}.`, ask: `Who signs at ${d.name}, in what order, and how do we know?` });
+        why: `Proof ${d.truth}%. Selverity counts it as ${d.evidence === "best_case" ? "Best case" : "Pipeline"}.`, ask: `Who signs at ${d.name}, in what order, and how do we know?` });
     else if (d.daysInStage !== null && d.daysInStage >= 30 && d.gate >= 3 && d.gate < journey.length)
       out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${d.name} has been at \u201c${journey[d.gate - 1]!.label}\u201d for ${d.daysInStage} days.`,
         why: `${first(rep)}\u2019s deal, proof ${d.truth}%.`, ask: `What would the buyer at ${d.name} have to say for this to move this week?` });

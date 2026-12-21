@@ -179,7 +179,7 @@ export function DealRoom({ me }: { me: Me }) {
                   <div><div className="lbl">The record shows</div><div style={{ fontSize: 14, marginTop: 4 }}>{c.record ? <>{c.record.quote ? <>&ldquo;{c.record.quote}&rdquo;</> : c.record.summary} <span className="note">({c.record.speaker ?? c.record.source_type})</span></> : "No buyer has said anything about this yet."}</div></div>
                 </div>
               ))}
-              <div className="note" style={{ marginTop: 8 }}>Verity doesn't judge intent. It flags entries it can't trace to the buyer, so the rep can confirm them or use the buyer's own words.</div>
+              <div className="note" style={{ marginTop: 8 }}>Selverity doesn't judge intent. It flags entries it can't trace to the buyer, so the rep can confirm them or use the buyer's own words.</div>
             </section>
           )}
         </div>
@@ -297,7 +297,7 @@ function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: (
   return (
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <h2>Call transcripts</h2>
-      <div className="note">Upload a transcript file (.vtt) from Zoom, Teams or Meet. Verity adds the buyer's words as evidence.</div>
+      <div className="note">Upload a transcript file (.vtt) from Zoom, Teams or Meet. Selverity adds the buyer's words as evidence.</div>
       <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source"><option value="zoom">Zoom</option><option value="teams">Teams</option><option value="meet">Google Meet</option></select>
       <label className="btn" style={{ justifyContent: "center", borderStyle: "dashed", padding: 16 }}>
         <Icon name="upload" />{file ? file.name : "Choose a .vtt file"}

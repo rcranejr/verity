@@ -1,4 +1,4 @@
-/* Verity Console: same brand as the app (navy, teal, Space Grotesk + Inter), with a teal staff bar so it never passes for the customer app. */
+/* Selverity Console: same brand as the app (navy, teal, Space Grotesk + Inter), with a teal staff bar so it never passes for the customer app. */
 :root {
   --ink: #0f172a; --mute: #64748b; --line: #e2e8f0; --bg: #f8fafc; --card: #fff;
   --navy: #0f2a4a; --teal: #14b8a6; --teal-ink: #0f766e; --teal-bg: #ccfbf1; --amber: #92400e; --amber-bg: #fef3c7; --red: #b91c1c; --red-bg: #fee2e2;
@@ -16,10 +16,10 @@ h2 { font-size: 17px; margin-bottom: 10px; }
 .mute { color: var(--mute); } .small { font-size: 13px; }
 .error { color: var(--red); background: var(--red-bg); padding: 10px 12px; border-radius: 9px; }
 .note { background: var(--amber-bg); color: var(--amber); padding: 10px 12px; border-radius: 9px; margin: 0; }
-.brand { font-family: var(--display); font-weight: 700; font-size: 22px; color: #fff; }
-.brand span { color: var(--teal); }
-.brand small { font-family: Inter, sans-serif; font-weight: 600; font-size: 12px; color: var(--navy); background: var(--teal); padding: 2px 8px; border-radius: 6px; vertical-align: 3px; margin-left: 6px; }
-.brand.big { color: var(--navy); font-size: 34px; }
+.brand { display: flex; align-items: center; }
+.brand img { display: block; width: 122px; }
+.brand small { font-family: Inter, sans-serif; font-weight: 600; font-size: 12px; color: var(--navy); background: var(--teal); padding: 2px 8px; border-radius: 6px; margin-left: 10px; }
+.brand.big img { width: 190px; }
 
 .frame header { background: var(--navy); border-bottom: 4px solid var(--teal); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 12px max(4vw, 16px); }
 .frame nav { display: flex; gap: 4px; flex-wrap: wrap; }

@@ -47,7 +47,7 @@ export async function send(deps: NotifyDeps, to: Channels, m: Message): Promise<
     } catch (e) { failed.push(`${name}: ${(e as Error).message}`); }
   };
   if (to.slackWebhook && !webhookProblem("slack", to.slackWebhook)) {
-    const text = [`*${m.title}*`, ...m.lines, ...(url ? [`<${url}|Open in Verity>`] : [])].join("\n");
+    const text = [`*${m.title}*`, ...m.lines, ...(url ? [`<${url}|Open in Selverity>`] : [])].join("\n");
     await post("slack", to.slackWebhook, { text });
   }
   if (to.teamsWebhook && !webhookProblem("teams", to.teamsWebhook)) {
@@ -56,12 +56,12 @@ export async function send(deps: NotifyDeps, to: Channels, m: Message): Promise<
       attachments: [{ contentType: "application/vnd.microsoft.card.adaptive", content: {
         type: "AdaptiveCard", version: "1.4", $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
         body: [{ type: "TextBlock", text: m.title, weight: "Bolder", wrap: true }, ...m.lines.map((l) => ({ type: "TextBlock", text: l, wrap: true, spacing: "Small" }))],
-        actions: url ? [{ type: "Action.OpenUrl", title: "Open in Verity", url }] : [],
+        actions: url ? [{ type: "Action.OpenUrl", title: "Open in Selverity", url }] : [],
       } }],
     });
   }
   if (to.email && deps.email) {
-    const html = `<p><strong>${esc(m.title)}</strong></p>${m.lines.map((l) => `<p>${esc(l)}</p>`).join("")}${url ? `<p><a href="${url}">Open in Verity</a></p>` : ""}`;
+    const html = `<p><strong>${esc(m.title)}</strong></p>${m.lines.map((l) => `<p>${esc(l)}</p>`).join("")}${url ? `<p><a href="${url}">Open in Selverity</a></p>` : ""}`;
     await post("email", "https://api.resend.com/emails", { from: deps.email.from, to: [to.email], subject: m.title, html, text: [m.title, ...m.lines, url ?? ""].join("\n\n") },
       { authorization: `Bearer ${deps.email.apiKey}` });
   }

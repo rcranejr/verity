@@ -1,4 +1,4 @@
-# Connect Verity to HubSpot (OAuth)
+# Connect Selverity to HubSpot (OAuth)
 
 This replaces the earlier single-token test app. OAuth is how every customer will connect, so it's built once, now.
 Use your **personal** HubSpot developer account and its **developer test account** only. Never your employer's HubSpot.
@@ -8,7 +8,7 @@ Use your **personal** HubSpot developer account and its **developer test account
 In your developer test account (not the developer account itself):
 - Create 3 to 5 **companies** (made-up names).
 - Create 4 to 8 **deals** on those companies, spread across stages, with amounts and close dates this quarter and next.
-- Make yourself the **deal owner** on them. Your HubSpot login email is how Verity matches deals to you.
+- Make yourself the **deal owner** on them. Your HubSpot login email is how Selverity matches deals to you.
 - Optional: log a call, an email and a meeting on a deal, so Activity shows up.
 
 ## 2. Upload the app (5 minutes)
@@ -27,7 +27,7 @@ Before uploading, the app file must list **your** Render address (from the Rende
 ## 3. Allow your test account (2 minutes)
 
 In HubSpot: Development > Projects > **Verity** > the app > **Distribution**. Make sure your developer test account can install it.
-Don't click Install here. Verity starts the install from its own "Connect HubSpot" button.
+Don't click Install here. Selverity starts the install from its own "Connect HubSpot" button.
 
 ## 4. Give Render the app's credentials (3 minutes)
 
@@ -46,26 +46,26 @@ Save. Render redeploys by itself (2 to 4 minutes). **Never paste the client secr
 
 ## 5. Connect
 
-1. Open Verity, enter the access code, pick the **sandbox company** at the top, and sign in with your HubSpot email.
+1. Open Selverity, enter the access code, pick the **sandbox company** at the top, and sign in with your HubSpot email.
 2. In the menu: **CRM connection** > **Connect HubSpot**. HubSpot asks you to pick an account: choose your **test account**, then approve.
-3. You land back on Verity. The first sync runs (under a minute). Then:
-   - **Stage mapping**: check each HubSpot stage counts as the right Verity stage, then **Save mapping** and **Sync now**.
+3. You land back on Selverity. The first sync runs (under a minute). Then:
+   - **Stage mapping**: check each HubSpot stage counts as the right Selverity stage, then **Save mapping** and **Sync now**.
    - **People in the CRM**: add anyone else who owns deals, then **Sync now**.
 4. Open **Deals**, **Today** and **Forecast** to see your HubSpot data.
 
-## What Verity can do in your HubSpot
+## What Selverity can do in your HubSpot
 
 | Permission | Why |
 | --- | --- |
 | Read deals, companies, contacts, owners | Sync deals and accounts, and match deals to people |
 | Read emails, calls, meetings | Count activity behind each deal (calls and meetings come through the contacts permission) |
-| Update deals | Write back close date, stage, amount and next step, **only** after the deal owner approves in Verity |
+| Update deals | Write back close date, stage, amount and next step, **only** after the deal owner approves in Selverity |
 | Read products (optional) | Quoting, later |
 
 ## Fill my test CRM (staging only)
 
 On staging, in the sandbox company, the HubSpot card has a **Fill my test CRM** button. It creates 6 made-up companies with buying teams
 and about 8 deals across your stages, owned by you, then syncs. It needs two extra permissions (create companies and contacts) that
-Verity only asks for on staging, from the sandbox company: real customers are never asked for them.
+Selverity only asks for on staging, from the sandbox company: real customers are never asked for them.
 
-To revoke: **Disconnect** in Verity (deletes the stored tokens), and uninstall the app in HubSpot.
+To revoke: **Disconnect** in Selverity (deletes the stored tokens), and uninstall the app in HubSpot.

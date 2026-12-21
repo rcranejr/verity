@@ -63,7 +63,7 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         vision: plan?.vision ? { score: plan.vision.score, reasons: plan.vision.reasons } : null,
         velocity: deal.is_closed ? null : computeVelocity(deal.stage, entered, bench),
       };
-      // Everything else in Verity that touches this deal: forecast categories, meetings, CRM updates and recap drafts.
+      // Everything else in Selverity that touches this deal: forecast categories, meetings, CRM updates and recap drafts.
       const stages = (await db.query<{ stages: StageConfig[] }>("SELECT stages FROM tenant_settings")).rows[0]!.stages;
       const fd = { id: deal.id, amount: Number(deal.amount), stage: deal.stage, isClosed: deal.is_closed, isWon: deal.is_won, truthScore: truth.score,
         closePlanVerified: truth.questions.find((q) => q.key === "process")?.status === "verified" };

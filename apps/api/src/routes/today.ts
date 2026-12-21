@@ -227,7 +227,7 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
     }),
   );
 
-  /** Approve CRM updates: the deal changes in Verity now, and the CRM sync writes it back. Only the deal's owner can approve. */
+  /** Approve CRM updates: the deal changes in Selverity now, and the CRM sync writes it back. Only the deal's owner can approve. */
   app.post("/crm-updates/approve", async (req, reply) => {
     const result = await inContext(req, async (db) => {
       const b = decide.safeParse(req.body);
@@ -322,7 +322,7 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
     }),
   );
 
-  /** Edit a recap draft, or mark it sent or dismissed. Verity doesn't send email itself; the rep sends it from their own mail. */
+  /** Edit a recap draft, or mark it sent or dismissed. Selverity doesn't send email itself; the rep sends it from their own mail. */
   app.patch<{ Params: { id: string } }>("/follow-ups/:id", (req, reply) =>
     inContext(req, async (db) => {
       const b = draftEdit.safeParse(req.body);

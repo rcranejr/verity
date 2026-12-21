@@ -1,4 +1,4 @@
-/* Verity design tokens, from the design canvas. */
+/* Selverity design tokens, from the design canvas. */
 :root {
   --ink: #0a1d33; --ink-2: #334155; --muted: #64748b; --line: #e2e8f0; --line-soft: #f1f5f9;
   --bg: #f8fafc; --card: #fff; --accent: #0f2a4a; --accent-2: #2dd4bf; --accent-soft: #eef3f9; --accent-ink: #0a1d33;
@@ -18,8 +18,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-2); 
 /* Frame */
 .shell { min-height: 100vh; display: flex; flex-wrap: wrap; }
 .nav { flex: 1 1 232px; max-width: 248px; background: linear-gradient(180deg, #0a1d33 0%, #0f2a4a 100%); padding: 22px 14px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; height: 100vh; }
-.nav .logo { font-family: var(--display); font-size: 24px; font-weight: 700; color: #fff; padding: 2px 12px 22px; letter-spacing: -.01em; }
-.nav .logo span { color: var(--accent-2); }
+.nav .logo { display: block; width: 132px; height: auto; margin: 4px 12px 22px; }
 .nav .section { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #7fa1c9; padding: 14px 12px 6px; }
 .nav a { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 9px; color: #cbd5e1; font-size: 14px; font-weight: 500; }
 .nav a svg { opacity: .8; flex-shrink: 0; }

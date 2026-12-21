@@ -1,4 +1,4 @@
-# Connect Verity to your HubSpot test account
+# Connect Selverity to your HubSpot test account
 
 **Replaced by `../hubspot-oauth/SETUP.md`.** This older single-token app is no longer used; you can delete it in HubSpot.
 It never touches any other HubSpot account. Takes about 15 minutes, once.
@@ -39,10 +39,10 @@ This is for building and testing. Real customers will connect with a "Connect Hu
    Install it into your **developer test account**.
 
 6. **Copy the access token to your password manager.**
-   On the app's **Auth** tab, copy the static access token and save it in your password manager as "Verity HubSpot test token".
+   On the app's **Auth** tab, copy the static access token and save it in your password manager as "Selverity HubSpot test token".
    **Do not paste it into chat, email or any file in this repository.** It goes into the secure vault when the cloud is set up.
 
-## What Verity can do with this token
+## What Selverity can do with this token
 
 | Permission | Why |
 | --- | --- |

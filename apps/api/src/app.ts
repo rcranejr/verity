@@ -61,7 +61,7 @@ export interface AppDeps {
   crm?: CrmConfig;
   capture?: CaptureDeps;  // calendar, email and Zoom capture (per-person OAuth)       // CRM connections (OAuth app credentials and the token encryption key)
   orgs?: { id: string; name: string }[]; // companies the demo sign-in can open (staging)
-  console?: ConsoleConfig; // Verity Console for Verity staff; absent = turned off
+  console?: ConsoleConfig; // Selverity Console for Selverity staff; absent = turned off
   consoleDist?: string;    // folder with the built Console app, served at /console
   notify?: NotifyDeps;     // sending buyer moments and digests to Slack, Teams and email; absent = bell only
 }
@@ -151,7 +151,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           const isDemo = (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0;
           // A demo built before the latest features is missing their data; the app offers to rebuild it.
           const outdated = isDemo && (await db.query<{ v: boolean }>("SELECT demo_outdated() AS v")).rows[0]!.v;
-          // What this customer's plan (and any switch Verity staff set in the Console) turns on.
+          // What this customer's plan (and any switch Selverity staff set in the Console) turns on.
           const plan = (await db.query<{ plan: string }>("SELECT plan FROM tenants WHERE id = app_tenant_id()")).rows[0]?.plan ?? "starter";
           const overrides = Object.fromEntries((await db.query<{ feature: string; enabled: boolean }>("SELECT feature, enabled FROM tenant_feature_overrides")).rows.map((r) => [r.feature, r.enabled]));
           return { ...me, features: effectiveFeatures(plan, overrides), demo: isDemo && deps.resetDemo ? { canRebuild: true, outdated } : null };
@@ -200,7 +200,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }, { prefix });
 
   // One deployable unit: the built web app is served from the same server, so there's one domain and no CORS.
-  // The Verity Console is a separate app for Verity staff, served from its own folder at /console.
+  // The Selverity Console is a separate app for Selverity staff, served from its own folder at /console.
   const consoleDist = deps.console && deps.consoleDist && existsSync(join(deps.consoleDist, "index.html")) ? deps.consoleDist : undefined;
   if (consoleDist) {
     app.register(fastifyStatic, { root: consoleDist, prefix: "/console/", decorateReply: false, wildcard: false,

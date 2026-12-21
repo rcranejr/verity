@@ -1,5 +1,5 @@
 /**
- * Verity's starter library of verticals: a taxonomy (sector > vertical > sub-vertical) and the traits that are
+ * Selverity's starter library of verticals: a taxonomy (sector > vertical > sub-vertical) and the traits that are
  * usual in each. Written from general industry knowledge as a starting point; each customer reviews and tunes it
  * in Vertical Studio. Installed per customer, and only adds what is missing, so a customer's own edits are kept.
  *
@@ -231,7 +231,7 @@ export async function installVerticalLibrary(db: Q, tenantId: string): Promise<{
          ON CONFLICT (tenant_id, kind, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`, [tenantId, t.kind, t.term])).rows[0]!.id;
       const added = await db.query(
         `INSERT INTO vertical_traits (tenant_id, node_id, key, kind, term_id, text, strength, min_size, max_size, rule, source, origin, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Verity starter library','base','accepted') ON CONFLICT (tenant_id, node_id, key) DO NOTHING RETURNING id`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Selverity starter library','base','accepted') ON CONFLICT (tenant_id, node_id, key) DO NOTHING RETURNING id`,
         [tenantId, ids.get(n.key), t.key, t.kind, term, t.text, t.strength ?? "usual", t.min ?? null, t.max ?? null, JSON.stringify(t.rule ?? {})]);
       traits += added.rows.length;
     }

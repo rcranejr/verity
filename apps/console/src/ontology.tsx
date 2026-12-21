@@ -62,7 +62,7 @@ export function Ontology({ staff }: { staff: Staff }) {
   const download = async (version: string, format: "jsonld" | "turtle" = "jsonld") => {
     const res = await fetch(`/api/console/ontology/${version}/${format}`, { headers: { Authorization: `Bearer ${localStorage.getItem("verity.console.token") ?? ""}` } });
     const url = URL.createObjectURL(await res.blob());
-    const a = Object.assign(document.createElement("a"), { href: url, download: `verity-ontology-${version}.${format === "turtle" ? "ttl" : "jsonld"}` });
+    const a = Object.assign(document.createElement("a"), { href: url, download: `selverity-ontology-${version}.${format === "turtle" ? "ttl" : "jsonld"}` });
     a.click(); URL.revokeObjectURL(url);
   };
 
@@ -76,7 +76,7 @@ export function Ontology({ staff }: { staff: Staff }) {
       <div className="head">
         <h1>Ontology {st.live.version}</h1>
         <p className="mute">
-          {st.builtIn ? "The built-in version from the code. Publish a draft to make your first version." : `Published ${when(latest!.publishedAt)} by ${latest!.publishedBy ?? "Verity"}.`}{" "}
+          {st.builtIn ? "The built-in version from the code. Publish a draft to make your first version." : `Published ${when(latest!.publishedAt)} by ${latest!.publishedBy ?? "Selverity"}.`}{" "}
           Every customer runs on the latest version unless you hold them on an older one from their customer page.
         </p>
         <div className="actions">
@@ -93,7 +93,7 @@ export function Ontology({ staff }: { staff: Staff }) {
           <div className="draft-head">
             <div>
               <h2>Draft: publishes as {review.version}</h2>
-              <p className="mute small">Started by {st.draft.startedBy ?? "Verity"}. Customers don't see a draft. {dirty ? "You have unsaved edits." : "Saved."}</p>
+              <p className="mute small">Started by {st.draft.startedBy ?? "Selverity"}. Customers don't see a draft. {dirty ? "You have unsaved edits." : "Saved."}</p>
             </div>
             {canEdit && (
               <div className="actions">
@@ -286,7 +286,7 @@ function CoreRules() {
   return (
     <section className="panel">
       <h2>Core rules</h2>
-      <p className="mute small">Verity's rules of evidence. Every journey follows them: the default one, every template, and each customer's own. They are checked in code and by SHACL, and change only with a Verity release.</p>
+      <p className="mute small">Selverity's rules of evidence. Every journey follows them: the default one, every template, and each customer's own. They are checked in code and by SHACL, and change only with a Selverity release.</p>
       <ul className="rules">{CORE_RULES.map((r) => <li key={r}>{r}</li>)}</ul>
     </section>
   );
@@ -310,7 +310,7 @@ function Templates({ doc, editing, edit }: EditProps) {
   return (
     <section className="panel">
       <h2>Journey templates</h2>
-      <p className="mute small">Starting points customers can copy and change in their own Verity, within the core rules.</p>
+      <p className="mute small">Starting points customers can copy and change in their own Selverity, within the core rules.</p>
       <div className="tabs">
         {list.map((x, k) => <button key={x.key} className={k === i ? "on" : ""} onClick={() => setPick(k)}>{x.label || x.key}</button>)}
         {editing && <button className="link" onClick={() => { edit((d) => { (d.templates ??= []).push({ key: `template_${Date.now().toString(36)}`, label: "New template", description: "", gates: structuredClone(d.gates) }); }); setPick(list.length); }}>Add a template</button>}

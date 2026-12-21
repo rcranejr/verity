@@ -65,7 +65,7 @@ export function AccountCockpit() {
 
       {!d.plan && (
         <section className="card" style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", background: "#f4f7fb", borderColor: "#afc5e0" }}>
-          <div style={{ flex: "1 1 360px" }}><b>No plan yet, so most of the story is blank.</b><div className="note">Verity can research {d.account.name} on the web and draft the plan from its deals and calls, with a source for every fact. Then the gauges below fill in.</div></div>
+          <div style={{ flex: "1 1 360px" }}><b>No plan yet, so most of the story is blank.</b><div className="note">Selverity can research {d.account.name} on the web and draft the plan from its deals and calls, with a source for every fact. Then the gauges below fill in.</div></div>
           <Link to={`/accounts/${id}/edit?research=1`} className="btn primary">Research and draft the plan</Link>
           <Link to={`/accounts/${id}/edit`} className="btn">Start an empty plan</Link>
         </section>

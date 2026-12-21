@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import logo from "../../../../packages/brand/selverity-white.svg";
 import { UpdateBanner } from "./UpdateBanner";
 import { Bell } from "./Bell";
 import { NavLink } from "react-router-dom";
@@ -54,7 +55,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
   return (
     <div className="shell">
       <nav className="nav" aria-label="Main">
-        <div className="logohead"><div className="logo">verity<span>.</span></div><Bell /></div>
+        <div className="logohead"><img className="logo" src={logo} alt="Selverity" /><Bell /></div>
         {SELL.filter(shows).map(link)}
         {lead.length > 0 && <div className="section">Leadership</div>}
         {lead.map(link)}

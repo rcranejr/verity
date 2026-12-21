@@ -63,7 +63,7 @@ export async function loadDealRdf(db: Db, dealId: string, statuses: Record<strin
   };
 }
 
-/** The core rules, compiled once: they change only with a Verity release. */
+/** The core rules, compiled once: they change only with a Selverity release. */
 let coreValidator: SHACLValidator | null = null;
 
 /** Checks a journey against the core rules with the SHACL engine. Returns each broken rule's message; empty means it conforms. */

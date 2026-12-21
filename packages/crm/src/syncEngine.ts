@@ -15,7 +15,7 @@ export interface SyncResult {
 }
 
 /**
- * Pulls changed deals from one CRM into Verity. Runs as the tenant's system user (an admin)
+ * Pulls changed deals from one CRM into Selverity. Runs as the tenant's system user (an admin)
  * so it can write deals for every rep, and still cannot touch any other customer's data.
  */
 export async function syncDeals(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<SyncResult> {
@@ -67,7 +67,7 @@ export async function syncDeals(db: Db, ctx: RequestContext, adapter: CrmAdapter
 
 /**
  * Pulls changed calls, emails, meetings and tasks. Activities are matched to their owner by email
- * and to a deal by the deal's CRM id; activities for deals Verity hasn't synced yet keep no deal link.
+ * and to a deal by the deal's CRM id; activities for deals Selverity hasn't synced yet keep no deal link.
  */
 export async function syncActivities(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<SyncResult> {
   const conn = (await db.query<{ id: string; activities_synced_at: Date | null }>(
@@ -104,7 +104,7 @@ export async function syncActivities(db: Db, ctx: RequestContext, adapter: CrmAd
 
 /**
  * Writes approved CRM updates back to the CRM, one deal at a time. Runs as the tenant's system user.
- * A failure is recorded on the proposal and retried on the next run; it never undoes the change in Verity.
+ * A failure is recorded on the proposal and retried on the next run; it never undoes the change in Selverity.
  */
 export async function pushApprovedUpdates(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<{ pushed: number; failed: number; errors: string[] }> {
   const mapping = ((await db.query<{ crm_field_mapping: FieldMapping }>("SELECT crm_field_mapping FROM tenant_settings")).rows[0]?.crm_field_mapping) ?? {};

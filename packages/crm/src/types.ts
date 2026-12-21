@@ -4,7 +4,7 @@ export interface CrmDeal {
   name: string;
   ownerEmail: string;
   amount: number;
-  stage: string;          // Verity stage key, after mapping
+  stage: string;          // Selverity stage key, after mapping
   closeDate: string | null;
   isClosed: boolean;
   isWon: boolean;
@@ -57,15 +57,15 @@ export interface DealFieldUpdate {
   nextStep?: string;
 }
 
-/** Per-customer mapping from CRM values to Verity values. Stored in tenant_settings.crm_field_mapping. */
+/** Per-customer mapping from CRM values to Selverity values. Stored in tenant_settings.crm_field_mapping. */
 export interface FieldMapping {
-  stages?: Record<string, string>;  // CRM stage name -> Verity stage key
+  stages?: Record<string, string>;  // CRM stage name -> Selverity stage key
   amountField?: string;             // e.g. a custom ARR field instead of Amount
 }
 
 /**
  * Every CRM is reached through this one interface. Adding Dynamics or Pipedrive later means
- * writing one new adapter, with no changes to the rest of Verity.
+ * writing one new adapter, with no changes to the rest of Selverity.
  */
 export interface CrmAdapter {
   readonly provider: "salesforce" | "hubspot";
@@ -75,7 +75,7 @@ export interface CrmAdapter {
   listOwners(): Promise<CrmOwner[]>;
   listStages(): Promise<CrmStage[]>;
   updateDealAmount(crmId: string, amount: number): Promise<void>;
-  /** Writes approved changes back. `stage` is the CRM's own stage value (already mapped back from Verity's key). */
+  /** Writes approved changes back. `stage` is the CRM's own stage value (already mapped back from Selverity's key). */
   updateDealFields(crmId: string, fields: DealFieldUpdate, mapping: FieldMapping): Promise<void>;
   /** Creates a to-do for the deal owner, linked to the deal. Optional: adapters that can't do it leave it out. */
   createTask?(t: { dealCrmId: string; subject: string; body: string; dueAt: Date }): Promise<{ crmId: string }>;

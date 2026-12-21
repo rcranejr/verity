@@ -22,7 +22,7 @@ const as = async (user: keyof Seed["users"]) => ({
     .setAudience("verity-api").setExpirationTime("5m").sign(new TextEncoder().encode(SECRET))}`,
 });
 
-// A fake HubSpot: token endpoints, plus a CRM with one deal for rep1 and an owner who isn't a Verity user yet.
+// A fake HubSpot: token endpoints, plus a CRM with one deal for rep1 and an owner who isn't a Selverity user yet.
 const fakeFetch = (async (url: string) => url.endsWith("/introspect") ? json({ hub_id: 4242, hub_domain: "rick-test.hubspot.com" })
   : json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 1800, hub_id: 4242, scopes: ["oauth", "crm.objects.deals.read"] })) as typeof fetch;
 const fakeCrm = (): CrmAdapter & { writeTestPlan: (plan: TestPlan, ownerId: string) => Promise<unknown> } => ({
@@ -49,7 +49,7 @@ beforeAll(async () => {
   await admin.connect();
   await admin.query("UPDATE tenants SET sso_org_id = 'org_' || id::text WHERE id = $1", [s.tenantA]);
   await admin.query("UPDATE users SET sso_subject = 'sso-' || id::text WHERE tenant_id = $1", [s.tenantA]);
-  await admin.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Verity system', 'admin', true)", [s.tenantA, `system+${s.tenantA}@verity.internal`]);
+  await admin.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Selverity system', 'admin', true)", [s.tenantA, `system+${s.tenantA}@verity.internal`]);
   rep1Email = (await admin.query("SELECT email FROM users WHERE id = $1", [s.users.rep1])).rows[0].email;
   await admin.end();
   pool = createPool(APP_URL);
@@ -118,7 +118,7 @@ describe("connecting HubSpot", () => {
     expect(r.json()).toEqual({ created: 1 });
   });
 
-  it("lets admins correct the stage mapping, but only to real Verity stages", async () => {
+  it("lets admins correct the stage mapping, but only to real Selverity stages", async () => {
     const st = (await app.inject({ url: "/integrations/hubspot/stages", headers: await as("admin") })).json();
     expect(st.crmStages).toHaveLength(2);
     expect((await app.inject({ method: "PUT", url: "/integrations/hubspot/stages", headers: await as("admin"), payload: { mapping: { presentationscheduled: "made_up" } } })).statusCode).toBe(400);

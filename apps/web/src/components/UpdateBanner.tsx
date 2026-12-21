@@ -18,7 +18,7 @@ export function UpdateBanner() {
   if (!stale) return null;
   return (
     <div className="card no-print" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", background: "var(--accent-soft)", borderColor: "#afc5e0" }}>
-      <b style={{ flex: "1 1 300px" }}>Verity was just updated. Reload to see the latest version.</b>
+      <b style={{ flex: "1 1 300px" }}>Selverity was just updated. Reload to see the latest version.</b>
       <button className="btn primary" onClick={() => window.location.reload()}>Reload</button>
     </div>
   );
