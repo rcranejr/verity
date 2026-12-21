@@ -1,9 +1,11 @@
 import { boundedTruthWeights, computeTruthScore, type EvidenceItem, type QuestionKey, type ScoreWeights } from "@verity/core";
 import type { Db } from "@verity/db";
+import { loadOntology } from "./ontology.js";
 
 export async function loadWeights(db: Db): Promise<ScoreWeights> {
   const row = (await db.query<{ score_weights: ScoreWeights }>("SELECT score_weights FROM tenant_settings")).rows[0];
-  return boundedTruthWeights(row?.score_weights);
+  const { truthWeights } = await loadOntology(db);
+  return boundedTruthWeights(row?.score_weights, truthWeights.bounds, truthWeights.defaults);
 }
 
 /** Truth scores for many deals at once. Only deals the user may see are returned (row-level security). */

@@ -100,3 +100,60 @@ describe("Verity Console", () => {
     expect((await app.inject({ method: "PATCH", url: `/console/tenants/${s.tenantA}`, headers: v, payload: { status: "paused" } })).statusCode).toBe(403);
   });
 });
+
+describe("ontology in the Console", () => {
+  it("a draft is checked, published as a new version, and the customer app runs on it", async () => {
+    const h = await staff(owner);
+    // no draft yet: built-in 1.0.0 is live
+    const first = (await app.inject({ url: "/console/ontology", headers: h })).json();
+    expect(first.live.version).toBe("1.0.0");
+    expect((await app.inject({ method: "POST", url: "/console/ontology/draft", headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/console/ontology/draft", headers: h })).statusCode).toBe(409);
+    const doc = first.live;
+    // A broken edit is reported, not published
+    const broken = { ...doc, gates: doc.gates.filter((g: { key: string }) => g.key !== "prove") };
+    const r1 = (await app.inject({ method: "PUT", url: "/console/ontology/draft", headers: h, payload: { doc: broken } })).json();
+    expect(r1.problems).toContain('Gate "prove" is used by Verity\'s code and can\'t be removed.');
+    expect((await app.inject({ method: "POST", url: "/console/ontology/publish", headers: h })).statusCode).toBe(400);
+    // A good edit: rename a gate, tighten the claimed range, weight sponsor higher
+    const good = structuredClone(doc);
+    good.gates.find((g: { key: string }) => g.key === "prove").label = "Prove value";
+    good.truthWeights.bounds.claimed = [0, 0.2];
+    good.truthWeights.defaults.claimed = 0.2;
+    await admin.query("UPDATE tenant_settings SET score_weights = score_weights || '{\"claimed\":0.4}' WHERE tenant_id = $1", [s.tenantA]);
+    const r2 = (await app.inject({ method: "PUT", url: "/console/ontology/draft", headers: h, payload: { doc: good, notes: "Tighter claims" } })).json();
+    expect(r2.problems).toEqual([]);
+    expect(r2.version).toBe("1.1.0");
+    const nameA = (await admin.query("SELECT name FROM tenants WHERE id = $1", [s.tenantA])).rows[0].name;
+    expect(r2.impact.find((i: { customer: string }) => i.customer === nameA).effects).toEqual(["claimed 0.4 would become 0.2"]);
+    // Viewers and support can't publish
+    expect((await app.inject({ method: "POST", url: "/console/ontology/publish", headers: await staff(viewer) })).statusCode).toBe(403);
+    const pub = await app.inject({ method: "POST", url: "/console/ontology/publish", headers: h });
+    expect(pub.json().version).toBe("1.1.0");
+    await expect(admin.query("DELETE FROM ontology_versions WHERE version = '1.1.0'")).rejects.toThrow(/permanent/);
+    // The customer app reads it
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)", [s.tenantA, s.users.admin]);
+      expect((await c.query("SELECT tenant_ontology()->>'version' AS v")).rows[0].v).toBe("1.1.0");
+      await expect(c.query("SELECT * FROM ontology_versions")).rejects.toThrow(/permission denied/);
+      await c.query("ROLLBACK");
+    } finally { c.release(); }
+    // JSON-LD export
+    const ld = await app.inject({ url: "/console/ontology/1.1.0/jsonld", headers: h });
+    expect(ld.json()["owl:versionInfo"]).toBe("1.1.0");
+  });
+
+  it("a customer can be pinned to an older version, and a rollback publishes the old rules as a new version", async () => {
+    const h = await staff(owner);
+    expect((await app.inject({ method: "PATCH", url: `/console/tenants/${s.tenantB}`, headers: h, payload: { ontologyVersion: "9.9.9" } })).statusCode).toBe(400);
+    const rb = await app.inject({ method: "POST", url: "/console/ontology/rollback", headers: h, payload: { version: "1.0.0" } });
+    expect(rb.json().version).toBe("1.2.0");
+    expect((await app.inject({ method: "PATCH", url: `/console/tenants/${s.tenantB}`, headers: h, payload: { ontologyVersion: "1.1.0" } })).statusCode).toBe(200);
+    const o = (await app.inject({ url: "/console/ontology", headers: h })).json();
+    expect(o.live.version).toBe("1.2.0");
+    expect(o.versions.map((v: { version: string }) => v.version)).toEqual(["1.2.0", "1.1.0"]);
+    expect(o.versions[1].pinned).toBe(1);
+  });
+});

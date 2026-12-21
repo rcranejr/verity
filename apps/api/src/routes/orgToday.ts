@@ -1,6 +1,7 @@
 import { COMPANY_ROLES, LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
-import { JOURNEY, evidenceCategory, fiscalQuarterOf, journeyGate, quarterBounds, type FiscalQuarter } from "@verity/core";
+import { currentGate, evidenceCategory, fiscalQuarterOf, quarterBounds, type FiscalQuarter, type GateDef } from "@verity/core";
+import { loadOntology } from "../ontology.js";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
@@ -15,7 +16,7 @@ const first = (n: string) => n.split(" ")[0] ?? n;
 type Person = { id: string; name: string; role: string; manager_id: string | null };
 
 /** The deals of a set of people in one quarter, each with its truth, its evidence forecast and the buyer gate it's working on. */
-async function dealsFor(db: Db, ids: string[], q: FiscalQuarter, at: Date) {
+async function dealsFor(db: Db, ids: string[], q: FiscalQuarter, at: Date, journey: GateDef[]) {
   const rows = (await db.query<{ id: string; name: string; owner_id: string; amount: string; stage: string; is_closed: boolean; is_won: boolean; rep_category: string | null; close_date: string | null; entered: Date | null; buyer: boolean; sent: boolean }>(
     `SELECT d.id, d.name, d.owner_id, d.amount, d.stage, d.is_closed, d.is_won, d.rep_category, d.close_date::text AS close_date,
        (SELECT max(h.entered_at) FROM deal_stage_history h WHERE h.deal_id = d.id) AS entered,
@@ -29,7 +30,7 @@ async function dealsFor(db: Db, ids: string[], q: FiscalQuarter, at: Date) {
     const amount = Number(r.amount);
     const ev = r.is_closed ? (r.is_won ? "won" : "lost") : evidenceCategory({ id: r.id, amount, stage: r.stage, isClosed: false, isWon: false, truthScore: t.score, closePlanVerified: statuses.process === "verified" });
     return { id: r.id, name: r.name, ownerId: r.owner_id, amount, isClosed: r.is_closed, isWon: r.is_won, call: r.rep_category ?? "pipeline", evidence: ev, truth: t.score, statuses,
-      gate: journeyGate({ statuses, buyerEvidence: r.buyer, proposalSent: r.sent, isWon: r.is_won }),
+      gate: currentGate({ statuses, buyerEvidence: r.buyer, proposalSent: r.sent, isWon: r.is_won }, journey),
       daysInStage: r.entered ? Math.floor((at.getTime() - new Date(r.entered).getTime()) / DAY) : null, closeDate: r.close_date };
   });
 }
@@ -46,9 +47,9 @@ function numbers(deals: Deal[]) {
 }
 
 /** Where open deals sit, by the gate the buyer hasn't cleared yet. */
-function gates(deals: Deal[]) {
+function gates(deals: Deal[], journey: GateDef[]) {
   const open = deals.filter((d) => !d.isClosed);
-  return JOURNEY.slice(1).map((name, i) => {
+  return journey.slice(1).map(({ label: name }, i) => {
     const at = open.filter((d) => d.gate === i + 2);
     const days = at.map((d) => d.daysInStage).filter((x): x is number => x !== null).sort((a, b) => a - b);
     return { gate: i + 2, name, count: at.length, amount: at.reduce((a, d) => a + d.amount, 0), medianDays: days.length ? days[Math.floor(days.length / 2)]! : null };
@@ -56,7 +57,7 @@ function gates(deals: Deal[]) {
 }
 
 /** Coaching moments: where a manager's question moves the most money, each with the question to ask. */
-function coaching(deals: Deal[], people: Person[]) {
+function coaching(deals: Deal[], people: Person[], journey: GateDef[]) {
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? "";
   const out: { repId: string; rep: string; deal: string; stake: number; title: string; why: string; ask: string }[] = [];
   for (const d of deals.filter((x) => !x.isClosed).sort((a, b) => b.amount - a.amount)) {
@@ -64,8 +65,8 @@ function coaching(deals: Deal[], people: Person[]) {
     if (d.call === "commit" && d.evidence !== "commit")
       out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${first(rep)} has ${d.name} in Commit, but the buyer hasn\u2019t confirmed the close plan.`,
         why: `Truth ${d.truth}%. Verity counts it as ${d.evidence === "best_case" ? "Best case" : "Pipeline"}.`, ask: `Who signs at ${d.name}, in what order, and how do we know?` });
-    else if (d.daysInStage !== null && d.daysInStage >= 30 && d.gate >= 3 && d.gate <= 6)
-      out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${d.name} has been at \u201c${JOURNEY[d.gate - 1]}\u201d for ${d.daysInStage} days.`,
+    else if (d.daysInStage !== null && d.daysInStage >= 30 && d.gate >= 3 && d.gate < journey.length)
+      out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${d.name} has been at \u201c${journey[d.gate - 1]!.label}\u201d for ${d.daysInStage} days.`,
         why: `${first(rep)}\u2019s deal, truth ${d.truth}%.`, ask: `What would the buyer at ${d.name} have to say for this to move this week?` });
   }
   const seen = new Set<string>();
@@ -88,7 +89,8 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
       const q = req.query.period === "next" ? next : cur;
       const sellers = people.filter((p) => p.role === "rep" || p.role === "manager" || p.role === "vp" || p.role === "cro");
       const ids = sellers.map((p) => p.id);
-      const deals = await dealsFor(db, ids, q, at);
+      const journey = (await loadOntology(db)).gates;
+      const deals = await dealsFor(db, ids, q, at, journey);
       const quota = Number((await db.query<{ v: string | null }>("SELECT sum(amount) AS v FROM quotas WHERE user_id = ANY($1::uuid[]) AND fiscal_year = $2 AND fiscal_quarter = $3",
         [people.filter((p) => p.role === "rep").map((p) => p.id), q.fiscalYear, q.quarter])).rows[0]!.v ?? 0);
       const n = numbers(deals);
@@ -143,9 +145,9 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
           teams.push({ id: m.id, name: `${first(m.name)}\u2019s team`, lead: m.name, quota: mq, call: nn.call, backed: nn.backed, coverage: nq ? Math.round((np / nq) * 10) / 10 : null, truth: nn.truth });
         }
         biggest = deals.filter((d) => !d.isClosed).sort((a, b) => b.amount - a.amount).slice(0, 5).map((d) => ({
-          id: d.id, name: d.name, owner: people.find((p) => p.id === d.ownerId)?.name ?? "", amount: d.amount, truth: d.truth, gate: JOURNEY[Math.min(7, d.gate) - 1] }));
+          id: d.id, name: d.name, owner: people.find((p) => p.id === d.ownerId)?.name ?? "", amount: d.amount, truth: d.truth, gate: journey[Math.min(journey.length, d.gate) - 1]!.label }));
       }
-      const g = gates(deals);
+      const g = gates(deals, journey);
       const worst = [...g].filter((x) => x.gate >= 3).sort((a, b) => b.amount - a.amount)[0];
       return {
         me: { name: me.name, role: me.role }, scope: company ? "company" : "team", period: req.query.period === "next" ? "next" : "q",
@@ -153,7 +155,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         headline: n.call || n.backed ? `The ${company ? "company\u2019s" : "team\u2019s"} call is ${money(n.call)}. The evidence backs ${money(n.backed)}.` : `No deals close in this quarter yet.`,
         number: { quota, ...n, gap: n.call - n.backed },
         gates: g, pattern: worst && worst.count ? { gate: worst.name, count: worst.count, amount: worst.amount } : null,
-        coach: coaching(deals, people), reps, others, approvals,
+        coach: coaching(deals, people, journey), reps, others, approvals,
         beyond: { seOpen, renewalsArr: Number(renewals.arr ?? 0), renewalsN: Number(renewals.n), expansionHanded: handed },
         teams, biggest,
       };
