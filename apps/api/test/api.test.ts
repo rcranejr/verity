@@ -7,6 +7,8 @@ import { AiGateway } from "@verity/ai";
 import { buildApp } from "../src/app.js";
 import { fiscalQuarterOf } from "@verity/core";
 import { createAuthenticator } from "../src/auth.js";
+import { notifyTick } from "../src/notify.js";
+import { buildDigest } from "../src/routes/moments.js";
 import { ADMIN_URL, APP_URL } from "../../../packages/db/test/env.js";
 import { seed, type Seed } from "../../../packages/db/test/seed.js";
 import { installVerticalLibrary } from "../../../packages/db/src/verticalLibrary.js";
@@ -826,6 +828,53 @@ describe("proposals", () => {
     expect((await app.inject({ url: "/proposals/moves", headers: await as("rep1") })).json().length).toBeGreaterThan(0);
     // The buyer's events are only readable through the deal, by people who can see it.
     expect((await app.inject({ url: `/proposals/${pid}`, headers: await as("rep2") })).statusCode).toBe(404);
+  });
+});
+
+describe("buyer moments", () => {
+  it("turns buyer actions into moments for the deal owner, and sends them once to the channels they turned on", async () => {
+    const rep = await as("rep1");
+    const m = (await app.inject({ url: "/moments", headers: rep })).json();
+    const titles = m.items.map((x: { title: string }) => x.title).join(" | ");
+    expect(titles).toMatch(/Pat Buyer \(CFO\) opened the .* proposal/);
+    expect(titles).toMatch(/Pat Buyer \(CFO\) asked a question/);
+    expect(titles).toMatch(/forwarded the .* proposal to Chris CIO/);
+    expect(m.unread).toBeGreaterThanOrEqual(3);
+    expect((await app.inject({ url: "/moments", headers: await as("rep2") })).json().items.some((x: { title: string }) => x.title.includes("Pat Buyer"))).toBe(false);
+
+    // A contradiction from the buyer reaches the rep straight away.
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    await db.query(`INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
+      VALUES ($1, $2, 'process', 'contradicted', 'call', 'call:test', 'Dana', 'Legal takes a month', 'Legal is slow', now(), 'ai')`, [s.tenantA, s.deals.rep1]);
+    await db.end();
+    const after = (await app.inject({ url: "/moments", headers: rep })).json();
+    expect(after.items[0]).toMatchObject({ kind: "contradiction", detail: '"Legal takes a month"' });
+
+    // Settings: only Slack's and Microsoft's own webhook addresses, shown back masked.
+    const prefs = { live: true, digest: true, digestHour: 0, timeZone: "America/New_York", email: false };
+    expect((await app.inject({ method: "PUT", url: "/me/notifications", headers: rep, payload: { ...prefs, slackWebhook: "https://evil.example.com/hook" } })).statusCode).toBe(400);
+    const saved = (await app.inject({ method: "PUT", url: "/me/notifications", headers: rep, payload: { ...prefs, slackWebhook: "https://hooks.slack.com/services/T0/B0/abcd1234" } })).json();
+    expect(saved.slackWebhook).toBe("hooks.slack.com/…1234");
+    // Leaving the address out keeps it.
+    expect((await app.inject({ method: "PUT", url: "/me/notifications", headers: rep, payload: prefs })).json().slackWebhook).toBe("hooks.slack.com/…1234");
+
+    // The sender posts fresh moments and the digest to Slack, once.
+    const posts: { url: string; body: { text: string } }[] = [];
+    const fake = (async (url: string, init: { body: string }) => { posts.push({ url, body: JSON.parse(init.body) }); return new Response("ok"); }) as unknown as typeof fetch;
+    const deps = { publicUrl: "https://verity.test", fetch: fake };
+    const first = await notifyTick(pool, deps, buildDigest);
+    expect(first.moments).toBeGreaterThanOrEqual(4);
+    expect(first.digests).toBe(1);
+    expect(posts.every((p) => p.url === "https://hooks.slack.com/services/T0/B0/abcd1234")).toBe(true);
+    expect(posts.some((p) => p.body.text.includes("Contradiction on") && p.body.text.includes("<https://verity.test/deals/"))).toBe(true);
+    expect(posts.some((p) => /^\*Morning, /.test(p.body.text))).toBe(true);
+    const again = await notifyTick(pool, deps, buildDigest);
+    expect(again).toEqual({ moments: 0, digests: 0 });
+
+    // Reading clears the bell.
+    await app.inject({ method: "POST", url: "/moments/read", headers: rep, payload: {} });
+    expect((await app.inject({ url: "/moments", headers: rep })).json().unread).toBe(0);
   });
 });
 

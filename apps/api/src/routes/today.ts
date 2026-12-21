@@ -88,130 +88,131 @@ async function writeBackNow(pool: pg.Pool, crm: CrmConfig | undefined, ctx: Requ
   if (target) await runSync(pool, { tenantId: ctx.tenantId, ...target }, crm.deps, "manual");
 }
 
+/** The rep's home screen for one person: also used by the morning digest. */
+export async function todayFor(db: Db, userId: string, at: Date, tz: string) {
+  const day = zonedDayBounds(at, tz);
+  const me = (await db.query<{ name: string; role: string }>("SELECT name, role FROM users WHERE id = app_user_id()")).rows[0]!;
+  const f = await currentForecast(db, at);
+  const ctx = await forecastContext(db, userId, f, at);
+  const open = f.deals.filter((d) => !d.isClosed);
+  const truth = await truthForDeals(db, open.map((d) => d.id), await loadWeights(db), at);
+  const meta = new Map((await db.query<{ id: string; account_id: string | null; close_date: Date | null }>(
+    "SELECT id, account_id, close_date FROM deals WHERE id = ANY($1::uuid[])", [open.map((d) => d.id)])).rows.map((r) => [r.id, r]));
+  const plans = await planStatusByAccount(db, [...meta.values()].map((m) => m.account_id).filter((x): x is string => !!x));
+  const followUps = (await db.query<{ id: string; deal_id: string; deal_name: string; amount: string; meeting_title: string; subject: string; next_steps: unknown[]; created_at: Date }>(
+    `SELECT f.id, f.deal_id, d.name AS deal_name, d.amount, f.meeting_title, f.subject, f.next_steps, f.created_at FROM follow_ups f JOIN deals d ON d.id = f.deal_id
+     WHERE f.status = 'draft' AND d.owner_id = app_user_id() ORDER BY f.created_at DESC`)).rows;
+  const proposals = (await db.query<{ id: string; deal_id: string; deal_name: string; amount: string; field: string; current_value: string | null; proposed_value: string; reason: string; quote: string; speaker: string | null; source_ref: string }>(
+    `SELECT p.id, p.deal_id, d.name AS deal_name, d.amount, p.field, p.current_value, p.proposed_value, p.reason, p.quote, p.speaker, p.source_ref
+     FROM crm_update_proposals p JOIN deals d ON d.id = p.deal_id WHERE p.status = 'pending' AND d.owner_id = app_user_id() ORDER BY d.name, p.created_at`)).rows;
+  const submitted = (await db.query("SELECT 1 FROM forecast_submissions WHERE user_id = app_user_id() AND scope = 'self' AND fiscal_year = $1 AND fiscal_quarter = $2 AND checkpoint_week = $3",
+    [f.quarter.fiscalYear, f.quarter.quarter, f.checkpoint])).rowCount! > 0;
+  const affected = new Map(proposals.map((p) => [p.deal_id, Number(p.amount)]));
+
+  const actions = buildActions({
+    now: at,
+    deals: open.map((d) => {
+      const m = meta.get(d.id)!;
+      return {
+        id: d.id, name: d.name, amount: d.amount, closeDate: m.close_date ? new Date(m.close_date).toISOString().slice(0, 10) : null,
+        repCategory: d.repCategory, evidenceCategory: d.evidenceCategory,
+        questions: truth.get(d.id)!.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status, value: q.value })),
+        recentActivities: ctx.recentActivities[d.id] ?? 0, accountId: m.account_id, planStatus: m.account_id ? plans.get(m.account_id) ?? "none" : "none",
+      };
+    }),
+    followUps: followUps.map((x) => ({ id: x.id, dealName: x.deal_name, amount: Number(x.amount), meetingTitle: x.meeting_title, nextSteps: x.next_steps.length })),
+    pendingUpdates: { count: proposals.length, fields: proposals.map((p) => FIELD_LABELS[p.field]!), amount: [...affected.values()].reduce((a, b) => a + b, 0) },
+    forecast: { checkpoint: f.checkpoint, submitted, atStake: open.filter((d) => d.repCategory === "commit").reduce((a, d) => a + d.amount, 0) },
+  });
+
+  const meetings = (await db.query<{ id: string; subject: string | null; occurred_at: Date; deal_id: string | null; deal_name: string | null; amount: string | null }>(
+    `SELECT a.id, a.subject, a.occurred_at, a.deal_id, d.name AS deal_name, d.amount FROM activities a LEFT JOIN deals d ON d.id = a.deal_id
+     WHERE a.owner_id = app_user_id() AND a.kind = 'meeting' AND a.occurred_at >= $1 AND a.occurred_at < $2 ORDER BY a.occurred_at`,
+    [day.start, day.end])).rows;
+  const debriefs = new Map((await db.query<{ activity_id: string; outcome: string }>(
+    "SELECT activity_id, outcome FROM meeting_debriefs WHERE activity_id = ANY($1::uuid[])", [meetings.map((m) => m.id)])).rows.map((r) => [r.activity_id, r.outcome]));
+  const withGoals = [];
+  for (const m of meetings) {
+    const b = m.deal_id ? await briefFor(db, m.deal_id, at) : null;
+    const ended = new Date(m.occurred_at).getTime() + MEETING_MINUTES * 60_000 <= at.getTime();
+    const top = b?.questions[0];
+    withGoals.push({ id: m.id, title: m.subject ?? "Meeting", at: m.occurred_at, dealId: m.deal_id, dealName: m.deal_name, amount: m.amount ? Number(m.amount) : null,
+      goal: b?.goal ?? null, questionCount: b?.questions.length ?? 0,
+      ended, debrief: debriefs.get(m.id) ?? null, debriefKey: top?.key ?? null,
+      debriefQuestion: top ? `Did the buyer answer "${top.label}"?` : "Did you get a next step with a date?" });
+  }
+
+  // Momentum: moves already logged today, the truth streak, next quarter's runway, the leader tip and the end-of-day wrap.
+  const logged = (await db.query<{ deal_id: string | null; action_kind: string; question_key: string | null; outcome: string; worth: string }>(
+    "SELECT deal_id, action_kind, question_key, outcome, worth FROM move_outcomes WHERE user_id = app_user_id() AND created_at >= $1 AND created_at < $2",
+    [day.start, day.end])).rows;
+  const moveKey = (a: { kind?: string; action_kind?: string; dealId?: string | null; deal_id?: string | null; questionKey?: string | null; question_key?: string | null }) =>
+    `${a.kind ?? a.action_kind}|${a.dealId ?? a.deal_id ?? ""}|${a.questionKey ?? a.question_key ?? ""}`;
+  const done = new Map(logged.map((l) => [moveKey(l), l.outcome]));
+  const movedToday = logged.filter((l) => l.outcome === "answered").reduce((a, l) => a + Number(l.worth), 0);
+  const streak = truthStreak(await verifiedDays(db, userId, at, tz), dayKey(at, tz));
+  const runway = await runwayFor(db, userId, at);
+
+  const speakers = new Map((await db.query<{ deal_id: string; n: number }>(
+    "SELECT deal_id, count(DISTINCT speaker)::int AS n FROM evidence WHERE deal_id = ANY($1::uuid[]) AND speaker IS NOT NULL AND status <> 'claimed' GROUP BY deal_id",
+    [open.map((d) => d.id)])).rows.map((r) => [r.deal_id, r.n]));
+  const unmet = new Map((await db.query<{ account_id: string; who: string }>(
+    `SELECT p.account_id, s.name || ', ' || s.title AS who FROM plan_stakeholders s JOIN account_plans p ON p.id = s.plan_id
+     WHERE s.confirmed_role IS NULL AND s.title ILIKE '%joined%' AND p.account_id = ANY($1::uuid[])`,
+    [[...meta.values()].map((m) => m.account_id).filter((x): x is string => !!x)])).rows.map((r) => [r.account_id, r.who]));
+  const lastTouch = new Map((await db.query<{ deal_id: string; at: Date }>(
+    "SELECT deal_id, max(occurred_at) AS at FROM activities WHERE deal_id = ANY($1::uuid[]) AND occurred_at <= $2 GROUP BY deal_id",
+    [open.map((d) => d.id), at])).rows.map((r) => [r.deal_id, new Date(r.at)]));
+  const quiet = (id: string) => { const t = lastTouch.get(id); return t ? Math.floor((at.getTime() - t.getTime()) / 86_400_000) : 99; };
+  const tip = leaderTip({ deals: open.map((d) => ({
+    name: d.name, amount: d.amount, repCategory: d.repCategory, buyerVoices: speakers.get(d.id) ?? 0,
+    unmetExecutive: unmet.get(meta.get(d.id)!.account_id ?? "") ?? null, quietDays: quiet(d.id),
+  })) });
+  const forecastDeals = open.filter((d) => d.repCategory === "commit" || d.repCategory === "best_case");
+  const slipped = forecastDeals.map((d) => ({ name: d.name, days: quiet(d.id) })).filter((d) => d.days >= 7).sort((a, b) => b.days - a.days)[0] ?? null;
+  const take = open.filter((d) => d.evidenceCategory !== "commit" && d.repCategory !== "omit")
+    .sort((a, b) => b.amount - a.amount)
+    .map((d) => whatWouldItTake({ id: d.id, name: d.name, amount: d.amount, evidenceCategory: d.evidenceCategory,
+      questions: truth.get(d.id)!.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status, value: q.value })) }));
+  const visionCount = forecastDeals.filter((d) => truth.get(d.id)!.questions.find((q) => q.key === "why_change")?.status === "verified").length;
+  const closingSoon = open.filter((d) => { const c = meta.get(d.id)!.close_date; return c && new Date(c).getTime() - at.getTime() <= 30 * 86_400_000; }).length;
+  const withDone = actions.map((a) => ({ ...a, done: done.get(moveKey(a)) ?? null }));
+  const nextUp = withDone.find((a) => !a.done);
+  const evidenceBacked = Math.max(f.evidence.commit - ctx.closedWon, 0);
+
+  return {
+    name: me.name, dateLabel: day.label, timeZone: tz,
+    actions: withDone.slice(0, 3), alsoToday: withDone.slice(3, 6),
+    meetings: withGoals,
+    momentum: {
+      dial: { quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked, toGo: ctx.quota === null ? null : Math.max(ctx.quota - ctx.closedWon - evidenceBacked, 0) },
+      movedToday, streak, runway, tip, take,
+      fourVs: {
+        value: `${kfmt(evidenceBacked)} backed`,
+        vision: `${visionCount} of ${forecastDeals.length} in their words`,
+        velocity: `${closingSoon} closing in 30 days`,
+        volume: runway ? `${runway.meetingsThisWeek} of ${runway.weeklyGoal} meetings` : `${open.length} open deals`,
+      },
+      wrap: {
+        moved: movedToday > 0 ? `${kfmt(movedToday)} of evidence across ${new Set(logged.filter((l) => l.outcome === "answered").map((l) => l.deal_id)).size} deal(s)` : null,
+        slipped: slipped ? `${slipped.name}, no buyer contact in ${slipped.days} days` : null,
+        tomorrow: nextUp ? `${nextUp.title} (${nextUp.context})` : null,
+      },
+    },
+    quarter: {
+      quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked: Math.max(f.evidence.commit - ctx.closedWon, 0),
+      coverage: ctx.volume.coverage, checkpoint: f.checkpoint, submitted,
+    },
+    crmUpdates: proposals.map((p) => ({ id: p.id, dealId: p.deal_id, dealName: p.deal_name, field: p.field, fieldLabel: FIELD_LABELS[p.field], current: p.current_value,
+      proposed: p.proposed_value, reason: p.reason, quote: p.quote, speaker: p.speaker, sourceRef: p.source_ref })),
+    followUps: followUps.map((x) => ({ id: x.id, dealName: x.deal_name, meetingTitle: x.meeting_title, subject: x.subject })),
+  };
+}
+
 export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date; pool?: pg.Pool; crm?: CrmConfig }> = async (app, { inContext, now, pool, crm }) => {
   /** The rep's home screen. `tz` is the browser's time zone, so "today" means the rep's today. */
   app.get<{ Querystring: { tz?: string } }>("/today", (req) =>
-    inContext(req, async (db) => {
-      const at = now();
-      const tz = validZone(req.query.tz);
-      const day = zonedDayBounds(at, tz);
-      const me = (await db.query<{ name: string; role: string }>("SELECT name, role FROM users WHERE id = app_user_id()")).rows[0]!;
-      const f = await currentForecast(db, at);
-      const ctx = await forecastContext(db, req.ctx.userId, f, at);
-      const open = f.deals.filter((d) => !d.isClosed);
-      const truth = await truthForDeals(db, open.map((d) => d.id), await loadWeights(db), at);
-      const meta = new Map((await db.query<{ id: string; account_id: string | null; close_date: Date | null }>(
-        "SELECT id, account_id, close_date FROM deals WHERE id = ANY($1::uuid[])", [open.map((d) => d.id)])).rows.map((r) => [r.id, r]));
-      const plans = await planStatusByAccount(db, [...meta.values()].map((m) => m.account_id).filter((x): x is string => !!x));
-      const followUps = (await db.query<{ id: string; deal_id: string; deal_name: string; amount: string; meeting_title: string; subject: string; next_steps: unknown[]; created_at: Date }>(
-        `SELECT f.id, f.deal_id, d.name AS deal_name, d.amount, f.meeting_title, f.subject, f.next_steps, f.created_at FROM follow_ups f JOIN deals d ON d.id = f.deal_id
-         WHERE f.status = 'draft' AND d.owner_id = app_user_id() ORDER BY f.created_at DESC`)).rows;
-      const proposals = (await db.query<{ id: string; deal_id: string; deal_name: string; amount: string; field: string; current_value: string | null; proposed_value: string; reason: string; quote: string; speaker: string | null; source_ref: string }>(
-        `SELECT p.id, p.deal_id, d.name AS deal_name, d.amount, p.field, p.current_value, p.proposed_value, p.reason, p.quote, p.speaker, p.source_ref
-         FROM crm_update_proposals p JOIN deals d ON d.id = p.deal_id WHERE p.status = 'pending' AND d.owner_id = app_user_id() ORDER BY d.name, p.created_at`)).rows;
-      const submitted = (await db.query("SELECT 1 FROM forecast_submissions WHERE user_id = app_user_id() AND scope = 'self' AND fiscal_year = $1 AND fiscal_quarter = $2 AND checkpoint_week = $3",
-        [f.quarter.fiscalYear, f.quarter.quarter, f.checkpoint])).rowCount! > 0;
-      const affected = new Map(proposals.map((p) => [p.deal_id, Number(p.amount)]));
-
-      const actions = buildActions({
-        now: at,
-        deals: open.map((d) => {
-          const m = meta.get(d.id)!;
-          return {
-            id: d.id, name: d.name, amount: d.amount, closeDate: m.close_date ? new Date(m.close_date).toISOString().slice(0, 10) : null,
-            repCategory: d.repCategory, evidenceCategory: d.evidenceCategory,
-            questions: truth.get(d.id)!.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status, value: q.value })),
-            recentActivities: ctx.recentActivities[d.id] ?? 0, accountId: m.account_id, planStatus: m.account_id ? plans.get(m.account_id) ?? "none" : "none",
-          };
-        }),
-        followUps: followUps.map((x) => ({ id: x.id, dealName: x.deal_name, amount: Number(x.amount), meetingTitle: x.meeting_title, nextSteps: x.next_steps.length })),
-        pendingUpdates: { count: proposals.length, fields: proposals.map((p) => FIELD_LABELS[p.field]!), amount: [...affected.values()].reduce((a, b) => a + b, 0) },
-        forecast: { checkpoint: f.checkpoint, submitted, atStake: open.filter((d) => d.repCategory === "commit").reduce((a, d) => a + d.amount, 0) },
-      });
-
-      const meetings = (await db.query<{ id: string; subject: string | null; occurred_at: Date; deal_id: string | null; deal_name: string | null; amount: string | null }>(
-        `SELECT a.id, a.subject, a.occurred_at, a.deal_id, d.name AS deal_name, d.amount FROM activities a LEFT JOIN deals d ON d.id = a.deal_id
-         WHERE a.owner_id = app_user_id() AND a.kind = 'meeting' AND a.occurred_at >= $1 AND a.occurred_at < $2 ORDER BY a.occurred_at`,
-        [day.start, day.end])).rows;
-      const debriefs = new Map((await db.query<{ activity_id: string; outcome: string }>(
-        "SELECT activity_id, outcome FROM meeting_debriefs WHERE activity_id = ANY($1::uuid[])", [meetings.map((m) => m.id)])).rows.map((r) => [r.activity_id, r.outcome]));
-      const withGoals = [];
-      for (const m of meetings) {
-        const b = m.deal_id ? await briefFor(db, m.deal_id, at) : null;
-        const ended = new Date(m.occurred_at).getTime() + MEETING_MINUTES * 60_000 <= at.getTime();
-        const top = b?.questions[0];
-        withGoals.push({ id: m.id, title: m.subject ?? "Meeting", at: m.occurred_at, dealId: m.deal_id, dealName: m.deal_name, amount: m.amount ? Number(m.amount) : null,
-          goal: b?.goal ?? null, questionCount: b?.questions.length ?? 0,
-          ended, debrief: debriefs.get(m.id) ?? null, debriefKey: top?.key ?? null,
-          debriefQuestion: top ? `Did the buyer answer "${top.label}"?` : "Did you get a next step with a date?" });
-      }
-
-      // Momentum: moves already logged today, the truth streak, next quarter's runway, the leader tip and the end-of-day wrap.
-      const logged = (await db.query<{ deal_id: string | null; action_kind: string; question_key: string | null; outcome: string; worth: string }>(
-        "SELECT deal_id, action_kind, question_key, outcome, worth FROM move_outcomes WHERE user_id = app_user_id() AND created_at >= $1 AND created_at < $2",
-        [day.start, day.end])).rows;
-      const moveKey = (a: { kind?: string; action_kind?: string; dealId?: string | null; deal_id?: string | null; questionKey?: string | null; question_key?: string | null }) =>
-        `${a.kind ?? a.action_kind}|${a.dealId ?? a.deal_id ?? ""}|${a.questionKey ?? a.question_key ?? ""}`;
-      const done = new Map(logged.map((l) => [moveKey(l), l.outcome]));
-      const movedToday = logged.filter((l) => l.outcome === "answered").reduce((a, l) => a + Number(l.worth), 0);
-      const streak = truthStreak(await verifiedDays(db, req.ctx.userId, at, tz), dayKey(at, tz));
-      const runway = await runwayFor(db, req.ctx.userId, at);
-
-      const speakers = new Map((await db.query<{ deal_id: string; n: number }>(
-        "SELECT deal_id, count(DISTINCT speaker)::int AS n FROM evidence WHERE deal_id = ANY($1::uuid[]) AND speaker IS NOT NULL AND status <> 'claimed' GROUP BY deal_id",
-        [open.map((d) => d.id)])).rows.map((r) => [r.deal_id, r.n]));
-      const unmet = new Map((await db.query<{ account_id: string; who: string }>(
-        `SELECT p.account_id, s.name || ', ' || s.title AS who FROM plan_stakeholders s JOIN account_plans p ON p.id = s.plan_id
-         WHERE s.confirmed_role IS NULL AND s.title ILIKE '%joined%' AND p.account_id = ANY($1::uuid[])`,
-        [[...meta.values()].map((m) => m.account_id).filter((x): x is string => !!x)])).rows.map((r) => [r.account_id, r.who]));
-      const lastTouch = new Map((await db.query<{ deal_id: string; at: Date }>(
-        "SELECT deal_id, max(occurred_at) AS at FROM activities WHERE deal_id = ANY($1::uuid[]) AND occurred_at <= $2 GROUP BY deal_id",
-        [open.map((d) => d.id), at])).rows.map((r) => [r.deal_id, new Date(r.at)]));
-      const quiet = (id: string) => { const t = lastTouch.get(id); return t ? Math.floor((at.getTime() - t.getTime()) / 86_400_000) : 99; };
-      const tip = leaderTip({ deals: open.map((d) => ({
-        name: d.name, amount: d.amount, repCategory: d.repCategory, buyerVoices: speakers.get(d.id) ?? 0,
-        unmetExecutive: unmet.get(meta.get(d.id)!.account_id ?? "") ?? null, quietDays: quiet(d.id),
-      })) });
-      const forecastDeals = open.filter((d) => d.repCategory === "commit" || d.repCategory === "best_case");
-      const slipped = forecastDeals.map((d) => ({ name: d.name, days: quiet(d.id) })).filter((d) => d.days >= 7).sort((a, b) => b.days - a.days)[0] ?? null;
-      const take = open.filter((d) => d.evidenceCategory !== "commit" && d.repCategory !== "omit")
-        .sort((a, b) => b.amount - a.amount)
-        .map((d) => whatWouldItTake({ id: d.id, name: d.name, amount: d.amount, evidenceCategory: d.evidenceCategory,
-          questions: truth.get(d.id)!.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status, value: q.value })) }));
-      const visionCount = forecastDeals.filter((d) => truth.get(d.id)!.questions.find((q) => q.key === "why_change")?.status === "verified").length;
-      const closingSoon = open.filter((d) => { const c = meta.get(d.id)!.close_date; return c && new Date(c).getTime() - at.getTime() <= 30 * 86_400_000; }).length;
-      const withDone = actions.map((a) => ({ ...a, done: done.get(moveKey(a)) ?? null }));
-      const nextUp = withDone.find((a) => !a.done);
-      const evidenceBacked = Math.max(f.evidence.commit - ctx.closedWon, 0);
-
-      return {
-        name: me.name, dateLabel: day.label, timeZone: tz,
-        actions: withDone.slice(0, 3), alsoToday: withDone.slice(3, 6),
-        meetings: withGoals,
-        momentum: {
-          dial: { quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked, toGo: ctx.quota === null ? null : Math.max(ctx.quota - ctx.closedWon - evidenceBacked, 0) },
-          movedToday, streak, runway, tip, take,
-          fourVs: {
-            value: `${kfmt(evidenceBacked)} backed`,
-            vision: `${visionCount} of ${forecastDeals.length} in their words`,
-            velocity: `${closingSoon} closing in 30 days`,
-            volume: runway ? `${runway.meetingsThisWeek} of ${runway.weeklyGoal} meetings` : `${open.length} open deals`,
-          },
-          wrap: {
-            moved: movedToday > 0 ? `${kfmt(movedToday)} of evidence across ${new Set(logged.filter((l) => l.outcome === "answered").map((l) => l.deal_id)).size} deal(s)` : null,
-            slipped: slipped ? `${slipped.name}, no buyer contact in ${slipped.days} days` : null,
-            tomorrow: nextUp ? `${nextUp.title} (${nextUp.context})` : null,
-          },
-        },
-        quarter: {
-          quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked: Math.max(f.evidence.commit - ctx.closedWon, 0),
-          coverage: ctx.volume.coverage, checkpoint: f.checkpoint, submitted,
-        },
-        crmUpdates: proposals.map((p) => ({ id: p.id, dealId: p.deal_id, dealName: p.deal_name, field: p.field, fieldLabel: FIELD_LABELS[p.field], current: p.current_value,
-          proposed: p.proposed_value, reason: p.reason, quote: p.quote, speaker: p.speaker, sourceRef: p.source_ref })),
-        followUps: followUps.map((x) => ({ id: x.id, dealName: x.deal_name, meetingTitle: x.meeting_title, subject: x.subject })),
-      };
-    }),
+    inContext(req, (db) => todayFor(db, req.ctx.userId, now(), validZone(req.query.tz))),
   );
 
   /** Pre-call brief for a meeting (an activity of kind 'meeting' linked to a deal). */

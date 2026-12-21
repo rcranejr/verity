@@ -22,6 +22,8 @@ import { adminRoutes } from "./routes/admin.js";
 import { journeyRoutes } from "./routes/journey.js";
 import { builderRoutes } from "./routes/builder.js";
 import { fieldRoutes } from "./routes/fields.js";
+import { momentRoutes } from "./routes/moments.js";
+import type { NotifyDeps } from "./notify.js";
 import { accountRoutes, type Researcher } from "./routes/accounts.js";
 import { moduleRoutes } from "./routes/modules.js";
 import { proposalRoutes, publicProposalRoutes } from "./routes/proposals.js";
@@ -54,6 +56,7 @@ export interface AppDeps {
   orgs?: { id: string; name: string }[]; // companies the demo sign-in can open (staging)
   console?: ConsoleConfig; // Verity Console for Verity staff; absent = turned off
   consoleDist?: string;    // folder with the built Console app, served at /console
+  notify?: NotifyDeps;     // sending buyer moments and digests to Slack, Teams and email; absent = bell only
 }
 
 /** Runs a handler inside the signed-in user's tenant and permission context. */
@@ -175,6 +178,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(journeyRoutes, { inContext });
       secured.register(builderRoutes, { inContext, gateway: deps.gateway });
       secured.register(fieldRoutes, { inContext });
+      secured.register(momentRoutes, { inContext, notify: deps.notify, now });
       secured.register(moduleRoutes, { inContext });
       secured.register(accountRoutes, { inContext, gateway: deps.gateway, research: deps.research });
       secured.register(integrationRoutes, { inContext, pool: deps.pool, crm: deps.crm });

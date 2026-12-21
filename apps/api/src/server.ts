@@ -8,6 +8,8 @@ import { buildApp } from "./app.js";
 import { ensureConsoleOwner, type ConsoleConfig } from "./console.js";
 import { materializeSeededVersions } from "./routes/proposals.js";
 import { createAuthenticator, createDevSignIn } from "./auth.js";
+import { startNotifier, type NotifyDeps } from "./notify.js";
+import { buildDigest } from "./routes/moments.js";
 
 const required = (name: string) => {
   const v = process.env[name];
@@ -103,6 +105,14 @@ const crmDeps: ConnectionDeps | undefined = tokenKey ? {
 } : undefined;
 if (crmDeps) startScheduler(pool, crmDeps, Number(process.env.SYNC_INTERVAL_MINUTES ?? 15));
 
+// Buyer moments and the morning digest, sent to each person's Slack, Teams or email. Email needs Resend.
+const notify: NotifyDeps = {
+  publicUrl,
+  email: process.env.RESEND_API_KEY && process.env.EMAIL_FROM ? { apiKey: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM } : undefined,
+  log: (m) => console.log(m),
+};
+startNotifier(pool, notify, buildDigest);
+
 // Verity Console (staff only): on when its secret, its sign-in code and the admin database connection are all set.
 let consoleConfig: ConsoleConfig | undefined;
 if (process.env.CONSOLE_SECRET && process.env.CONSOLE_ACCESS_CODE && adminUrl) {
@@ -118,7 +128,7 @@ const webDist = process.env.WEB_DIST ?? fileURLToPath(new URL("../../web/dist", 
 const deployed = ["production", "staging"].includes(process.env.NODE_ENV ?? "");
 const serveWeb = existsSync(`${webDist}/index.html`) && (process.env.SERVE_WEB === "true" || (deployed && process.env.SERVE_WEB !== "false"));
 const app = buildApp({
-  pool, authenticate, gateway, research, devSignIn: createDevSignIn(authConfig),
+  pool, authenticate, gateway, research, notify, devSignIn: createDevSignIn(authConfig),
   accessCode: process.env.STAGING_ACCESS_CODE || undefined,
   resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); await fillSeededProposals(); } : undefined,
   prefix: serveWeb ? "/api" : "", webDist: serveWeb ? webDist : undefined,
