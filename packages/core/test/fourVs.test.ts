@@ -56,6 +56,11 @@ describe("Velocity", () => {
     const v = computeVelocity("proposal", new Date("2027-02-17T00:00:00Z"), bench, now);
     expect(v).toMatchObject({ score: 43, daysInStage: 21, benchmarkDays: 9 });
   });
+  it("gives no score in the first half of the won-deal median, so a new deal isn't called on pace", () => {
+    const v = computeVelocity("proposal", new Date("2027-03-09T00:00:00Z"), bench, now);
+    expect(v).toMatchObject({ score: null, daysInStage: 1, benchmarkDays: 9 });
+    expect(v.reason).toBe("1 day in this stage; too early to judge pace (won deals take 9)");
+  });
   it("gives no score until there are enough won deals to compare", () => {
     expect(computeVelocity("negotiation", new Date("2027-03-01T00:00:00Z"), bench, now).score).toBeNull();
   });

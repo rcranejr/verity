@@ -25,9 +25,11 @@ export function Deals() {
   const h = q.data;
   const max = Math.max(...h.cats.map((c) => c.call), 1);
   const maxAmt = Math.max(...h.deals.map((d) => d.amount), 1);
+  // A flag on most cards says nothing, so "New" shows only while new deals are the exception.
+  const newIsRare = h.deals.filter((d) => d.isNew).length <= h.deals.length / 3;
   const badges = (d: DealsHome["deals"][number]) => [
     d.stuck ? { t: `Stuck ${d.daysInStage} days`, c: "#B91C1C" } : null,
-    d.isNew ? { t: "New this week", c: "#0F2A4A" } : null,
+    d.isNew && newIsRare ? { t: "New this week", c: "#0F2A4A" } : null,
     d.movedThisWeek ? { t: "Moved this week", c: "#0F766E" } : null,
     d.call !== "omit" && d.call !== d.evidence && ["commit", "best_case"].includes(d.call) ? { t: `Evidence says ${CAT[d.evidence]![0]}`, c: "#92400E" } : null,
   ].filter(Boolean) as { t: string; c: string }[];

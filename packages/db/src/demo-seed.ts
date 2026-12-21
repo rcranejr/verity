@@ -349,18 +349,20 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       [jordan, [8, 9, 8, 8, 5, 5, 5, 5], 4], [lena, [7, 8, 7, 7, 8, 7, 7, 8], 7], [sam, [3, 2, 2, 1, 1, 0, 1, 0], 1], [maya, [9, 8, 9, 9, 8, 9, 9, 8], 9],
     ];
     let fm = 0;
+    // Real-looking intro calls, so Today's meetings name a company instead of a generic label.
+    const intro = () => `Intro call: ${["Northwind Freight", "Pinecrest Foods", "Harbor Line Logistics", "Granite Peak Supply", "Bluewater Marine", "Oakridge Distribution", "Silverline Couriers", "Maple Street Grocers"][fm % 8]}`;
     for (const [owner, weeks, thisWeek] of firstMeetings) {
       for (const [i, count] of weeks.entries()) {
         const start = weekMonday.getTime() - (weeks.length - i) * 7 * DAY;
         for (let j = 0; j < count; j++) {
-          await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting','First meeting',$3,$4)",
-            [tenantId, owner, new Date(start + (j % 5) * DAY + (10 + j) * 3_600_000), `demo-first-${++fm}`]);
+          await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting',$5,$3,$4)",
+            [tenantId, owner, new Date(start + (j % 5) * DAY + (10 + j) * 3_600_000), `demo-first-${++fm}`, intro()]);
         }
       }
       const soFar = Math.max(now.getTime() - weekMonday.getTime(), 3_600_000);
       for (let j = 0; j < thisWeek; j++) {
-        await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting','First meeting',$3,$4)",
-          [tenantId, owner, new Date(weekMonday.getTime() + (soFar * (j + 1)) / (thisWeek + 1)), `demo-first-${++fm}`]);
+        await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting',$5,$3,$4)",
+          [tenantId, owner, new Date(weekMonday.getTime() + (soFar * (j + 1)) / (thisWeek + 1)), `demo-first-${++fm}`, intro()]);
       }
     }
     // Touches in the last week: Jordan's land at about 31%, Sam's at about 10%.

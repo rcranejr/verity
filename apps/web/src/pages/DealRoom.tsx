@@ -134,7 +134,7 @@ export function DealRoom({ me }: { me: Me }) {
               {score !== null && <Bar value={score} />}
               <div className="note">
                 {name !== "Velocity" && room.data.fourVs.planStatus === "none"
-                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}`}>Build the account plan to measure {name}</Link> : "Link this deal to an account to measure it")
+                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}`}>Build the account plan to measure {name}</Link> : "Measured once this deal has an account in your CRM")
                   : reason ?? "—"}
               </div>
             </div>
