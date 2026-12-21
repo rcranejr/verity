@@ -7,6 +7,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import type pg from "pg";
 import { withContext, type Db, type RequestContext } from "@verity/db";
 import { AuthError } from "./auth.js";
+import { consoleRoutes, type ConsoleConfig } from "./console.js";
+import { effectiveFeatures } from "@verity/core";
 import { dealRoutes } from "./routes/deals.js";
 import { forecastRoutes } from "./routes/forecast.js";
 import { teamForecastRoutes } from "./routes/teamForecast.js";
@@ -46,6 +48,8 @@ export interface AppDeps {
   webDist?: string;      // folder with the built web app
   crm?: CrmConfig;       // CRM connections (OAuth app credentials and the token encryption key)
   orgs?: { id: string; name: string }[]; // companies the demo sign-in can open (staging)
+  console?: ConsoleConfig; // Verity Console for Verity staff; absent = turned off
+  consoleDist?: string;    // folder with the built Console app, served at /console
 }
 
 /** Runs a handler inside the signed-in user's tenant and permission context. */
@@ -74,6 +78,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     api.get("/health", async () => ({ ok: true, build }));
     api.register(integrationCallbackRoutes, { pool: deps.pool, crm: deps.crm });
     api.register(publicProposalRoutes, { pool: deps.pool });
+    if (deps.console) api.register(consoleRoutes, deps.console);
 
     if (deps.devSignIn) {
       const devSignIn = deps.devSignIn;
@@ -129,7 +134,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           const isDemo = (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0;
           // A demo built before the latest features is missing their data; the app offers to rebuild it.
           const outdated = isDemo && (await db.query<{ v: boolean }>("SELECT demo_outdated() AS v")).rows[0]!.v;
-          return { ...me, demo: isDemo && deps.resetDemo ? { canRebuild: true, outdated } : null };
+          // What this customer's plan (and any switch Verity staff set in the Console) turns on.
+          const plan = (await db.query<{ plan: string }>("SELECT plan FROM tenants WHERE id = app_tenant_id()")).rows[0]?.plan ?? "starter";
+          const overrides = Object.fromEntries((await db.query<{ feature: string; enabled: boolean }>("SELECT feature, enabled FROM tenant_feature_overrides")).rows.map((r) => [r.feature, r.enabled]));
+          return { ...me, features: effectiveFeatures(plan, overrides), demo: isDemo && deps.resetDemo ? { canRebuild: true, outdated } : null };
         }),
       );
       if (deps.resetDemo) {
@@ -166,12 +174,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }, { prefix });
 
   // One deployable unit: the built web app is served from the same server, so there's one domain and no CORS.
+  // The Verity Console is a separate app for Verity staff, served from its own folder at /console.
+  const consoleDist = deps.console && deps.consoleDist && existsSync(join(deps.consoleDist, "index.html")) ? deps.consoleDist : undefined;
+  if (consoleDist) {
+    app.register(fastifyStatic, { root: consoleDist, prefix: "/console/", decorateReply: false, wildcard: false,
+      setHeaders: (res, path) => { res.header("Cache-Control", path.endsWith(".html") ? "no-cache" : "public, max-age=31536000, immutable"); } });
+  }
   if (deps.webDist) {
     const root = deps.webDist;
     // index.html is always checked again, so a reload picks up a new deploy; the hashed assets never change.
     app.register(fastifyStatic, { root, wildcard: false, setHeaders: (res, path) => { res.header("Cache-Control", path.endsWith(".html") ? "no-cache" : "public, max-age=31536000, immutable"); } });
     app.setNotFoundHandler((req, reply) => {
       if (req.method !== "GET" || (prefix && req.url.startsWith(prefix))) return reply.code(404).send({ error: "Not found" });
+      if (consoleDist && /^\/console(\/|$|\?)/.test(req.url)) return reply.header("Cache-Control", "no-cache").type("text/html").send(readFileSync(join(consoleDist, "index.html")));
       return reply.header("Cache-Control", "no-cache").type("text/html").sendFile("index.html");
     });
   }

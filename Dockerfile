@@ -6,7 +6,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json tsconfig
 COPY packages ./packages
 COPY apps ./apps
 RUN pnpm install --frozen-lockfile
-RUN pnpm exec tsc -b && pnpm --filter @verity/web build
+RUN pnpm exec tsc -b && pnpm --filter @verity/web build && pnpm --filter @verity/console build
 
 FROM node:22-slim
 WORKDIR /app

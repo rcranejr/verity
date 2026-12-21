@@ -5,6 +5,7 @@ import { createPool, installVerticalLibrary, migrate, provisionTenant, seedDemo 
 import { startScheduler, type ConnectionDeps } from "@verity/crm";
 import { AiGateway, researchCompany, type ResearchClient } from "@verity/ai";
 import { buildApp } from "./app.js";
+import { ensureConsoleOwner, type ConsoleConfig } from "./console.js";
 import { materializeSeededVersions } from "./routes/proposals.js";
 import { createAuthenticator, createDevSignIn } from "./auth.js";
 
@@ -102,6 +103,15 @@ const crmDeps: ConnectionDeps | undefined = tokenKey ? {
 } : undefined;
 if (crmDeps) startScheduler(pool, crmDeps, Number(process.env.SYNC_INTERVAL_MINUTES ?? 15));
 
+// Verity Console (staff only): on when its secret, its sign-in code and the admin database connection are all set.
+let consoleConfig: ConsoleConfig | undefined;
+if (process.env.CONSOLE_SECRET && process.env.CONSOLE_ACCESS_CODE && adminUrl) {
+  const { default: pg } = await import("pg");
+  consoleConfig = { pool: new pg.Pool({ connectionString: adminUrl, max: 3 }), secret: process.env.CONSOLE_SECRET, accessCode: process.env.CONSOLE_ACCESS_CODE };
+  if (process.env.CONSOLE_OWNER_EMAIL) await ensureConsoleOwner(consoleConfig.pool, process.env.CONSOLE_OWNER_EMAIL);
+}
+const consoleDist = process.env.CONSOLE_DIST ?? fileURLToPath(new URL("../../console/dist", import.meta.url));
+
 const webDist = process.env.WEB_DIST ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
 // Deployed (staging or production), one server hosts both the web app and the API under /api.
 // In local development Vite serves the web app, so the API stays at the root.
@@ -113,6 +123,7 @@ const app = buildApp({
   resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); await fillSeededProposals(); } : undefined,
   prefix: serveWeb ? "/api" : "", webDist: serveWeb ? webDist : undefined,
   crm: crmDeps ? { deps: crmDeps, publicUrl, testData: staging } : undefined,
+  console: consoleConfig, consoleDist: serveWeb ? consoleDist : undefined,
   orgs: process.env.SANDBOX_ADMIN_EMAIL
     ? [{ id: "demo", name: "Demo Co" }, { id: "sandbox", name: process.env.SANDBOX_COMPANY_NAME ?? "Sandbox" }] : undefined,
 });
