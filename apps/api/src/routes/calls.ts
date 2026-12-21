@@ -1,11 +1,79 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { assignSides, parseVtt } from "@verity/core";
-import { audit } from "@verity/db";
+import { audit, type Db, type RequestContext } from "@verity/db";
 import { draftFollowUpAndUpdates, extractAndStoreEvidence, type AiGateway } from "@verity/ai";
 import type { InContext } from "../app.js";
 
 const MAX_LINES_PER_EXTRACTION = 250;
+
+export interface CallInput {
+  source: "zoom" | "teams" | "meet" | "upload" | "recorder";
+  title: string;
+  occurredAt: string;
+  vtt: string;
+  sellerNames?: string[];
+  externalRef?: string;   // the recording's id at its source, so it's never imported twice
+}
+
+/**
+ * Store a transcript on a deal, have Claude read buyer evidence from it, and (for the deal owner's own calls)
+ * draft the recap and CRM updates. Used by uploads, Zoom capture and the recorder webhook. Null when there's no speech.
+ */
+export async function importCall(db: Db, ctx: RequestContext, gateway: AiGateway | undefined, dealId: string, b: CallInput) {
+  const deal = (await db.query<{ id: string; name: string; owner_id: string; close_date: Date | null; stage: string; amount: string; next_step: string | null }>(
+    "SELECT id, name, owner_id, close_date, stage, amount, next_step FROM deals WHERE id = $1", [dealId])).rows[0];
+  if (!deal) return null;
+
+  const ourPeople = (await db.query<{ name: string }>("SELECT name FROM users WHERE active AND NOT is_system")).rows.map((r) => r.name);
+  const lines = assignSides(parseVtt(b.vtt), [...ourPeople, ...(b.sellerNames ?? [])]);
+  if (lines.length === 0) return null;
+
+  const callId = (await db.query<{ id: string }>(
+    "INSERT INTO calls (tenant_id, deal_id, source, title, occurred_at, uploaded_by, external_ref) VALUES ($1,$2,$3,$4,$5,app_user_id(),$6) RETURNING id",
+    [ctx.tenantId, deal.id, b.source, b.title, b.occurredAt, b.externalRef ?? null],
+  )).rows[0]!.id;
+  for (const l of lines) {
+    await db.query(
+      "INSERT INTO transcript_lines (tenant_id, call_id, seq, at_seconds, at_label, speaker, side, text) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+      [ctx.tenantId, callId, l.seq, l.atSeconds, l.atLabel, l.speaker, l.side, l.text],
+    );
+  }
+  await audit(db, ctx, { actorType: "user", action: "call.import", entityType: "call", entityId: callId, details: { dealId: deal.id, source: b.source, lines: lines.length } });
+
+  let evidenceStored: number | null = null;
+  if (gateway) {
+    evidenceStored = 0;
+    const repEntries = Object.fromEntries((await db.query<{ question_key: string; summary: string }>(
+      "SELECT DISTINCT ON (question_key) question_key, summary FROM evidence WHERE deal_id = $1 AND source_type = 'rep_entry' ORDER BY question_key, occurred_at DESC",
+      [deal.id],
+    )).rows.map((r) => [r.question_key, r.summary]));
+    for (let i = 0; i < lines.length; i += MAX_LINES_PER_EXTRACTION) {
+      const chunk = lines.slice(i, i + MAX_LINES_PER_EXTRACTION);
+      evidenceStored += await extractAndStoreEvidence(gateway, db, ctx, deal.id, {
+        dealName: deal.name, sourceRef: `call:${callId}`, repEntries,
+        lines: chunk.map((l) => ({ at: l.atLabel, speaker: l.speaker, side: l.side, text: l.text })),
+      }, "call", new Date(b.occurredAt));
+    }
+  }
+  // Recap draft and CRM updates, for the deal owner to review on Today. Only the owner's own calls get drafts.
+  let followUp: { followUpId: string; proposals: number } | null = null;
+  if (gateway && deal.owner_id === ctx.userId) {
+    const settings = (await db.query<{ stages: { key: string; label: string }[] }>("SELECT stages FROM tenant_settings")).rows[0]!;
+    const rep = (await db.query<{ name: string }>("SELECT name FROM users WHERE id = app_user_id()")).rows[0]!;
+    followUp = await draftFollowUpAndUpdates(gateway, db, ctx, deal.id, callId, {
+      dealName: deal.name, repName: rep.name, meetingTitle: b.title, meetingDate: b.occurredAt.slice(0, 10),
+      stages: settings.stages.map((st) => ({ key: st.key, label: st.label })),
+      current: { closeDate: deal.close_date ? new Date(deal.close_date).toISOString().slice(0, 10) : null, stage: deal.stage, amount: Number(deal.amount), nextStep: deal.next_step },
+      lines: lines.slice(0, 1500).map((l) => ({ at: l.atLabel, speaker: l.speaker, side: l.side, text: l.text })),
+    });
+  }
+  return {
+    callId, lines: lines.length, followUpId: followUp?.followUpId ?? null, crmProposals: followUp?.proposals ?? 0, buyerSpeakers: [...new Set(lines.filter((l) => l.side === "buyer").map((l) => l.speaker))],
+    evidenceStored,
+  };
+}
+
 
 const body = z.object({
   source: z.enum(["zoom", "teams", "meet", "upload"]),
@@ -25,57 +93,11 @@ export const callRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: Ai
       const parsed = body.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: "Invalid transcript upload", details: parsed.error.issues });
       const b = parsed.data;
-      const deal = (await db.query<{ id: string; name: string; owner_id: string; close_date: Date | null; stage: string; amount: string; next_step: string | null }>(
-        "SELECT id, name, owner_id, close_date, stage, amount, next_step FROM deals WHERE id = $1", [req.params.id])).rows[0];
+      const deal = (await db.query<{ id: string }>("SELECT id FROM deals WHERE id = $1", [req.params.id])).rows[0];
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
-
-      const ourPeople = (await db.query<{ name: string }>("SELECT name FROM users WHERE active AND NOT is_system")).rows.map((r) => r.name);
-      const lines = assignSides(parseVtt(b.vtt), [...ourPeople, ...(b.sellerNames ?? [])]);
-      if (lines.length === 0) return reply.code(422).send({ error: "No speech found in this transcript file" });
-
-      const callId = (await db.query<{ id: string }>(
-        "INSERT INTO calls (tenant_id, deal_id, source, title, occurred_at, uploaded_by) VALUES ($1,$2,$3,$4,$5,app_user_id()) RETURNING id",
-        [req.ctx.tenantId, deal.id, b.source, b.title, b.occurredAt],
-      )).rows[0]!.id;
-      for (const l of lines) {
-        await db.query(
-          "INSERT INTO transcript_lines (tenant_id, call_id, seq, at_seconds, at_label, speaker, side, text) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-          [req.ctx.tenantId, callId, l.seq, l.atSeconds, l.atLabel, l.speaker, l.side, l.text],
-        );
-      }
-      await audit(db, req.ctx, { actorType: "user", action: "call.import", entityType: "call", entityId: callId, details: { dealId: deal.id, source: b.source, lines: lines.length } });
-
-      let evidenceStored: number | null = null;
-      if (gateway) {
-        evidenceStored = 0;
-        const repEntries = Object.fromEntries((await db.query<{ question_key: string; summary: string }>(
-          "SELECT DISTINCT ON (question_key) question_key, summary FROM evidence WHERE deal_id = $1 AND source_type = 'rep_entry' ORDER BY question_key, occurred_at DESC",
-          [deal.id],
-        )).rows.map((r) => [r.question_key, r.summary]));
-        for (let i = 0; i < lines.length; i += MAX_LINES_PER_EXTRACTION) {
-          const chunk = lines.slice(i, i + MAX_LINES_PER_EXTRACTION);
-          evidenceStored += await extractAndStoreEvidence(gateway, db, req.ctx, deal.id, {
-            dealName: deal.name, sourceRef: `call:${callId}`, repEntries,
-            lines: chunk.map((l) => ({ at: l.atLabel, speaker: l.speaker, side: l.side, text: l.text })),
-          }, "call", new Date(b.occurredAt));
-        }
-      }
-      // Recap draft and CRM updates, for the deal owner to review on Today. Only the owner's own calls get drafts.
-      let followUp: { followUpId: string; proposals: number } | null = null;
-      if (gateway && deal.owner_id === req.ctx.userId) {
-        const settings = (await db.query<{ stages: { key: string; label: string }[] }>("SELECT stages FROM tenant_settings")).rows[0]!;
-        const rep = (await db.query<{ name: string }>("SELECT name FROM users WHERE id = app_user_id()")).rows[0]!;
-        followUp = await draftFollowUpAndUpdates(gateway, db, req.ctx, deal.id, callId, {
-          dealName: deal.name, repName: rep.name, meetingTitle: b.title, meetingDate: b.occurredAt.slice(0, 10),
-          stages: settings.stages.map((st) => ({ key: st.key, label: st.label })),
-          current: { closeDate: deal.close_date ? new Date(deal.close_date).toISOString().slice(0, 10) : null, stage: deal.stage, amount: Number(deal.amount), nextStep: deal.next_step },
-          lines: lines.slice(0, 1500).map((l) => ({ at: l.atLabel, speaker: l.speaker, side: l.side, text: l.text })),
-        });
-      }
-      return reply.code(201).send({
-        callId, lines: lines.length, followUpId: followUp?.followUpId ?? null, crmProposals: followUp?.proposals ?? 0, buyerSpeakers: [...new Set(lines.filter((l) => l.side === "buyer").map((l) => l.speaker))],
-        evidenceStored,
-      });
+      const r = await importCall(db, req.ctx, gateway, deal.id, b);
+      if (!r) return reply.code(422).send({ error: "No speech found in this transcript file" });
+      return reply.code(201).send(r);
     }),
   );
 

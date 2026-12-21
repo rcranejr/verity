@@ -8,7 +8,7 @@ import { extractEvidenceV1, keepOnlyRealBuyerQuotes, type ExtractEvidenceInput }
  */
 export async function extractAndStoreEvidence(
   gateway: AiGateway, db: Db, ctx: RequestContext, dealId: string, input: ExtractEvidenceInput,
-  sourceType: "call" | "meeting" = "call", occurredAt: Date = new Date(),
+  sourceType: "call" | "meeting" | "email" = "call", occurredAt: Date = new Date(),
 ): Promise<number> {
   const { output, aiCallId } = await gateway.run(db, ctx, extractEvidenceV1, input, [{ dealId, ref: input.sourceRef }]);
   const kept = keepOnlyRealBuyerQuotes(input, output);

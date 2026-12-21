@@ -33,6 +33,7 @@ import { Customer, Customers } from "./pages/Customers";
 import { Proposals } from "./pages/Proposals";
 import { ProposalPage } from "./pages/Proposal";
 import { BuyerProposal } from "./pages/BuyerProposal";
+import { Capture } from "./pages/Capture";
 import { BuyerConfirm } from "./pages/BuyerConfirm";
 import { Branding } from "./pages/Branding";
 
@@ -73,6 +74,7 @@ function SignedInApp() {
         <Route path="/admin/branding" element={<Branding />} />
         <Route path="/admin/journey" element={<Journey features={me.data.features ?? []} />} />
         <Route path="/settings/notifications" element={<NotificationSettings />} />
+        <Route path="/settings/capture" element={<Capture />} />
         <Route path="/admin/verticals" element={<VerticalStudio />} />
         <Route path="/admin/personality" element={<PersonalityEngine />} />
         <Route path="/admin/personality/:id" element={<PersonalityEngine />} />

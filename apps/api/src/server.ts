@@ -2,6 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createPool, installVerticalLibrary, migrate, provisionTenant, seedDemo } from "@verity/db";
+import { startCaptureScheduler } from "./capture/sync.js";
+import type { CaptureDeps } from "./capture/providers.js";
 import { startScheduler, type ConnectionDeps } from "@verity/crm";
 import { AiGateway, researchCompany, type ResearchClient } from "@verity/ai";
 import { buildApp } from "./app.js";
@@ -105,6 +107,18 @@ const crmDeps: ConnectionDeps | undefined = tokenKey ? {
 } : undefined;
 if (crmDeps) startScheduler(pool, crmDeps, Number(process.env.SYNC_INTERVAL_MINUTES ?? 15));
 
+// Capture: each person connects their own calendar, email and Zoom. Needs the token key and each provider's OAuth app.
+const oauthApp = (id?: string, secret?: string) => (id && secret ? { clientId: id, clientSecret: secret } : undefined);
+const captureDeps: CaptureDeps | undefined = tokenKey ? {
+  tokenKey, publicUrl,
+  providers: Object.fromEntries(Object.entries({
+    google: oauthApp(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET),
+    microsoft: oauthApp(process.env.MICROSOFT_CLIENT_ID, process.env.MICROSOFT_CLIENT_SECRET),
+    zoom: oauthApp(process.env.ZOOM_CLIENT_ID, process.env.ZOOM_CLIENT_SECRET),
+  }).filter(([, v]) => v)),
+} : undefined;
+if (captureDeps && Object.keys(captureDeps.providers).length) startCaptureScheduler(pool, captureDeps, gateway, Number(process.env.CAPTURE_INTERVAL_MINUTES ?? 15));
+
 // Buyer moments and the morning digest, sent to each person's Slack, Teams or email. Email needs Resend.
 const notify: NotifyDeps = {
   publicUrl,
@@ -133,6 +147,7 @@ const app = buildApp({
   resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); await fillSeededProposals(); } : undefined,
   prefix: serveWeb ? "/api" : "", webDist: serveWeb ? webDist : undefined,
   crm: crmDeps ? { deps: crmDeps, publicUrl, testData: staging } : undefined,
+  capture: captureDeps,
   console: consoleConfig, consoleDist: serveWeb ? consoleDist : undefined,
   orgs: process.env.SANDBOX_ADMIN_EMAIL
     ? [{ id: "demo", name: "Demo Co" }, { id: "sandbox", name: process.env.SANDBOX_COMPANY_NAME ?? "Sandbox" }] : undefined,

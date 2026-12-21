@@ -9,6 +9,8 @@ import { fiscalQuarterOf } from "@verity/core";
 import { createAuthenticator } from "../src/auth.js";
 import { notifyTick } from "../src/notify.js";
 import { buildDigest } from "../src/routes/moments.js";
+import { encryptTokens } from "@verity/crm";
+import { runCaptureSync } from "../src/capture/sync.js";
 import { ADMIN_URL, APP_URL } from "../../../packages/db/test/env.js";
 import { seed, type Seed } from "../../../packages/db/test/seed.js";
 import { installVerticalLibrary } from "../../../packages/db/src/verticalLibrary.js";
@@ -61,6 +63,11 @@ const fakeModel = {
         { kind: "measure", term: "Incident rate", text: "Incidents per million miles and cost per mile", strength: "always", changesParent: false, source: "Public company filings", match: null, months: null },
       ] }) }],
       usage: { input_tokens: 100, output_tokens: 50 },
+    }) : req.messages[0]!.content.includes("Source: email:") ? ({
+      content: [{ type: "text", text: JSON.stringify({ evidence: [
+        { questionKey: "decider", status: "verified", quote: "The CFO signs anything over $200K.", speaker: "dana@ridge.test", at: "p1", summary: "CFO signs" },
+      ] }) }],
+      usage: { input_tokens: 10, output_tokens: 5 },
     }) : req.system.includes("proposal that a buyer will read") ? ({
       content: [{ type: "text", text: JSON.stringify({ text: "Every week you wait costs real money." }) }], usage: { input_tokens: 10, output_tokens: 5 },
     }) : req.system.includes("account plan") ? ({
@@ -87,6 +94,7 @@ let pool: pg.Pool;
 let s: Seed;
 let app: ReturnType<typeof buildApp>;
 let orgA: string;
+let gw: AiGateway;
 
 const token = (sub: string, org = orgA) =>
   new SignJWT({ org_id: org }).setProtectedHeader({ alg: "HS256" }).setSubject(sub).setAudience("verity-api").setExpirationTime("5m")
@@ -107,7 +115,7 @@ beforeAll(async () => {
     pool,
     authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool),
     now: () => new Date("2027-01-06T15:00:00Z"),
-    gateway: new AiGateway(fakeModel, { model: "test", inputUsdPerMTok: 0, outputUsdPerMTok: 0 }, pool),
+    gateway: (gw = new AiGateway(fakeModel, { model: "test", inputUsdPerMTok: 0, outputUsdPerMTok: 0 }, pool)),
     research: async () => ({ notes: "Ridgeline runs 2,300 trucks. [1]", sources: [{ n: 1, url: "https://ridgeline.example/about", title: "About Ridgeline" }], aiCallId: "00000000-0000-0000-0000-000000000000" }),
   });
 });
@@ -973,6 +981,100 @@ describe("buyer confirm", () => {
     const p2 = (await app.inject({ url: `/c/${t2}` })).json();
     expect(p2.expired).toBe(true);
     expect((await app.inject({ method: "POST", url: `/c/${t2}`, payload: { answers: [{ id: p2.items[0].id, answer: "confirmed" }] } })).statusCode).toBe(404);
+  });
+});
+
+describe("capture: calendar, email and recorder", () => {
+  const KEY = Buffer.alloc(32, 7).toString("base64");
+  const now = new Date("2027-01-06T15:00:00Z");
+  const b64 = (t: string) => Buffer.from(t).toString("base64url");
+  const calls: string[] = [];
+  const fake = (async (url: string, init?: { method?: string; body?: string }) => {
+    calls.push(`${init?.method ?? "GET"} ${url.split("?")[0]}`);
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (url.startsWith("https://oauth2.googleapis.com/token")) return ok({ access_token: "at-2", refresh_token: "rt", expires_in: 3600, scope: "openid email calendar.readonly gmail.readonly" });
+    if (url.includes("userinfo")) return ok({ email: "rep1@work.example" });
+    if (url.includes("/calendar/v3/")) return ok({ items: [
+      { id: "ev1", summary: "Ridge pricing review", start: { dateTime: "2027-01-07T16:00:00Z" }, end: { dateTime: "2027-01-07T16:30:00Z" },
+        attendees: [{ email: "dana@ridge.test" }, { email: `rep1-x@example.com` }] },
+      { id: "ev2", summary: "Team standup", start: { dateTime: "2027-01-07T09:00:00Z" }, attendees: [{ email: "someone@example.com" }] },
+      { id: "ev3", summary: "Lunch", start: { dateTime: "2027-01-07T12:00:00Z" }, attendees: [{ email: "pal@gmail.com" }] },
+      { id: "ev4", summary: "All day", start: { date: "2027-01-08" }, attendees: [{ email: "dana@ridge.test" }] },
+    ] });
+    if (url.includes("/gmail/v1/users/me/messages?")) return ok({ messages: [{ id: "m1" }, { id: "m2" }] });
+    if (url.includes("/gmail/v1/users/me/messages/m1")) return ok({ internalDate: String(Date.parse("2027-01-05T10:00:00Z")), payload: {
+      mimeType: "multipart/alternative", headers: [{ name: "From", value: "Dana Ortiz <dana@ridge.test>" }, { name: "To", value: "rep1@example.com" }, { name: "Subject", value: "Re: next steps" }],
+      parts: [{ mimeType: "text/plain", body: { data: b64("Hi,\n\nThe CFO signs anything over $200K.\n\nOn Mon, Rep wrote:\n> Who signs?") } }] } });
+    if (url.includes("/gmail/v1/users/me/messages/m2")) return ok({ internalDate: String(Date.parse("2027-01-05T11:00:00Z")), payload: {
+      mimeType: "text/plain", headers: [{ name: "From", value: "rep1@example.com" }, { name: "To", value: "dana@ridge.test" }, { name: "Subject", value: "Thanks" }],
+      body: { data: b64("Thanks Dana, the CFO signs anything over $200K, got it.") } } });
+    return new Response("{}", { status: 404 });
+  }) as unknown as typeof fetch;
+  const deps = { tokenKey: KEY, publicUrl: "https://verity.test", providers: { google: { clientId: "cid", clientSecret: "cs" } }, fetch: fake };
+  let ridgeDeal = "";
+
+  it("puts calendar meetings and buyer emails on the right deal, and reads the buyer's own words for evidence", async () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    const acct = (await db.query("INSERT INTO accounts (tenant_id, name, owner_id, website) VALUES ($1, 'Ridge Test', $2, 'https://www.ridge.test') RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    ridgeDeal = (await db.query("INSERT INTO deals (tenant_id, account_id, owner_id, name, amount, stage, close_date) VALUES ($1,$2,$3,'Ridge Test expansion',150000,'proposal','2027-03-01') RETURNING id",
+      [s.tenantA, acct, s.users.rep1])).rows[0].id;
+    // Connected earlier; the token is about to expire, so the sync refreshes it first.
+    await db.query(`INSERT INTO capture_connections (tenant_id, user_id, provider, encrypted_tokens, token_expires_at) VALUES ($1,$2,'google',$3,$4)`,
+      [s.tenantA, s.users.rep1, encryptTokens({ accessToken: "at-1", refreshToken: "rt", expiresAt: new Date(Date.now() + 30_000).toISOString() }, KEY), new Date()]);
+    await db.end();
+
+    const stats = await runCaptureSync(pool, deps, gw, { tenantId: s.tenantA, userId: s.users.rep1, provider: "google" }, now);
+    expect(stats).toEqual({ meetings: 1, emails: 2, recordings: 0, evidence: 1 });
+    expect(calls).toContain("POST https://oauth2.googleapis.com/token");
+
+    const check = new pg.Client({ connectionString: ADMIN_URL });
+    await check.connect();
+    const acts = (await check.query("SELECT kind, subject, deal_id, evidence_read FROM activities WHERE crm_id LIKE $1 ORDER BY kind", [`%:${s.users.rep1}:%`])).rows;
+    expect(acts).toEqual([
+      { kind: "email", subject: "Re: next steps", deal_id: ridgeDeal, evidence_read: true },
+      { kind: "email", subject: "Thanks", deal_id: ridgeDeal, evidence_read: false },   // our own email is never buyer evidence
+      { kind: "meeting", subject: "Ridge pricing review", deal_id: ridgeDeal, evidence_read: false },
+    ]);
+    const ev = (await check.query("SELECT source_type, speaker, quote, status FROM evidence WHERE deal_id = $1", [ridgeDeal])).rows;
+    expect(ev).toEqual([{ source_type: "email", speaker: "dana@ridge.test", quote: "The CFO signs anything over $200K.", status: "verified" }]);
+    const conn = (await check.query("SELECT status, stats, encrypted_tokens FROM capture_connections WHERE user_id = $1", [s.users.rep1])).rows[0];
+    expect(conn.status).toBe("connected");
+    expect(conn.encrypted_tokens).not.toContain("at-2");
+    await check.end();
+
+    // A second sync adds nothing and reads nothing twice.
+    expect(await runCaptureSync(pool, deps, gw, { tenantId: s.tenantA, userId: s.users.rep1, provider: "google" }, now)).toEqual({ meetings: 0, emails: 0, recordings: 0, evidence: 0 });
+
+    // The settings page shows the connection to its owner only, and says when a provider isn't set up.
+    const page = (await app.inject({ url: "/capture", headers: await as("rep1") })).json();
+    expect(page.providers.find((p: { provider: string }) => p.provider === "google").connection).toMatchObject({ status: "connected", stats: { meetings: 0 } });
+    expect((await app.inject({ url: "/capture", headers: await as("rep2") })).json().providers.every((p: { connection: unknown }) => p.connection === null)).toBe(true);
+    expect((await app.inject({ method: "POST", url: "/capture/google/connect", headers: await as("rep1") })).statusCode).toBe(409);
+  });
+
+  it("takes transcripts from a recorder webhook, matched to the deal by the attendees", async () => {
+    // Every customer has a system user that background work runs as.
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    await db.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, 'system-a@verity.test', 'Verity system', 'admin', true) ON CONFLICT DO NOTHING", [s.tenantA]);
+    await db.end();
+    expect((await app.inject({ method: "POST", url: "/capture/hooks", headers: await as("rep1"), payload: { label: "Fireflies" } })).statusCode).toBe(403);
+    const hook = (await app.inject({ method: "POST", url: "/capture/hooks", headers: await as("admin"), payload: { label: "Fireflies" } })).json();
+    const path = hook.path.replace("/api", "");
+    const payload = { title: "Ridge call", occurredAt: "2027-01-05T15:00:00Z", externalId: "ff-1", attendees: ["dana@ridge.test", "pal@gmail.com"],
+      lines: [{ speaker: "Marcus Lee", text: "If the numbers hold, I sign it.", at: 3 }, { speaker: "rep1", text: "Great.", at: 8 }] };
+    const r = await app.inject({ method: "POST", url: path, payload });
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toMatchObject({ dealId: ridgeDeal, lines: 2 });
+    expect((await app.inject({ method: "POST", url: path, payload })).json()).toEqual({ ok: true, duplicate: true });
+    expect((await app.inject({ method: "POST", url: path, payload: { ...payload, externalId: "ff-2", attendees: ["x@nowhere.test"] } })).statusCode).toBe(422);
+    expect((await app.inject({ method: "POST", url: `/hooks/recorder/${"a".repeat(64)}`, payload })).statusCode).toBe(404);
+    const list = (await app.inject({ url: "/capture", headers: await as("admin") })).json();
+    expect(list.hooks).toEqual([expect.objectContaining({ id: hook.id, label: "Fireflies" })]);
+    expect(JSON.stringify(list)).not.toContain(path.split("/").pop());   // the address is shown once
+    await app.inject({ method: "POST", url: `/capture/hooks/${hook.id}/revoke`, headers: await as("admin"), payload: {} });
+    expect((await app.inject({ method: "POST", url: path, payload: { ...payload, externalId: "ff-3" } })).statusCode).toBe(404);
   });
 });
 

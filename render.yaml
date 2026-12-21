@@ -34,6 +34,18 @@ services:
         sync: false
       - key: HUBSPOT_CLIENT_SECRET
         sync: false
+      - key: GOOGLE_CLIENT_ID        # Capture: Google Calendar + Gmail (OAuth client in Google Cloud; redirect <url>/api/capture/google/callback)
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: MICROSOFT_CLIENT_ID     # Capture: Outlook calendar + mail (Entra app; redirect <url>/api/capture/microsoft/callback)
+        sync: false
+      - key: MICROSOFT_CLIENT_SECRET
+        sync: false
+      - key: ZOOM_CLIENT_ID          # Capture: Zoom recordings (Zoom Marketplace OAuth app; redirect <url>/api/capture/zoom/callback)
+        sync: false
+      - key: ZOOM_CLIENT_SECRET
+        sync: false
       - key: CONSOLE_SECRET          # signs Verity Console (staff) sign-in tokens
         generateValue: true
       - key: CONSOLE_ACCESS_CODE     # the code Verity staff enter to sign in to /console; you choose it
