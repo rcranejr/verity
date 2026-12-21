@@ -21,6 +21,7 @@ import { callRoutes } from "./routes/calls.js";
 import { adminRoutes } from "./routes/admin.js";
 import { journeyRoutes } from "./routes/journey.js";
 import { builderRoutes } from "./routes/builder.js";
+import { fieldRoutes } from "./routes/fields.js";
 import { accountRoutes, type Researcher } from "./routes/accounts.js";
 import { moduleRoutes } from "./routes/modules.js";
 import { proposalRoutes, publicProposalRoutes } from "./routes/proposals.js";
@@ -173,6 +174,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(adminRoutes, { inContext });
       secured.register(journeyRoutes, { inContext });
       secured.register(builderRoutes, { inContext, gateway: deps.gateway });
+      secured.register(fieldRoutes, { inContext });
       secured.register(moduleRoutes, { inContext });
       secured.register(accountRoutes, { inContext, gateway: deps.gateway, research: deps.research });
       secured.register(integrationRoutes, { inContext, pool: deps.pool, crm: deps.crm });

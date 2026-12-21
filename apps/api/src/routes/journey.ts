@@ -1,10 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { CORE_RULES, EXTENSION_PUBLISHERS, GATE_ROLES, journeyMoves, journeyProblems, type GateDef, type JourneyDeal } from "@verity/core";
+import {
+  CORE_RULES, EXTENSION_PUBLISHERS, FIELD_CONCEPTS, FIELD_TYPES, GATE_ROLES, LAYER_RULES, fieldChangeProblems, fieldChanges, journeyMoves, layerProblems,
+  stageGaps, suggestStageGates, type CustomFieldDef, type CustomerLayer, type GateDef, type JourneyDeal, type SalesStage, type StageGates,
+} from "@verity/core";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
-import { loadOntologyWithJourney } from "../ontology.js";
+import { loadOntologyWithJourney, type LayerExtras } from "../ontology.js";
 import { checkJourney } from "../shacl.js";
 
 const requirement: z.ZodType<unknown> = z.lazy(() => z.union([
@@ -17,24 +20,49 @@ const gates = z.array(z.object({
   key: z.string().max(40), label: z.string().max(80), meaning: z.string().max(400).default(""),
   requires: requirement, role: z.enum(["start", "close_plan", "won"]).optional(), core: z.boolean().default(false),
 })).max(20);
-const body = z.object({ gates, basedOn: z.string().max(40).default("custom"), note: z.string().max(500).default("") });
+export const stageGatesSchema = z.record(z.string().max(40), z.string().max(40)).default({});
+export const fieldsSchema = z.array(z.object({
+  key: z.string().max(40), label: z.string().max(80), concept: z.enum(["deal", "account"]),
+  type: z.enum(["text", "number", "date", "boolean", "choice"]), options: z.array(z.string().max(80)).max(40).optional(),
+  help: z.string().max(400).optional(), needsProof: z.boolean().optional(),
+})).max(60).default([]);
+const body = z.object({ gates, stageGates: stageGatesSchema, fields: fieldsSchema, basedOn: z.string().max(40).default("custom"), note: z.string().max(500).default("") });
 
 /** Open deals as the journey sees them: where each stands on the eight questions and the deal facts. */
-export async function openDeals(db: Db): Promise<JourneyDeal[]> {
-  const rows = (await db.query<{ id: string; name: string; amount: string; buyer: boolean; sent: boolean }>(
-    `SELECT d.id, d.name, d.amount,
+export async function openDeals(db: Db): Promise<(JourneyDeal & { stage: string })[]> {
+  const rows = (await db.query<{ id: string; name: string; amount: string; stage: string; buyer: boolean; sent: boolean }>(
+    `SELECT d.id, d.name, d.amount, d.stage,
        EXISTS (SELECT 1 FROM evidence e WHERE e.deal_id = d.id AND e.source_type <> 'rep_entry') AS buyer,
        EXISTS (SELECT 1 FROM proposals p JOIN proposal_versions v ON v.proposal_id = p.id JOIN proposal_recipients r ON r.version_id = v.id WHERE p.deal_id = d.id) AS sent
      FROM deals d WHERE NOT d.is_closed`)).rows;
   const truth = await truthForDeals(db, rows.map((r) => r.id), await loadWeights(db));
-  return rows.map((r) => ({ id: r.id, name: r.name, amount: Number(r.amount),
+  return rows.map((r) => ({ id: r.id, name: r.name, amount: Number(r.amount), stage: r.stage,
     state: { statuses: Object.fromEntries(truth.get(r.id)!.questions.map((q) => [q.key, q.status])), buyerEvidence: r.buyer, proposalSent: r.sent, isWon: false } }));
 }
 
-/** Both checks must pass: the code's plain-English rules and the SHACL core rules. */
-export async function problemsWith(g: GateDef[]) {
-  const code = journeyProblems(g);
-  return code.length ? code : await checkJourney(g);
+/** Both checks must pass: the code's plain-English rules and the SHACL core rules on the journey. */
+export async function problemsWith(layer: CustomerLayer, stages: SalesStage[], valueCounts: Record<string, number> = {}, liveFields: CustomFieldDef[] = []) {
+  const code = [...layerProblems(layer, stages), ...fieldChangeProblems(fieldChanges(liveFields, layer.fields, valueCounts))];
+  return code.length ? code : await checkJourney(layer.gates);
+}
+
+/** How many records have a value in each custom field, keyed "concept.key". */
+export async function fieldValueCounts(db: Db): Promise<Record<string, number>> {
+  const rows = (await db.query<{ id: string; n: number }>("SELECT concept || '.' || field_key AS id, count(*)::int AS n FROM custom_field_values GROUP BY 1")).rows;
+  return Object.fromEntries(rows.map((r) => [r.id, r.n]));
+}
+
+/** What a change would do: deals that move, deals whose stage is ahead of their evidence (before and after), fields touched. */
+export async function layerImpact(db: Db, live: { doc: { gates: GateDef[] } } & LayerExtras, next: CustomerLayer, counts: Record<string, number>) {
+  const deals = await openDeals(db);
+  const moves = journeyMoves(live.doc.gates, next.gates, deals);
+  const gaps = stageGaps(deals, next.stageGates, live.stages, next.gates);
+  const gapsNow = stageGaps(deals, live.stageGates, live.stages, live.doc.gates);
+  return {
+    ...moves, moves: moves.moves.slice(0, 25),
+    stageGaps: { count: gaps.length, amount: gaps.reduce((a, g) => a + g.amount, 0), before: gapsNow.length, deals: gaps.slice(0, 10) },
+    fields: fieldChanges(live.fields, next.fields, counts),
+  };
 }
 
 /**
@@ -50,14 +78,20 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
 
   app.get("/journey", (req) =>
     inContext(req, async (db) => {
-      const { doc, verityGates, journey } = await loadOntologyWithJourney(db);
-      const saved = journey.kind === "custom"
-        ? (await db.query<{ gates: GateDef[] }>("SELECT gates FROM tenant_journey_versions ORDER BY version DESC LIMIT 1")).rows[0]!.gates : doc.gates;
-      const history = (await db.query(`SELECT j.version, j.based_on AS "basedOn", j.note, j.created_at AS "savedAt", u.name AS "savedBy", jsonb_array_length(j.gates) AS gates
+      const live = await loadOntologyWithJourney(db);
+      const { doc, verityGates, journey, stages } = live;
+      const savedRow = journey.kind === "custom"
+        ? (await db.query<{ gates: GateDef[]; stage_gates: StageGates; fields: CustomFieldDef[] }>("SELECT gates, stage_gates, fields FROM tenant_journey_versions ORDER BY version DESC LIMIT 1")).rows[0]! : null;
+      const saved = savedRow?.gates ?? doc.gates;
+      const history = (await db.query(`SELECT j.version, j.based_on AS "basedOn", j.note, j.created_at AS "savedAt", u.name AS "savedBy", jsonb_array_length(j.gates) AS gates, jsonb_array_length(j.fields) AS fields
         FROM tenant_journey_versions j LEFT JOIN users u ON u.id = j.created_by ORDER BY j.version DESC LIMIT 20`)).rows;
       return {
         ontologyVersion: doc.version, gates: saved, live: doc.gates, journey, canEdit: await canEdit(db),
-        coreRules: CORE_RULES, roles: GATE_ROLES,
+        // What's saved (shown in the editor), what's running (parts that break a core rule are set aside), and a
+        // starting stage map for a customer who hasn't made one.
+        stageGates: savedRow?.stage_gates ?? {}, fields: savedRow?.fields ?? [],
+        running: { stageGates: live.stageGates, fields: live.fields }, suggestedStageGates: suggestStageGates(stages, saved), stages, fieldConcepts: FIELD_CONCEPTS, fieldTypes: FIELD_TYPES, fieldValues: await fieldValueCounts(db),
+        coreRules: [...CORE_RULES, ...LAYER_RULES], roles: GATE_ROLES,
         templates: [{ key: "default", label: "Verity standard", description: "Verity's default journey.", gates: verityGates }, ...(doc.templates ?? [])],
         history,
       };
@@ -70,11 +104,11 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
       if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
       const b = body.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "That isn't a journey Verity can read", details: b.error.issues });
-      const next = b.data.gates as GateDef[];
-      const problems = await problemsWith(next);
-      const { doc } = await loadOntologyWithJourney(db);
-      const impact = problems.length ? null : journeyMoves(doc.gates, next, await openDeals(db));
-      return { problems, impact: impact && { ...impact, moves: impact.moves.slice(0, 25) } };
+      const next: CustomerLayer = { gates: b.data.gates as GateDef[], stageGates: b.data.stageGates, fields: b.data.fields as CustomFieldDef[] };
+      const live = await loadOntologyWithJourney(db);
+      const counts = await fieldValueCounts(db);
+      const problems = await problemsWith(next, live.stages, counts, live.fields);
+      return { problems, impact: problems.length ? null : await layerImpact(db, live, next, counts) };
     }),
   );
 
@@ -83,17 +117,19 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
       if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
       const b = body.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "That isn't a journey Verity can read", details: b.error.issues });
-      const next = b.data.gates as GateDef[];
-      const problems = await problemsWith(next);
-      if (problems.length) return reply.code(422).send({ error: "This journey breaks Verity's core rules", problems });
-      const { doc } = await loadOntologyWithJourney(db);
-      const impact = journeyMoves(doc.gates, next, await openDeals(db));
+      const next: CustomerLayer = { gates: b.data.gates as GateDef[], stageGates: b.data.stageGates, fields: b.data.fields as CustomFieldDef[] };
+      const live = await loadOntologyWithJourney(db);
+      const counts = await fieldValueCounts(db);
+      const problems = await problemsWith(next, live.stages, counts, live.fields);
+      if (problems.length) return reply.code(422).send({ error: "This change breaks Verity's core rules", problems });
+      const impact = await layerImpact(db, live, next, counts);
       const version = (await db.query<{ v: number }>("SELECT coalesce(max(version), 0) + 1 AS v FROM tenant_journey_versions")).rows[0]!.v;
-      await db.query("INSERT INTO tenant_journey_versions (tenant_id, version, gates, based_on, note, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
-        [req.ctx.tenantId, version, JSON.stringify(next), b.data.basedOn, b.data.note, req.ctx.userId]);
+      await db.query("INSERT INTO tenant_journey_versions (tenant_id, version, gates, stage_gates, fields, based_on, note, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        [req.ctx.tenantId, version, JSON.stringify(next.gates), JSON.stringify(next.stageGates), JSON.stringify(next.fields), b.data.basedOn, b.data.note, req.ctx.userId]);
       await audit(db, req.ctx, { actorType: "user", action: "journey.save", entityType: "journey", entityId: String(version),
-        details: { version, basedOn: b.data.basedOn, gates: next.map((g) => g.label), movedBack: impact.back, movedForward: impact.forward } });
-      return { version, impact: { back: impact.back, forward: impact.forward, unchanged: impact.unchanged } };
+        details: { version, basedOn: b.data.basedOn, gates: next.gates.map((g) => g.label), stageGates: next.stageGates, fields: next.fields.map((f) => `${f.concept}.${f.key}`),
+          movedBack: impact.back, movedForward: impact.forward, stageGaps: impact.stageGaps.count } });
+      return { version, impact: { back: impact.back, forward: impact.forward, unchanged: impact.unchanged, stageGaps: impact.stageGaps.count } };
     }),
   );
 };

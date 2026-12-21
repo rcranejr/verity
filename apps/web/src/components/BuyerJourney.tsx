@@ -3,7 +3,7 @@ import { api } from "../api";
 import { Icon, Skeleton } from "./ui";
 
 interface GateCheck { key: string; label: string; meaning: string; cleared: boolean; missing: string[] }
-interface Gates { ontologyVersion: string; current: number; gates: GateCheck[] }
+interface Gates { ontologyVersion: string; current: number; gates: GateCheck[]; stageGap: string | null }
 
 /**
  * The buyer journey for one deal, checked against the gate rules in the published ontology. A gate clears only on
@@ -13,7 +13,7 @@ export function BuyerJourney({ dealId }: { dealId: string }) {
   const q = useQuery({ queryKey: ["deal", dealId, "gates"], queryFn: () => api<Gates>(`/deals/${dealId}/gates`) });
   if (q.isLoading) return <Skeleton height={120} />;
   if (q.error || !q.data) return null;
-  const { gates, current, ontologyVersion } = q.data;
+  const { gates, current, ontologyVersion, stageGap } = q.data;
   const working = gates[current - 1];
   return (
     <section className="card">
@@ -21,6 +21,7 @@ export function BuyerJourney({ dealId }: { dealId: string }) {
         <h2>Buyer journey</h2>
         <span className="note">Each gate clears on buyer evidence, checked against Verity's rules (ontology {ontologyVersion})</span>
       </div>
+      {stageGap && <div className="stagegap" role="note"><Icon name="alert" size={14} /> {stageGap}</div>}
       <ol className="journey" aria-label="Journey gates">
         {gates.map((g, i) => {
           const state = i + 1 < current ? "done" : i + 1 === current ? "now" : g.cleared ? "ahead-ok" : "ahead";

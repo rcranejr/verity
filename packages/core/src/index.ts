@@ -19,3 +19,4 @@ export * from "./plans.js";
 export * from "./ontologyDoc.js";
 export * from "./rdf.js";
 export * from "./journey.js";
+export * from "./customLayer.js";

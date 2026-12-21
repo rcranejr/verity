@@ -6,6 +6,7 @@ import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealR
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
 import { BuyerJourney } from "../components/BuyerJourney";
+import { CustomFields } from "../components/CustomFields";
 
 
 const ASK: Record<string, string> = DEFAULT_ASKS;
@@ -138,6 +139,7 @@ export function DealRoom({ me }: { me: Me }) {
       </div>
 
       <BuyerJourney dealId={deal.id} />
+      <CustomFields concept="deal" id={deal.id} />
 
       <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />
 
