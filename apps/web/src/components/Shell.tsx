@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { UpdateBanner } from "./UpdateBanner";
+import { Bell } from "./Bell";
 import { NavLink } from "react-router-dom";
 import type { Me } from "../api";
 import { Avatar, Icon } from "./ui";
@@ -52,7 +53,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
   return (
     <div className="shell">
       <nav className="nav" aria-label="Main">
-        <div className="logo">verity<span>.</span></div>
+        <div className="logohead"><div className="logo">verity<span>.</span></div><Bell /></div>
         {SELL.filter(shows).map(link)}
         {lead.length > 0 && <div className="section">Leadership</div>}
         {lead.map(link)}
@@ -64,6 +65,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
         <div className="me">
           <Avatar name={me.name} size={34} />
           <div><div className="who">{me.name}</div><div className="role">{ROLE_NAMES[me.role] ?? me.role}</div></div>
+          <NavLink to="/settings/notifications" aria-label="Notification settings" title="Notification settings" className="mebtn"><Icon name="bell" /></NavLink>
           <button onClick={onSignOut} aria-label="Sign out" title="Sign out"><Icon name="signout" /></button>
         </div>
       </nav>

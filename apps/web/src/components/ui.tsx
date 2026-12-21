@@ -13,6 +13,7 @@ const PATHS: Record<string, string> = {
   users: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6",
   signout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
   check: "M5 12l4 4 10-10",
+  bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
   alert: "M12 8v5M12 17h.01M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
   dash: "M6 12h12",
   dot: "M12 12h.01",
