@@ -920,6 +920,62 @@ describe("team momentum", () => {
   });
 });
 
+describe("buyer confirm", () => {
+  it("turns the buyer's confirmations and corrections into buyer evidence, through a no-login link", async () => {
+    const rep = await as("rep1");
+    // A claim the buyer hasn't verified shows up in the draft.
+    await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/entries`, headers: rep, payload: { questionKey: "why_now", summary: "They must be live before the April peak" } });
+    const before = (await app.inject({ url: `/deals/${s.deals.rep1}/confirm`, headers: rep })).json();
+    expect(before.canSend).toBe(true);
+    expect(before.draft).toContainEqual({ questionKey: "why_now", statement: "They must be live before the April peak" });
+
+    // Only the owner sends; a peer can't, and can't see the deal's requests.
+    const items = [{ questionKey: "why_now", statement: "You need to be live before the April peak" }, { questionKey: "decider", statement: "The COO signs off" }];
+    expect((await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: await as("rep2"), payload: { buyerName: "Dana", items } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "", items } })).statusCode).toBe(400);
+    const sent = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", buyerTitle: "VP Ops", items } })).json();
+    const token = sent.link.replace("/c/", "");
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+
+    // The buyer's page: no sign-in, only this request.
+    const page = (await app.inject({ url: `/c/${token}` })).json();
+    expect(page.buyer).toEqual({ name: "Dana Ortiz", title: "VP Ops" });
+    expect(page.items.map((i: { statement: string }) => i.statement)).toEqual(items.map((i) => i.statement));
+    expect((await app.inject({ url: `/c/${"0".repeat(64)}` })).statusCode).toBe(404);
+
+    const [a, b] = page.items;
+    const r = (await app.inject({ method: "POST", url: `/c/${token}`, payload: {
+      answers: [{ id: a.id, answer: "confirmed" }, { id: b.id, answer: "corrected", correction: "The CFO signs anything over $200K" }], note: "Call me Thursday" } })).json();
+    expect(r).toMatchObject({ ok: true, confirmed: 1, corrected: 1, open: 0 });
+    // A replay changes nothing.
+    expect((await app.inject({ method: "POST", url: `/c/${token}`, payload: { answers: [{ id: a.id, answer: "corrected", correction: "no" }] } })).json()).toMatchObject({ confirmed: 0, corrected: 0 });
+
+    const room = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: rep })).json();
+    const fromBuyer = room.evidence.filter((e: { source_type: string }) => e.source_type === "buyer_action");
+    expect(fromBuyer).toContainEqual(expect.objectContaining({ question_key: "why_now", status: "verified", speaker: "Dana Ortiz (VP Ops)", quote: "You need to be live before the April peak", created_by: "buyer" }));
+    expect(fromBuyer).toContainEqual(expect.objectContaining({ question_key: "decider", status: "verified", quote: "The CFO signs anything over $200K" }));
+    expect(room.truth.questions.find((q: { key: string }) => q.key === "why_now").status).toBe("verified");
+
+    // The rep sees the answers and gets a moment; the answered claim leaves the draft.
+    const after = (await app.inject({ url: `/deals/${s.deals.rep1}/confirm`, headers: rep })).json();
+    expect(after.requests[0]).toMatchObject({ buyerName: "Dana Ortiz", note: "Call me Thursday" });
+    expect(after.requests[0].completedAt).toBeTruthy();
+    expect(after.requests[0].items[1]).toMatchObject({ answer: "corrected", correction: "The CFO signs anything over $200K" });
+    expect(after.draft.some((d: { questionKey: string }) => d.questionKey === "why_now")).toBe(false);
+    const bell = (await app.inject({ url: "/moments", headers: rep })).json();
+    expect(bell.items[0]).toMatchObject({ kind: "corrected", title: "Dana Ortiz (VP Ops) corrected 1 and confirmed 1 of 2 things you heard", detail: "Call me Thursday" });
+
+    // Withdrawn links stop working.
+    const second = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "Sam", items: [items[0]] } })).json();
+    expect((await app.inject({ method: "POST", url: `/confirm/${second.id}/withdraw`, headers: await as("rep2") })).statusCode).toBe(404);
+    await app.inject({ method: "POST", url: `/confirm/${second.id}/withdraw`, headers: rep, payload: {} });
+    const t2 = second.link.replace("/c/", "");
+    const p2 = (await app.inject({ url: `/c/${t2}` })).json();
+    expect(p2.expired).toBe(true);
+    expect((await app.inject({ method: "POST", url: `/c/${t2}`, payload: { answers: [{ id: p2.items[0].id, answer: "confirmed" }] } })).statusCode).toBe(404);
+  });
+});
+
 describe("proposal builder: branding, sections, forecast", () => {
   let pid = "";
   const logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
