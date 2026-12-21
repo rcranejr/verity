@@ -6,29 +6,29 @@ import { NavLink } from "react-router-dom";
 import type { Me } from "../api";
 import { Avatar, Icon } from "./ui";
 
-type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][] };
+type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][]; feature?: string };
 const SELL: Item[] = [
   { to: "/today", label: "Today", icon: "today", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin"] },
   { to: "/accounts", label: "Accounts", icon: "accounts" },
-  { to: "/customers", label: "Customers", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"] },
+  { to: "/customers", label: "Customers", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"], feature: "csm_workbench" },
   { to: "/deals", label: "Deals", icon: "deals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"] },
-  { to: "/forecast", label: "Forecast", icon: "forecast", roles: ["rep", "manager", "vp", "cro", "revops", "admin"] },
-  { to: "/proposals", label: "Proposals", icon: "proposals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"] },
-  { to: "/se", label: "SE Workbench", icon: "spark", roles: ["se", "manager", "vp", "cro", "revops", "admin"] },
-  { to: "/csm", label: "CSM Workbench", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"] },
+  { to: "/forecast", label: "Forecast", icon: "forecast", roles: ["rep", "manager", "vp", "cro", "revops", "admin"], feature: "forecast" },
+  { to: "/proposals", label: "Proposals", icon: "proposals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"], feature: "proposals" },
+  { to: "/se", label: "SE Workbench", icon: "spark", roles: ["se", "manager", "vp", "cro", "revops", "admin"], feature: "se_workbench" },
+  { to: "/csm", label: "CSM Workbench", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"], feature: "csm_workbench" },
   { to: "/knowledge", label: "Knowledge", icon: "knowledge", soon: true },
 ];
 const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Customer success", vp: "VP", cro: "Chief Revenue Officer", cco: "Chief Customer Officer", revops: "RevOps" };
 const LEAD: Item[] = [
-  { to: "/team-forecast", label: "Team forecast", icon: "team", roles: ["manager", "vp", "cro", "revops", "admin"] },
+  { to: "/team-forecast", label: "Team forecast", icon: "team", roles: ["manager", "vp", "cro", "revops", "admin"], feature: "forecast" },
   { to: "/team-pace", label: "Team pace", icon: "forecast", roles: ["manager", "vp", "cro", "revops", "admin"] },
-  { to: "/customer-health", label: "Customer health", icon: "today", roles: ["cco", "vp", "cro", "revops", "admin"] },
+  { to: "/customer-health", label: "Customer health", icon: "today", roles: ["cco", "vp", "cro", "revops", "admin"], feature: "csm_workbench" },
   { to: "/coaching", label: "Manager Hub", icon: "coaching", soon: true, roles: ["manager", "vp", "cro", "cco", "revops", "admin"] },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
   { to: "/admin/verticals", label: "Vertical Studio", icon: "accounts", roles: ["admin", "revops"] },
   { to: "/admin/branding", label: "Proposal branding", icon: "proposals", roles: ["admin"] },
-  { to: "/admin/integrations", label: "CRM connection", icon: "upload", roles: ["admin", "revops"] },
+  { to: "/admin/integrations", label: "CRM connection", icon: "upload", roles: ["admin", "revops"], feature: "crm_sync" },
 ];
 
 /** The app frame from the design: dark menu on the left, content on the right. Stacks on a phone. */
@@ -38,7 +38,9 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
       <Icon name={i.icon} />{i.label}{i.soon && <span className="soon-tag">Soon</span>}
     </NavLink>
   );
-  const lead = LEAD.filter((i) => !i.roles || i.roles.includes(me.role));
+  // A menu item shows when the role may use it and the customer's plan includes its feature.
+  const shows = (i: Item) => (!i.roles || i.roles.includes(me.role)) && (!i.feature || !me.features || me.features.includes(i.feature));
+  const lead = LEAD.filter(shows);
   const qc = useQueryClient();
   const [rebuild, setRebuild] = useState<"idle" | "busy" | "done" | "error">("idle");
   const rebuildDemo = async () => {
@@ -50,7 +52,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
     <div className="shell">
       <nav className="nav" aria-label="Main">
         <div className="logo">verity<span>.</span></div>
-        {SELL.filter((i) => !i.roles || i.roles.includes(me.role)).map(link)}
+        {SELL.filter(shows).map(link)}
         {lead.length > 0 && <div className="section">Leadership</div>}
         {lead.map(link)}
         {me.demo?.canRebuild && (

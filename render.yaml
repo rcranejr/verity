@@ -34,6 +34,12 @@ services:
         sync: false
       - key: HUBSPOT_CLIENT_SECRET
         sync: false
+      - key: CONSOLE_SECRET          # signs Verity Console (staff) sign-in tokens
+        generateValue: true
+      - key: CONSOLE_ACCESS_CODE     # the code Verity staff enter to sign in to /console; you choose it
+        sync: false
+      - key: CONSOLE_OWNER_EMAIL     # your email: made the Console's first owner on start
+        sync: false
       - key: SANDBOX_ADMIN_EMAIL     # creates a second, empty company for connecting your test CRM; you're its admin
         sync: false
       - key: SANDBOX_COMPANY_NAME
