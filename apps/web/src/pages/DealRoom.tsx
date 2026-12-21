@@ -5,6 +5,7 @@ import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
+import { BuyerJourney } from "../components/BuyerJourney";
 
 
 const ASK: Record<string, string> = DEFAULT_ASKS;
@@ -135,6 +136,8 @@ export function DealRoom({ me }: { me: Me }) {
           ))}
         </div>
       </div>
+
+      <BuyerJourney dealId={deal.id} />
 
       <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />
 

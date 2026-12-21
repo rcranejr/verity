@@ -59,10 +59,10 @@ export function Ontology({ staff }: { staff: Staff }) {
   const edit = (f: (d: OntologyDoc) => void) => setDoc((d) => { if (!d) return d; const n = structuredClone(d); f(n); return n; });
   useEffect(() => { if (doc && st?.draft) setDirty(JSON.stringify(doc) !== JSON.stringify(st.draft.doc) || notes !== st.draft.notes); }, [doc, notes, st]);
 
-  const download = async (version: string) => {
-    const res = await fetch(`/api/console/ontology/${version}/jsonld`, { headers: { Authorization: `Bearer ${localStorage.getItem("verity.console.token") ?? ""}` } });
+  const download = async (version: string, format: "jsonld" | "turtle" = "jsonld") => {
+    const res = await fetch(`/api/console/ontology/${version}/${format}`, { headers: { Authorization: `Bearer ${localStorage.getItem("verity.console.token") ?? ""}` } });
     const url = URL.createObjectURL(await res.blob());
-    const a = Object.assign(document.createElement("a"), { href: url, download: `verity-ontology-${version}.jsonld` });
+    const a = Object.assign(document.createElement("a"), { href: url, download: `verity-ontology-${version}.${format === "turtle" ? "ttl" : "jsonld"}` });
     a.click(); URL.revokeObjectURL(url);
   };
 
@@ -81,6 +81,7 @@ export function Ontology({ staff }: { staff: Staff }) {
         </p>
         <div className="actions">
           {!st.draft && canEdit && <button className="primary small-btn" disabled={!!busy} onClick={() => run("start", () => api("/ontology/draft", { method: "POST" }))}>Start a draft</button>}
+          <button className="ghost" onClick={() => download("live", "turtle")}>Download OWL + SHACL</button>
           <button className="ghost" onClick={() => download("live")}>Download JSON-LD</button>
         </div>
       </div>
@@ -137,14 +138,14 @@ export function Ontology({ staff }: { staff: Staff }) {
                 <td>{when(v.publishedAt)}<div className="mute small">{v.publishedBy}</div></td>
                 <td>{v.notes && <div>{v.notes}</div>}<div className="mute small">{v.changes.join(" · ")}</div></td>
                 <td className="n">{v.pinned || ""}</td>
-                <td className="acts"><button className="link" onClick={() => download(v.version)}>JSON-LD</button>
+                <td className="acts"><button className="link" onClick={() => download(v.version, "turtle")}>Turtle</button> <button className="link" onClick={() => download(v.version)}>JSON-LD</button>
                   {i > 0 && owner && <button className="link" disabled={!!busy || !!st.draft} onClick={() => confirmRollback(v.version) && run("rb", () => api("/ontology/rollback", { method: "POST", body: JSON.stringify({ version: v.version }) }), `Rolled back: ${v.version}'s rules are live again as a new version.`)}>Roll back to this</button>}</td>
               </tr>
             ))}
             <tr>
               <td><b>1.0.0</b>{st.builtIn && <span className="status active" style={{ marginLeft: 8 }}>Live</span>}</td>
               <td className="mute">Built into the code</td><td className="mute small">The starting point</td><td />
-              <td className="acts"><button className="link" onClick={() => download("1.0.0")}>JSON-LD</button>
+              <td className="acts"><button className="link" onClick={() => download("1.0.0", "turtle")}>Turtle</button> <button className="link" onClick={() => download("1.0.0")}>JSON-LD</button>
                 {!st.builtIn && owner && <button className="link" disabled={!!busy || !!st.draft} onClick={() => confirmRollback("1.0.0") && run("rb", () => api("/ontology/rollback", { method: "POST", body: JSON.stringify({ version: "1.0.0" }) }), "Rolled back to the built-in rules.")}>Roll back to this</button>}</td>
             </tr>
           </tbody>
