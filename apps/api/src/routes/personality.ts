@@ -1,3 +1,4 @@
+import { LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
@@ -14,7 +15,7 @@ import { buildCockpit } from "./cockpit.js";
 const uuid = z.string().uuid();
 const DAY = 86_400_000;
 const KINDS = ["role", "buying", "step", "calendar", "trigger", "measure", "proof", "objection"] as const;
-const LEADERS = ["manager", "vp", "cro", "cco", "revops", "admin"];
+const LEADERS: string[] = LEADER_ROLES;
 const STUDIO = ["revops", "admin"];
 
 // ------------------------------------------------------------------------------------------- the library

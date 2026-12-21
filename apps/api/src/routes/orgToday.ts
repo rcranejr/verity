@@ -1,3 +1,4 @@
+import { COMPANY_ROLES, LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
 import { JOURNEY, evidenceCategory, fiscalQuarterOf, journeyGate, quarterBounds, type FiscalQuarter } from "@verity/core";
 import type { Db } from "@verity/db";
@@ -6,8 +7,8 @@ import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { runwayFor } from "../momentum.js";
 
 const DAY = 86_400_000;
-const LEADS = ["manager", "vp", "cro", "cco", "revops", "admin"];
-const COMPANY = ["vp", "cro", "cco", "revops", "admin"];
+const LEADS: string[] = LEADER_ROLES;
+const COMPANY: string[] = COMPANY_ROLES;
 const money = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : `$${Math.round(n / 1000)}K`);
 const first = (n: string) => n.split(" ")[0] ?? n;
 

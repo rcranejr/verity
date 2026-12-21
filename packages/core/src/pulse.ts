@@ -5,6 +5,8 @@
  * the sponsor, usage, sentiment in the customer's own words, support load, and outside signals.
  */
 
+import { DEFAULT_PULSE_WEIGHTS, JOURNEY_GATES, currentGate, type DealState } from "./ontology.js";
+
 export type PulseBand = "thriving" | "steady" | "watch" | "risk";
 export interface PulseInput {
   promises: { status: "proven" | "delivered" | "at_risk" | "open" }[];
@@ -26,9 +28,7 @@ const NEGATIVE = /layoff|lay off|cuts?\b|left |leaves |departs|resign|acquired b
 const POSITIVE = /opening|opens|expan|new (dc|distribution|plant|site|store|office)|raised|funding|record (quarter|year)|award|promoted/i;
 export const bandOf = (score: number): PulseBand => (score >= 75 ? "thriving" : score >= 60 ? "steady" : score >= 45 ? "watch" : "risk");
 const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
-const WEIGHTS: Record<string, number> = { value: 0.25, sponsor: 0.2, usage: 0.2, sentiment: 0.15, support: 0.1, outside: 0.1 };
-
-export function pulse(i: PulseInput): { score: number; band: PulseBand; parts: PulsePart[] } {
+export function pulse(i: PulseInput, weights: Record<string, number> = DEFAULT_PULSE_WEIGHTS): { score: number; band: PulseBand; parts: PulsePart[] } {
   const proven = i.promises.filter((p) => p.status === "proven" || p.status === "delivered").length;
   const value = i.promises.length ? (i.promises.reduce((a, p) => a + (p.status === "proven" || p.status === "delivered" ? 1 : p.status === "open" ? 0.5 : 0), 0) / i.promises.length) * 100 : 55;
   const sponsor = { engaged: 90, quiet: 50, left: 10, none: 25 }[i.sponsorStatus];
@@ -52,7 +52,7 @@ export function pulse(i: PulseInput): { score: number; band: PulseBand; parts: P
     { key: "outside", name: "Outside", score: outside, value: neg ? "Warning sign" : pos ? "Good news" : "Quiet",
       evidence: (neg ?? pos)?.headline ?? "Nothing new in 60 days" },
   ].map((p) => ({ ...p, band: bandOf(p.score) }));
-  const score = clamp(parts.reduce((a, p) => a + p.score * WEIGHTS[p.key]!, 0));
+  const score = clamp(parts.reduce((a, p) => a + p.score * (weights[p.key] ?? DEFAULT_PULSE_WEIGHTS[p.key]!), 0));
   return { score, band: bandOf(score), parts };
 }
 
@@ -76,23 +76,13 @@ export function renewalGates(i: PulseInput, stage: RenewalStage) {
 
 // ------------------------------------------------------------------------------------------------ journey
 
-export const JOURNEY = ["Target", "Plan & open", "Discover", "Prove", "Agree the plan", "Propose", "Close"] as const;
+/** The core journey gate names, in order. The gates themselves are defined in the ontology. */
+export const JOURNEY: string[] = JOURNEY_GATES.map((g) => g.label);
 
 /**
  * The gate a deal is working on: the first one the buyer hasn't cleared. A gate is cleared by buyer evidence,
  * never by the CRM stage the rep picked. Returns 1-7; 8 means won.
  */
-export function journeyGate(d: { statuses: Record<string, string | undefined>; buyerEvidence: boolean; proposalSent: boolean; isWon: boolean }) {
-  const v = (k: string) => d.statuses[k] === "verified";
-  const cleared = [
-    true,                                                     // 1 Target: it's a deal
-    d.buyerEvidence,                                          // 2 Plan & open: the buyer met with us
-    v("why_change") && (v("worth") || d.statuses.worth === "claimed"),  // 3 Discover: their problem and its cost
-    v("criteria"),                                            // 4 Prove: they agreed what we'll be judged on
-    v("process") && v("decider"),                             // 5 Agree the plan: close plan and signer, from them
-    d.proposalSent && v("worth"),                             // 6 Propose: the number, confirmed
-    d.isWon,                                                  // 7 Close
-  ];
-  const at = cleared.findIndex((c) => !c);
-  return at === -1 ? 8 : at + 1;
+export function journeyGate(d: DealState) {
+  return currentGate(d, JOURNEY_GATES);
 }

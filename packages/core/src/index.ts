@@ -14,3 +14,4 @@ export * from "./proposal.js";
 export * from "./proposalBuilder.js";
 export * from "./personality.js";
 export * from "./pulse.js";
+export * from "./ontology.js";

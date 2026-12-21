@@ -1,3 +1,4 @@
+import { LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
@@ -13,7 +14,7 @@ interface Person { id: string; name: string; role: string; manager_id: string | 
 interface Sub { user_id: string; scope: "self" | "team"; checkpoint_week: number; worst_case: string; commit_amount: string; best_case: string; note: string | null; submitted_at: Date; per_rep_commits: Record<string, number> | null; crm_numbers: ForecastNumbers; evidence_numbers: ForecastNumbers }
 
 const ACTIVITY_WINDOW_DAYS = 14;
-const MANAGER_ROLES = ["manager", "vp", "cro", "cco", "revops", "admin"];
+const MANAGER_ROLES: string[] = LEADER_ROLES;
 const zero = (): ForecastNumbers => ({ worst: 0, commit: 0, best: 0 });
 const add = (a: ForecastNumbers, b: ForecastNumbers): ForecastNumbers => ({ worst: a.worst + b.worst, commit: a.commit + b.commit, best: a.best + b.best });
 const nums = (s: Sub): ForecastNumbers => ({ worst: Number(s.worst_case), commit: Number(s.commit_amount), best: Number(s.best_case) });
