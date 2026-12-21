@@ -920,6 +920,36 @@ describe("team momentum", () => {
   });
 });
 
+describe("weekly evidence review", () => {
+  it("lists the deals whose evidence and call don't match, and records the manager's decision for the rep to see", async () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    await db.query("UPDATE deals SET rep_category = 'commit' WHERE id = $1", [s.deals.rep2]);
+    await db.query(`INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
+      VALUES ($1, $2, 'process', 'contradicted', 'call', 'call:review', 'Dana', 'Procurement needs a full RFP now', 'RFP', '2027-01-05T10:00:00Z', 'ai')`, [s.tenantA, s.deals.rep2]);
+    await db.end();
+
+    expect((await app.inject({ url: "/review/week", headers: await as("rep1") })).statusCode).toBe(403);
+    const mgr = await as("mgr1");
+    const w = (await app.inject({ url: "/review/week", headers: mgr })).json();
+    expect(w.week.start).toBe("2027-01-04");
+    expect(w.totals.contradicted).toBeGreaterThanOrEqual(1);
+    const item = w.list.find((x: { dealId: string }) => x.dealId === s.deals.rep2);
+    expect(item.reasons.map((r: { kind: string }) => r.kind)).toEqual(expect.arrayContaining(["contradiction", "commit_gap"]));
+    expect(item.reasons[0].text).toBe("Dana said otherwise this week: \u201cProcurement needs a full RFP now\u201d");
+    expect(w.reps.map((r: { name: string }) => r.name)).toEqual(expect.arrayContaining(["rep1", "rep2"]));
+    expect(w.reps.some((r: { name: string }) => r.name === "rep3")).toBe(false);   // another manager's team
+
+    // The manager records a decision; saving again replaces it. Reps can't review.
+    expect((await app.inject({ method: "POST", url: `/review/deals/${s.deals.rep2}`, headers: await as("rep1"), payload: { week: "2027-01-04", outcome: "holds" } })).statusCode).toBe(403);
+    await app.inject({ method: "POST", url: `/review/deals/${s.deals.rep2}`, headers: mgr, payload: { week: "2027-01-04", outcome: "holds" } });
+    await app.inject({ method: "POST", url: `/review/deals/${s.deals.rep2}`, headers: mgr, payload: { week: "2027-01-04", outcome: "coach", note: "Get the RFP timeline from Dana" } });
+    const again = (await app.inject({ url: "/review/week", headers: mgr })).json();
+    expect(again.list.find((x: { dealId: string }) => x.dealId === s.deals.rep2).reviews).toEqual([{ outcome: "coach", note: "Get the RFP timeline from Dana", reviewer: "mgr1", mine: true }]);
+    expect(again.totals.reviewed).toBeGreaterThanOrEqual(1);
+    const seen = (await app.inject({ url: `/deals/${s.deals.rep2}/reviews`, headers: await as("rep2") })).json();
+    expect(seen[0]).toMatchObject({ outcome: "coach", note: "Get the RFP timeline from Dana", reviewer: "mgr1", week: "2027-01-04" });
+    expect((await app.inject({ url: `/deals/${s.deals.rep2}/reviews`, headers: await as("rep1") })).json()).toEqual([]);   // can't see a peer's deal
 describe("buyer confirm", () => {
   it("turns the buyer's confirmations and corrections into buyer evidence, through a no-login link", async () => {
     const rep = await as("rep1");

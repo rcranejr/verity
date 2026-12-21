@@ -353,6 +353,12 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .team-momentum .tm-dot { width: 8px; height: 8px; border-radius: 50%; background: #14b8a6; flex: none; transform: translateY(-1px); }
 .team-momentum .tm-feed li.won .tm-dot { background: #0f2a4a; }
 
+/* Weekly evidence review */
+.review-tiles { margin-bottom: 16px; }
+.review-row { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+.review-row.done { opacity: .78; }
+.review-reasons { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+.review-reasons li.contradiction { color: var(--red); }
 /* Buyer Confirm */
 .confirm, .confirm-item { display: flex; flex-direction: column; gap: 12px; }
 .confirm-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 14px; margin-top: -4px; }
