@@ -29,7 +29,7 @@ export function reviewReasons(d: ReviewDealInput): ReviewReason[] {
     text: `${c.speaker ? `${c.speaker} said` : "The buyer said"} otherwise this week${c.quote ? `: \u201c${c.quote}\u201d` : `: ${c.summary}`}`,
     ask: "What changed on their side, and does the plan still hold?" });
   if (d.call === "commit" && d.evidence !== "commit") out.push({ kind: "commit_gap", weight: 3,
-    text: `In Commit, but the buyer hasn\u2019t confirmed how they\u2019ll sign (truth ${d.truth}%)`,
+    text: `In Commit, but the buyer hasn\u2019t confirmed how they\u2019ll sign (proof ${d.truth}%)`,
     ask: "Who signs, in what order, and when did the buyer tell us?" });
   if (d.staleClaims > 0 && forecast(d.call)) out.push({ kind: "stale_claims", weight: 2,
     text: `${d.staleClaims} claim${d.staleClaims === 1 ? "" : "s"} with no buyer proof for ${d.oldestClaimDays} days`,

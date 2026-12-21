@@ -142,7 +142,7 @@ export async function todayFor(db: Db, userId: string, at: Date, tz: string) {
       debriefQuestion: top ? `Did the buyer answer "${top.label}"?` : "Did you get a next step with a date?" });
   }
 
-  // Momentum: moves already logged today, the truth streak, next quarter's runway, the leader tip and the end-of-day wrap.
+  // Momentum: moves already logged today, the proof streak, next quarter's runway, the leader tip and the end-of-day wrap.
   const logged = (await db.query<{ deal_id: string | null; action_kind: string; question_key: string | null; outcome: string; worth: string }>(
     "SELECT deal_id, action_kind, question_key, outcome, worth FROM move_outcomes WHERE user_id = app_user_id() AND created_at >= $1 AND created_at < $2",
     [day.start, day.end])).rows;

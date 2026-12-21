@@ -11,7 +11,7 @@ import { loadOntologyWithJourney } from "../ontology.js";
 import { checkGates, loadDealRdf } from "../shacl.js";
 
 export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
-  /** Deals the user may see, each with its truth score. */
+  /** Deals the user may see, each with its proof score. */
   app.get("/deals", (req) =>
     inContext(req, async (db) => {
       const deals = (await db.query(`SELECT d.id, d.name, d.owner_id, u.name AS owner_name, d.amount, d.stage, d.close_date, d.is_closed, d.is_won,

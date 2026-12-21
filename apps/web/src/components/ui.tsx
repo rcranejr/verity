@@ -40,8 +40,8 @@ export function Avatar({ name, size = 30 }: { name: string; size?: number }) {
 
 export const scoreColor = (s: number) => (s >= 75 ? "var(--green)" : s >= 50 ? "var(--accent)" : s >= 25 ? "var(--orange)" : "var(--red)");
 
-/** Circular gauge for the truth score. The number is always printed, so color is never the only signal. */
-export function ScoreRing({ score, size = 112, stroke = 10, label = "Truth score" }: { score: number; size?: number; stroke?: number; label?: string }) {
+/** Circular gauge for the proof score. The number is always printed, so color is never the only signal. */
+export function ScoreRing({ score, size = 112, stroke = 10, label = "Proof score" }: { score: number; size?: number; stroke?: number; label?: string }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   return (

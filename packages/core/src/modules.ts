@@ -8,7 +8,7 @@ import type { PlanInput } from "./fourVs.js";
  * and the rights holders before launch.
  */
 
-/** What a methodology element can be measured from: a Deal Truth question, or a signal from the account plan. */
+/** What a methodology element can be measured from: a Deal Proof question, or a signal from the account plan. */
 export type PlanSignal = "plan.current_state" | "plan.future_state" | "plan.gap" | "plan.capabilities" | "plan.value_model" | "plan.time_to_value";
 export type Signal = QuestionKey | PlanSignal;
 
@@ -25,7 +25,7 @@ export interface ModuleDef {
 
 export const MODULES: ModuleDef[] = [
   // Verity's own
-  { key: "deal_truth", name: "Verity Deal Truth", kind: "qualification", tier: "included", core: true, description: "Eight evidence-backed questions under every methodology." },
+  { key: "deal_truth", name: "Verity Deal Proof", kind: "qualification", tier: "included", core: true, description: "Eight evidence-backed questions under every methodology." },
   { key: "four_vs", name: "Verity 4Vs", kind: "qualification", tier: "included", core: true, description: "Value, Vision, Velocity and Volume." },
   {
     key: "problem_to_outcome", name: "Verity Problem-to-Outcome", kind: "discovery", tier: "included",
@@ -62,7 +62,7 @@ export const MODULES: ModuleDef[] = [
   { key: "three_source_forecast", name: "Three-source forecast", kind: "forecast", tier: "included", core: true, description: "Worst, commit and best from the rep, the CRM and the evidence." },
   { key: "checkpoint_cadence", name: "Week 1 / 4 / 8 checkpoints", kind: "forecast", tier: "included", description: "Locked forecast snapshots at set weeks of the quarter." },
   { key: "stage_velocity", name: "Stage velocity benchmarks", kind: "pipeline", tier: "included", description: "Days in stage against won deals, from CRM stage history." },
-  { key: "stage_exit_criteria", name: "Buyer-verified stage exit criteria", kind: "pipeline", tier: "included", description: "Deals move stage only when the required Deal Truth answers are verified (set in Playbook Studio)." },
+  { key: "stage_exit_criteria", name: "Buyer-verified stage exit criteria", kind: "pipeline", tier: "included", description: "Deals move stage only when the required Deal Proof answers are verified (set in Playbook Studio)." },
 ];
 
 export const moduleByKey = new Map(MODULES.map((m) => [m.key, m]));
@@ -99,7 +99,7 @@ export interface ModuleScore {
   elements: { element: string; signals: Signal[]; score: number }[];
 }
 
-/** Scores a methodology from Deal Truth question values (-1..1) and account plan signals (0..1). */
+/** Scores a methodology from Deal Proof question values (-1..1) and account plan signals (0..1). */
 export function scoreModule(m: ModuleDef, questionValues: Map<string, number>, signals: Record<PlanSignal, number>): ModuleScore | null {
   if (!m.elements) return null;
   const val = (s: Signal) => (s.startsWith("plan.") ? signals[s as PlanSignal] : questionValues.get(s) ?? 0);

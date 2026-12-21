@@ -45,8 +45,8 @@ const questionLabel = (k: string) => QUESTIONS.find((q) => q.key === k)?.label ?
 export function requirementText(req: Requirement): string {
   switch (req.kind) {
     case "always": return "nothing";
-    case "verified": return `buyer-verified evidence for "${questionLabel(req.question)}"`;
-    case "verified_or_claimed": return `evidence, verified or claimed, for "${questionLabel(req.question)}"`;
+    case "verified": return `buyer-confirmed evidence for "${questionLabel(req.question)}"`;
+    case "verified_or_claimed": return `evidence, confirmed or to confirm, for "${questionLabel(req.question)}"`;
     case "fact": return FACT_TEXT[req.fact];
     case "all": return req.of.map(requirementText).join(", and ");
     case "any": return `one of: ${req.of.map(requirementText).join("; or ")}`;
@@ -85,7 +85,7 @@ function ruleShape(rule: GateRule, req: Requirement): string {
   return `${head} a sh:NodeShape ;\n  sh:node ${nodeShape(req)} .`;
 }
 
-/** The whole ontology version as Turtle: OWL classes and properties, Deal Truth questions, gates, and their SHACL rules. */
+/** The whole ontology version as Turtle: OWL classes and properties, Deal Proof questions, gates, and their SHACL rules. */
 export function ontologyTurtle(doc: OntologyDoc): string {
   const out: string[] = [PREFIXES];
   out.push(`v: a owl:Ontology ; rdfs:label "Verity ontology" ; owl:versionInfo ${lit(doc.version)} ;
@@ -97,7 +97,7 @@ export function ontologyTurtle(doc: OntologyDoc): string {
     out.push(`${cls(c.key)} a owl:Class ; rdfs:label ${lit(c.label)} ; rdfs:comment ${lit(c.meaning)} ; v:extensible ${c.extensible}${sup} .`);
   }
   out.push(`v:Answer a owl:Class ; rdfs:label "Answer" ; rdfs:subClassOf prov:Entity ;
-  rdfs:comment "Where a deal stands on one Deal Truth question, derived from its evidence." .
+  rdfs:comment "Where a deal stands on one Deal Proof question, derived from its evidence." .
 v:Status a owl:Class ; rdfs:label "Evidence status" .`);
 
   out.push("\n# Relationships between concepts");
@@ -118,7 +118,7 @@ v:recordedBy a owl:DatatypeProperty ; rdfs:domain ${cls("evidence")} ; rdfs:comm
 v:ruleOf a owl:ObjectProperty ; rdfs:range ${cls("gate")} .
 v:order a owl:DatatypeProperty ; rdfs:range xsd:integer .`);
 
-  out.push("\n# Deal Truth questions and evidence statuses");
+  out.push("\n# Deal Proof questions and evidence statuses");
   for (const q of QUESTIONS) out.push(`${question(q.key)} a ${cls("question")} ; rdfs:label ${lit(q.label)} .`);
   for (const s of STATUSES) out.push(`${status(s)} a v:Status ; rdfs:label ${lit(s.replace("_", " "))} .`);
 
@@ -158,7 +158,7 @@ export interface DealRdf {
 const SAFE_IRI = /^https?:\/\/[^\s<>"{}|\\^`]+$/;
 
 /**
- * One deal as RDF: its facts, where it stands on each Deal Truth question, and every piece of evidence with W3C PROV-O
+ * One deal as RDF: its facts, where it stands on each Deal Proof question, and every piece of evidence with W3C PROV-O
  * provenance (who said it, when, from which source, and whether a person, a sync or the AI recorded it).
  */
 export function dealTurtle(d: DealRdf): string {

@@ -56,7 +56,7 @@ describe("customer extensions", () => {
     expect(validateExtension({ ...securityGate, after: "close" })).toContain("Nothing can come after Close.");
     expect(validateExtension({ ...securityGate, key: "prove" })).toContain('A gate "prove" already exists.');
     expect(validateExtension(securityGate, [securityGate])).toContain('A gate "security_review" already exists.');
-    expect(validateExtension({ ...securityGate, requires: { kind: "verified", question: "nope" as never } })[0]).toMatch(/not a Deal Truth question/);
+    expect(validateExtension({ ...securityGate, requires: { kind: "verified", question: "nope" as never } })[0]).toMatch(/not a Deal Proof question/);
   });
 
   it("custom fields only on extensible concepts", () => {

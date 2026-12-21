@@ -13,7 +13,7 @@ import { BuyerConfirmCard } from "../components/BuyerConfirm";
 const ASK: Record<string, string> = DEFAULT_ASKS;
 const PRIORITY: string[] = GAP_PRIORITY;
 
-/** Methodology element names that map onto each Deal Truth question, for the lens switch. */
+/** Methodology element names that map onto each Deal Proof question, for the lens switch. */
 function lensLabels(m: MethodologyScore | undefined): Record<string, string> {
   if (!m) return {};
   const out: Record<string, string[]> = {};
@@ -28,7 +28,7 @@ const sourceLine = (e: Evidence) =>
 export function DealRoom({ me }: { me: Me }) {
   const { id } = useParams();
   const qc = useQueryClient();
-  const [lens, setLens] = useState<string>("Deal Truth");
+  const [lens, setLens] = useState<string>("Deal Proof");
   const room = useQuery({ queryKey: ["deal", id], queryFn: () => api<Room>(`/deals/${id}`) });
   const refresh = () => { qc.invalidateQueries({ queryKey: ["deal", id] }); qc.invalidateQueries({ queryKey: ["deals"] }); qc.invalidateQueries({ queryKey: ["forecast"] }); };
 
@@ -44,7 +44,7 @@ export function DealRoom({ me }: { me: Me }) {
   const isOwner = deal.owner_id === me.id;
   const next = PRIORITY.map((k) => truth.questions.find((q) => q.key === k)!).find((q) => q.status === "at_risk" || q.status === "missing");
 
-  // Truth check: rep entries compared with what buyers said on the same question.
+  // Reality check: rep entries compared with what buyers said on the same question.
   const checks = evidence.filter((e) => e.source_type === "rep_entry").map((rep) => {
     const buyer = evidence.filter((e) => e.question_key === rep.question_key && e.source_type !== "rep_entry");
     const contra = buyer.find((e) => e.status === "contradicted");
@@ -112,14 +112,14 @@ export function DealRoom({ me }: { me: Me }) {
         <section className="card" style={{ flex: "1 1 340px", display: "flex", gap: 20, alignItems: "center" }}>
           <ScoreRing score={truth.score} />
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div className="lbl" style={{ color: "var(--accent)" }}>Truth score</div>
+            <div className="lbl" style={{ color: "var(--accent)" }}>Proof score</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              <Pill kind="verified">{count("verified")} verified</Pill>
-              {count("claimed") > 0 && <Pill kind="claimed">{count("claimed")} claimed</Pill>}
+              <Pill kind="verified">{count("verified")} confirmed</Pill>
+              {count("claimed") > 0 && <Pill kind="claimed">{count("claimed")} to confirm</Pill>}
               {count("at_risk") > 0 && <Pill kind="at_risk">{count("at_risk")} at risk</Pill>}
               {count("missing") > 0 && <Pill kind="missing">{count("missing")} missing</Pill>}
             </div>
-            <div className="note">Buyer evidence counts fully, rep claims at 25%, and contradictions subtract.</div>
+            <div className="note">What the buyer confirmed counts fully, what is still to confirm counts 25%, and contradictions subtract.</div>
           </div>
         </section>
         <div className="grid3" style={{ flex: "2 1 520px" }}>
@@ -166,7 +166,7 @@ export function DealRoom({ me }: { me: Me }) {
             <div className="card-head">
               <h2>What we know, and how we know it</h2>
               <div className="seg" role="tablist" aria-label="Methodology lens">
-                {["Deal Truth", ...lensMethods.map((m) => m.name)].map((l) => <button key={l} role="tab" aria-selected={lens === l} onClick={() => setLens(l)}>{l}</button>)}
+                {["Deal Proof", ...lensMethods.map((m) => m.name)].map((l) => <button key={l} role="tab" aria-selected={lens === l} onClick={() => setLens(l)}>{l}</button>)}
               </div>
             </div>
             {planOnly.length > 0 && (
@@ -179,8 +179,8 @@ export function DealRoom({ me }: { me: Me }) {
               return (
                 <div key={q.key} style={{ display: "grid", gridTemplateColumns: "200px minmax(0,1fr) 112px", gap: 18, padding: "16px 0", borderTop: "1px solid var(--line-soft)" }}>
                   <div>
-                    <div style={{ fontWeight: 600 }}>{lens === "Deal Truth" ? QUESTION_LABELS[q.key] : labels[q.key]}</div>
-                    {lens !== "Deal Truth" && <div className="note">{QUESTION_LABELS[q.key]}</div>}
+                    <div style={{ fontWeight: 600 }}>{lens === "Deal Proof" ? QUESTION_LABELS[q.key] : labels[q.key]}</div>
+                    {lens !== "Deal Proof" && <div className="note">{QUESTION_LABELS[q.key]}</div>}
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                     {items.length === 0 && <div className="note">No evidence yet.</div>}
@@ -201,7 +201,7 @@ export function DealRoom({ me }: { me: Me }) {
 
           {checks.length > 0 && (
             <section className="card warm">
-              <div className="card-head"><h2>Truth check: what the rep entered vs. what the buyer said</h2></div>
+              <div className="card-head"><h2>Reality check: what the rep entered vs. what the buyer said</h2></div>
               {checks.map((c) => (
                 <div key={c.rep.id} style={{ display: "grid", gridTemplateColumns: "150px minmax(0,1fr) minmax(0,1fr)", gap: 16, padding: "12px 0", borderTop: "1px solid #fde68a" }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}><b style={{ fontSize: 14 }}>{QUESTION_LABELS[c.rep.question_key]}</b><span><Pill kind={c.result}>{c.label}</Pill></span></div>
@@ -259,7 +259,7 @@ function RepEntry({ dealId, onSaved }: { dealId: string; onSaved: () => void }) 
   return (
     <form onSubmit={submit} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <h2>Add what you know</h2>
-      <div className="note">Saved as "Claimed" and counted at a quarter weight until a buyer confirms it.</div>
+      <div className="note">Saved as "To confirm" and counted at a quarter weight until a buyer confirms it.</div>
       <select value={questionKey} onChange={(e) => setQ(e.target.value)} aria-label="Question">
         {QUESTIONS.map((q) => <option key={q.key} value={q.key}>{q.label}</option>)}
       </select>

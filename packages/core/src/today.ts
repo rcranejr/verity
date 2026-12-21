@@ -6,7 +6,7 @@
 import { QUESTIONS, type QuestionKey } from "./dealTruth.js";
 import { evidenceGain } from "./momentum.js";
 
-/** Default playbook: the question to ask when a Deal Truth answer is missing or at risk. Editable later in Playbook Studio. */
+/** Default playbook: the question to ask when a Deal Proof answer is missing or at risk. Editable later in Playbook Studio. */
 export const DEFAULT_ASKS: Record<QuestionKey, string> = {
   decider: "Who signs off on an investment like this, and when can we meet them together?",
   worth: "A year from now, how would you measure this in dollars?",
@@ -175,7 +175,7 @@ export function meetingBrief(b: BriefInput): Brief {
   } else if (top[0]) {
     goal = `Leave with a buyer answer to "${label(top[0].key)}"${top[0].status === "at_risk" ? ". What the buyer said contradicts what's in the CRM" : ""}.`;
   } else {
-    goal = "Every question is buyer-verified. Confirm the close plan and the date.";
+    goal = "Every question is buyer-confirmed. Confirm the close plan and the date.";
   }
   const risks: string[] = [];
   for (const c of b.contradictions) risks.push(`${c.speaker ? `${c.speaker}: ` : ""}${c.summary}`);

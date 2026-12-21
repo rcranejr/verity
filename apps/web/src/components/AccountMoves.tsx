@@ -5,9 +5,9 @@ import { api, type AskView, type Channel, type MoveItem, type MovesData } from "
 
 const STATE: Record<string, { name: string; bg: string; fg: string }> = {
   not: { name: "Not asked", bg: "#f1f5f9", fg: "#64748b" }, asked: { name: "Asked, waiting", bg: "#fef3c7", fg: "#92400e" },
-  answered: { name: "Answered", bg: "#eef3f9", fg: "#0f2a4a" }, verified: { name: "Verified", bg: "#ccfbf1", fg: "#0f766e" },
+  answered: { name: "Answered", bg: "#eef3f9", fg: "#0f2a4a" }, verified: { name: "Confirmed", bg: "#ccfbf1", fg: "#0f766e" },
 };
-const STEPS = ["Ask", "Waiting", "Answered", "Verified"];
+const STEPS = ["Ask", "Waiting", "Answered", "Confirmed"];
 const ORDER = ["not", "asked", "answered", "verified"];
 const CHANNELS: { id: Channel; icon: string; name: string }[] = [
   { id: "email", icon: "✉️", name: "Email" }, { id: "meeting", icon: "📅", name: "Meeting" },
@@ -145,7 +145,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
         <h2>What’s missing</h2>
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
           {counts.filter((c) => c.k !== "verified").map((c) => <span key={c.k} style={{ display: "flex", gap: 5, alignItems: "center" }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 3, background: STATE[c.k]!.fg }} /><b>{c.n}</b> {STATE[c.k]!.name.toLowerCase()}</span>)}
-          <span className="worth">+{d.available} truth available</span>
+          <span className="worth">+{d.available} proof available</span>
         </div>
       </div>
       {toast && (
@@ -290,7 +290,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                         </div>
                         {answer.error && <div className="error">{(answer.error as Error).message}</div>}
                       </>
-                    ) : <div className="note">Once you’ve asked, paste their reply here. Only their own words add truth.</div>}
+                    ) : <div className="note">Once you’ve asked, paste their reply here. Only their own words add proof.</div>}
                   </Step>
                 </>
               )}
@@ -331,7 +331,7 @@ function MoveCard({ m, on, pick }: { m: MoveItem; on: boolean; pick: () => void 
           <b style={{ fontSize: 15, lineHeight: 1.3 }}>{m.title}</b>
           {m.usual && <span style={{ fontSize: 12, color: "var(--accent-ink)", fontWeight: 600, lineHeight: 1.35 }}>{"◆"} {m.source === "trait" ? "From the account’s profile" : m.usual.split(":")[0]}</span>}
         </div>
-        {m.gain !== null ? <span className="pill commit" style={{ fontSize: 11 }}>+{m.gain} truth</span>
+        {m.gain !== null ? <span className="pill commit" style={{ fontSize: 11 }}>+{m.gain} proof</span>
           : <span className="pill" style={{ fontSize: 11, background: "#f4f7fb", color: "var(--accent-ink)" }}>{m.source === "signal" ? "Signal" : "Usual"}</span>}
       </div>
       {!m.sprint && (

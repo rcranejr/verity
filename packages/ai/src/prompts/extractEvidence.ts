@@ -13,7 +13,7 @@ export interface ExtractEvidenceInput {
   dealName: string;
   sourceRef: string;
   lines: TranscriptLine[];
-  repEntries: Partial<Record<QuestionKey, string>>; // what the rep typed into the CRM, for the truth check
+  repEntries: Partial<Record<QuestionKey, string>>; // what the rep typed into the CRM, for the reality check
 }
 
 const item = z.object({
@@ -27,7 +27,7 @@ const item = z.object({
 const output = z.object({ evidence: z.preprocess((v) => v ?? [], z.array(item)) });
 export type ExtractEvidenceOutput = z.infer<typeof output>;
 
-/** v1: finds buyer statements that answer (or contradict) each Deal Truth question. */
+/** v1: finds buyer statements that answer (or contradict) each Deal Proof question. */
 export const extractEvidenceV1: PromptDef<ExtractEvidenceInput, ExtractEvidenceOutput> = {
   id: "extract_evidence",
   version: 2,

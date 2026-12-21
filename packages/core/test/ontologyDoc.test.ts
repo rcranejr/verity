@@ -73,7 +73,7 @@ describe("ontology as data", () => {
     d.truthWeights.bounds.claimed = [0, 0.9];
     d.pulseParts[0]!.weight = 0.3;
     const p = validateOntology(d);
-    expect(p).toContain('Truth weight "claimed" must stay between 0 and 0.75.');
+    expect(p).toContain('Proof weight "claimed" must stay between 0 and 0.75.');
     expect(p.some((x) => x.startsWith("Pulse defaults must add up to 100%"))).toBe(true);
   });
 
@@ -83,7 +83,7 @@ describe("ontology as data", () => {
     b.relations.push({ from: "deal", to: "contract", label: "ends in" });
     b.gates[3]!.label = "Prove it";
     b.truthWeights.bounds.claimed = [0, 0.2];
-    expect(diffOntology(a, b)).toEqual(["Added concept Contract", "Added relationship: deal ends in contract", "Changed gate Prove it", "Changed Deal Truth weights or ranges"]);
+    expect(diffOntology(a, b)).toEqual(["Added concept Contract", "Added relationship: deal ends in contract", "Changed gate Prove it", "Changed Deal Proof weights or ranges"]);
     expect(nextVersion("1.0.0", false)).toBe("1.1.0");
     expect(nextVersion("1.4.0", true)).toBe("2.0.0");
     expect(truthWeightImpact(b, { claimed: 0.4 })).toEqual(["claimed 0.4 would become 0.2"]);

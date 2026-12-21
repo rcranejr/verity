@@ -26,7 +26,7 @@ export const CORE_RULES: string[] = [
   "There is exactly one won gate, it comes last, and only a won deal clears it.",
   "There is at most one close plan gate, and it sits between start and won.",
   `A journey has ${JOURNEY_LIMITS.minGates} to ${JOURNEY_LIMITS.maxGates} gates, and a gate's requirement nests at most ${JOURNEY_LIMITS.maxDepth} levels deep.`,
-  "How truth is scored stays the same for every customer.",
+  "How proof is scored stays the same for every customer.",
 ];
 
 const KEY = /^[a-z][a-z0-9_]{1,39}$/;
@@ -39,7 +39,7 @@ export function requirementProblems(req: Requirement, where: string): string[] {
   switch (req?.kind) {
     case "always": return [];
     case "verified": case "verified_or_claimed":
-      return (QUESTION_KEYS as string[]).includes(req.question) ? [] : [`${where}: "${req.question}" is not a Deal Truth question.`];
+      return (QUESTION_KEYS as string[]).includes(req.question) ? [] : [`${where}: "${req.question}" is not a Deal Proof question.`];
     case "fact": return ["buyerEvidence", "proposalSent", "isWon"].includes(req.fact) ? [] : [`${where}: "${req.fact}" is not a deal fact.`];
     case "all": case "any":
       return Array.isArray(req.of) && req.of.length ? req.of.flatMap((r) => requirementProblems(r, where)) : [`${where}: "${req.kind}" needs at least one requirement.`];

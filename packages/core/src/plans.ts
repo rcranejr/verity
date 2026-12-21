@@ -5,7 +5,7 @@
  */
 
 export const FEATURES = [
-  { key: "deal_truth", label: "Deal Truth and Deal Room", core: true },
+  { key: "deal_truth", label: "Deal Proof and Deal Room", core: true },
   { key: "forecast", label: "Forecast and team forecast", core: false },
   { key: "crm_sync", label: "CRM connection", core: false },
   { key: "proposals", label: "Proposals", core: false },

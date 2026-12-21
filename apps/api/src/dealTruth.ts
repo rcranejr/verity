@@ -8,7 +8,7 @@ export async function loadWeights(db: Db): Promise<ScoreWeights> {
   return boundedTruthWeights(row?.score_weights, truthWeights.bounds, truthWeights.defaults);
 }
 
-/** Truth scores for many deals at once. Only deals the user may see are returned (row-level security). */
+/** Proof scores for many deals at once. Only deals the user may see are returned (row-level security). */
 export async function truthForDeals(db: Db, dealIds: string[], weights: ScoreWeights, now = new Date()) {
   const { rows } = await db.query<{ deal_id: string; question_key: QuestionKey; status: EvidenceItem["status"]; occurred_at: Date }>(
     "SELECT deal_id, question_key, status, occurred_at FROM evidence WHERE deal_id = ANY($1::uuid[])", [dealIds],

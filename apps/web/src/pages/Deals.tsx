@@ -74,8 +74,8 @@ export function Deals() {
       <div className="row">
         <section className="card" style={{ flex: "999 1 600px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="card-head" style={{ marginBottom: 0 }}>
-            <h2>{view === "board" ? "By stage" : view === "map" ? "Truth map" : "All deals"}<span className="note" style={{ fontWeight: 400, marginLeft: 8 }}>{view === "board" ? "color is truth, height is size" : view === "map" ? "what the buyer backs, by close date" : ""}</span></h2>
-            <div className="seg" role="tablist" aria-label="View">{([["board", "Board"], ["map", "Truth map"], ["list", "List"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>)}</div>
+            <h2>{view === "board" ? "By stage" : view === "map" ? "Evidence map" : "All deals"}<span className="note" style={{ fontWeight: 400, marginLeft: 8 }}>{view === "board" ? "color is proof, height is size" : view === "map" ? "what the buyer backs, by close date" : ""}</span></h2>
+            <div className="seg" role="tablist" aria-label="View">{([["board", "Board"], ["map", "Evidence map"], ["list", "List"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>)}</div>
           </div>
           {h.deals.length === 0 ? <div className="empty">No open deals here.</div> : view === "board" ? (
             <div style={{ display: "grid", gridTemplateColumns: `repeat(${h.stages.length}, minmax(160px, 1fr))`, gap: 10, overflowX: "auto" }}>
@@ -89,7 +89,7 @@ export function Deals() {
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}><b style={{ fontSize: 13 }}>{d.name}</b><span style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 14 }}>{moneyK(d.amount)}</span></div>
                         <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}>
                           <span className="pill" style={{ background: CAT[d.call]![1], color: CAT[d.call]![2], fontSize: 11, padding: "2px 8px" }}>{CAT[d.call]![0]}</span>
-                          <span className="note" style={{ fontSize: 11 }}>truth {d.truth}%{d.closeLabel ? ` · ${d.closeLabel}` : ""}</span>
+                          <span className="note" style={{ fontSize: 11 }}>proof {d.truth}%{d.closeLabel ? ` · ${d.closeLabel}` : ""}</span>
                         </div>
                         {badges(d).slice(0, 2).map((b) => <div key={b.t} style={{ fontSize: 11, fontWeight: 700, color: b.c, marginTop: 5 }}>{b.t}</div>)}
                         {h.scope === "team" && !d.mine && <div className="note" style={{ fontSize: 11, marginTop: 4 }}>{d.owner}</div>}
@@ -102,16 +102,16 @@ export function Deals() {
           ) : view === "map" ? (() => {
             const maxDays = Math.max(30, ...h.deals.map((d) => d.daysToClose ?? 0));
             return (
-              <svg width="100%" viewBox="0 0 640 360" role="img" aria-label="Deals by days to close and deal truth, sized by amount">
+              <svg width="100%" viewBox="0 0 640 360" role="img" aria-label="Deals by days to close and deal proof, sized by amount">
                 <rect x="50" y="10" width="570" height="150" fill="#F0FDFA" /><rect x="50" y="160" width="570" height="160" fill="#FEF2F2" />
                 <text x="608" y="30" fontSize="12" fontWeight="700" fill="#0F766E" textAnchor="end">Backed by the buyer</text>
                 <text x="608" y="310" fontSize="12" fontWeight="700" fill="#B91C1C" textAnchor="end">Your call only</text>
                 <line x1="50" y1="160" x2="620" y2="160" stroke="#CBD5E1" strokeDasharray="4 4" />
                 <text x="335" y="346" fontSize="12" fill="#64748B" textAnchor="middle">Days to close →</text>
-                <text x="18" y="165" fontSize="12" fill="#64748B" textAnchor="middle" transform="rotate(-90 18 165)">Deal truth →</text>
+                <text x="18" y="165" fontSize="12" fill="#64748B" textAnchor="middle" transform="rotate(-90 18 165)">Deal proof →</text>
                 {h.deals.map((d) => {
                   const x = 70 + (Math.max(0, d.daysToClose ?? maxDays) / maxDays) * 530; const y = 310 - (d.truth / 100) * 290; const r = 7 + Math.sqrt(d.amount / maxAmt) * 22;
-                  return <g key={d.id} style={{ cursor: "pointer" }} onClick={() => nav(`/deals/${d.id}`)} role="button" tabIndex={0} aria-label={`${d.name}: truth ${d.truth}%, ${d.daysToClose ?? "?"} days to close`} onKeyDown={(e) => { if (e.key === "Enter") nav(`/deals/${d.id}`); }}>
+                  return <g key={d.id} style={{ cursor: "pointer" }} onClick={() => nav(`/deals/${d.id}`)} role="button" tabIndex={0} aria-label={`${d.name}: proof ${d.truth}%, ${d.daysToClose ?? "?"} days to close`} onKeyDown={(e) => { if (e.key === "Enter") nav(`/deals/${d.id}`); }}>
                     <circle cx={x} cy={y} r={r} fill={truthColor(d.truth)} fillOpacity={0.8} stroke="#fff" strokeWidth="1.5" />
                     <text x={x} y={y + r + 12} fontSize="11" fontWeight="700" textAnchor="middle" fill="#0A1D33">{d.name.split(" ")[0]}</text></g>;
                 })}
@@ -119,7 +119,7 @@ export function Deals() {
             );
           })() : (
             <div style={{ overflowX: "auto" }}><table style={{ minWidth: 680 }}>
-              <thead><tr><th>Deal</th><th>Stage</th><th>Your call</th><th>Evidence</th><th>Truth</th><th style={{ textAlign: "right" }}>Amount</th><th>Close</th></tr></thead>
+              <thead><tr><th>Deal</th><th>Stage</th><th>Your call</th><th>Evidence</th><th>Proof</th><th style={{ textAlign: "right" }}>Amount</th><th>Close</th></tr></thead>
               <tbody>{h.deals.map((d) => (
                 <tr key={d.id} style={{ cursor: "pointer" }} onClick={() => nav(`/deals/${d.id}`)}>
                   <td><Link to={`/deals/${d.id}`} style={{ fontWeight: 600 }}>{d.name}</Link>{h.scope === "team" && <div className="note" style={{ fontSize: 12 }}>{d.owner}</div>}</td>

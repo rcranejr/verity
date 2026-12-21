@@ -124,7 +124,7 @@ export async function libraryFor(db: Db): Promise<LibraryItem[]> {
   return (await db.query("SELECT id, kind, title, body, stat, required FROM proposal_library WHERE tenant_id = app_tenant_id() ORDER BY kind, created_at")).rows;
 }
 
-/** Draft prose by section, for the "Text" layout: the same sentences the truth score counts. */
+/** Draft prose by section, for the "Text" layout: the same sentences the proof score counts. */
 const SEG_FOR: Record<string, string[]> = { cover: ["summary"], waiting: ["why_now"], today_after: ["why_now"], why_now: ["why_now"], solution: ["what_you_get"], value: ["value"], roi: ["value"],
   why_us: ["what_you_get"], pricing: ["investment"], plan: ["next_steps"], next: ["next_steps"] };
 function segsBySection(d: ProposalDraft) {

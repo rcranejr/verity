@@ -6,7 +6,7 @@ import { Pill } from "./ui";
 
 const KINDS: [string, string][] = [["demo", "Demo"], ["security", "Security review"], ["integration", "Integration"], ["poc", "Proof of value"], ["rfp", "RFP"], ["other", "Other"]];
 
-/** The technical win, next to the truth score: the SE checklist, who's on it, and asking for SE help. */
+/** The technical win, next to the proof score: the SE checklist, who's on it, and asking for SE help. */
 export function TechnicalWin({ dealId, t, isOwner }: { dealId: string; t: DealConnected["technical"]; isOwner: boolean }) {
   const qc = useQueryClient();
   const refresh = () => { qc.invalidateQueries({ queryKey: ["deal", dealId] }); qc.invalidateQueries({ queryKey: ["se"] }); };
@@ -34,7 +34,7 @@ export function TechnicalWin({ dealId, t, isOwner }: { dealId: string; t: DealCo
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 8 }}>
           {t.items.map((i) => (
             <div key={i.id} className="tile" style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px" }}>
-              <div><Pill kind={i.status}>{i.status === "verified" ? "Verified" : i.status === "claimed" ? "Claimed" : "Missing"}</Pill></div>
+              <div><Pill kind={i.status}>{i.status === "verified" ? "Confirmed" : i.status === "claimed" ? "To confirm" : "Missing"}</Pill></div>
               <div style={{ fontSize: 14, fontWeight: 600 }}>{i.label}</div>
               {i.detail && <div className="note">{i.detail}</div>}
             </div>

@@ -7,8 +7,8 @@ import { AccountMoves, PersonalityBar } from "../components/AccountMoves";
 import { Skeleton } from "../components/ui";
 
 const LOOK: Record<ClaimStatus, { line: string; color: string; pill: string; label: string }> = {
-  verified: { line: "solid", color: "#14b8a6", pill: "verified", label: "Verified" },
-  claimed: { line: "dashed", color: "#f59e0b", pill: "claimed", label: "Claimed" },
+  verified: { line: "solid", color: "#14b8a6", pill: "verified", label: "Confirmed" },
+  claimed: { line: "dashed", color: "#f59e0b", pill: "claimed", label: "To confirm" },
   inferred: { line: "dotted", color: "#7fa1c9", pill: "commit", label: "Inferred" },
   at_risk: { line: "solid", color: "#f87171", pill: "at_risk", label: "At risk" },
 };
@@ -75,15 +75,15 @@ export function AccountCockpit() {
         <div style={{ display: "flex", flexWrap: "wrap", gap: 26, alignItems: "center" }}>
           <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
             <div className="dial">
-              <svg width="116" height="116" viewBox="0 0 116 116" role="img" aria-label={`Account truth ${k.truth} percent`}>
+              <svg width="116" height="116" viewBox="0 0 116 116" role="img" aria-label={`Account evidence ${k.truth} percent`}>
                 <circle cx="58" cy="58" r={r} fill="none" stroke="#1e4976" strokeWidth="12" />
                 <circle className="ring" cx="58" cy="58" r={r} fill="none" stroke={k.finish[0]!.done ? "#14b8a6" : "#2dd4bf"} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(k.truth / 100) * c} ${c}`} transform="rotate(-90 58 58)" />
               </svg>
-              <div className="dial-mid"><div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>{k.truth}%</div><div className="dial-sub">truth</div></div>
+              <div className="dial-mid"><div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>{k.truth}%</div><div className="dial-sub">proof</div></div>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div className="hero-sub">8 weeks</div>
-              <svg width="200" height="64" viewBox="0 0 200 64" role="img" aria-label={`Account truth over 8 weeks, from ${k.trend[0]!.truth}% to ${k.truth}%`}>
+              <svg width="200" height="64" viewBox="0 0 200 64" role="img" aria-label={`Account evidence over 8 weeks, from ${k.trend[0]!.truth}% to ${k.truth}%`}>
                 <polyline points={pts.join(" ")} fill="none" stroke="#2dd4bf" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
                 <circle cx={last[0]} cy={last[1]} r="5" fill="#fff" />
               </svg>
@@ -145,8 +145,8 @@ export function AccountCockpit() {
             ))}
           </div>
           <div>
-            <div className="lbl" style={{ marginBottom: 6 }}>Truth gained each week</div>
-            <div style={{ display: "flex", gap: 5, alignItems: "flex-end", height: 56 }} aria-label="Truth gained in each of the last 7 weeks">
+            <div className="lbl" style={{ marginBottom: 6 }}>Proof gained each week</div>
+            <div style={{ display: "flex", gap: 5, alignItems: "flex-end", height: 56 }} aria-label="Proof gained in each of the last 7 weeks">
               {k.trend.slice(1).map((t, i) => {
                 const gain = Math.max(0, t.truth - k.trend[i]!.truth);
                 return <div key={t.at} title={`+${gain}`} style={{ flex: 1, height: Math.max(4, gain * 1.2), background: i === 6 ? "var(--accent)" : "#afc5e0", borderRadius: 4 }} />;
