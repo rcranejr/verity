@@ -24,6 +24,8 @@ import { builderRoutes } from "./routes/builder.js";
 import { fieldRoutes } from "./routes/fields.js";
 import { momentRoutes } from "./routes/moments.js";
 import { teamMomentumRoutes } from "./routes/teamMomentum.js";
+import { captureRoutes, capturePublicRoutes } from "./routes/capture.js";
+import type { CaptureDeps } from "./capture/providers.js";
 import { reviewRoutes } from "./routes/review.js";
 import { confirmRoutes, publicConfirmRoutes } from "./routes/confirm.js";
 import type { NotifyDeps } from "./notify.js";
@@ -55,7 +57,8 @@ export interface AppDeps {
   resetDemo?: () => Promise<void>; // staging: rebuild the demo company
   prefix?: string;       // "/api" when the web app is served from the same server
   webDist?: string;      // folder with the built web app
-  crm?: CrmConfig;       // CRM connections (OAuth app credentials and the token encryption key)
+  crm?: CrmConfig;
+  capture?: CaptureDeps;  // calendar, email and Zoom capture (per-person OAuth)       // CRM connections (OAuth app credentials and the token encryption key)
   orgs?: { id: string; name: string }[]; // companies the demo sign-in can open (staging)
   console?: ConsoleConfig; // Verity Console for Verity staff; absent = turned off
   consoleDist?: string;    // folder with the built Console app, served at /console
@@ -88,6 +91,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     api.get("/health", async () => ({ ok: true, build }));
     api.register(integrationCallbackRoutes, { pool: deps.pool, crm: deps.crm });
     api.register(publicProposalRoutes, { pool: deps.pool });
+    api.register(capturePublicRoutes, { pool: deps.pool, capture: deps.capture, gateway: deps.gateway });
     api.register(publicConfirmRoutes, { pool: deps.pool });
     if (deps.console) api.register(consoleRoutes, deps.console);
 
@@ -184,6 +188,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(fieldRoutes, { inContext });
       secured.register(momentRoutes, { inContext, notify: deps.notify, now });
       secured.register(teamMomentumRoutes, { inContext, now });
+      secured.register(captureRoutes, { inContext, pool: deps.pool, capture: deps.capture, gateway: deps.gateway });
       secured.register(reviewRoutes, { inContext, now });
       secured.register(confirmRoutes, { inContext, now });
       secured.register(moduleRoutes, { inContext });

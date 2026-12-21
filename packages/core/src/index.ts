@@ -20,4 +20,5 @@ export * from "./ontologyDoc.js";
 export * from "./rdf.js";
 export * from "./journey.js";
 export * from "./customLayer.js";
+export * from "./capture.js";
 export * from "./review.js";
