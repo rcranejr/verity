@@ -1,14 +1,13 @@
 import { QUESTIONS, type QuestionKey } from "./dealTruth.js";
 import { FIELD_TYPES, LAYER_RULES, type CustomFieldDef, type CustomerLayer, type FieldConcept, type SalesStage } from "./customLayer.js";
 import { CORE_RULES, type JourneyTemplate } from "./journey.js";
-import { LEADER_ROLES, type FieldType, type GateDef, type Requirement, type RoleKey } from "./ontology.js";
+import type { FieldType, GateDef, Requirement } from "./ontology.js";
 
 /**
  * Selverity Vibe: a leader says how their business works, and Selverity turns it into a change to the customer's own
- * layer. Drafting and publishing are separate: VIBE_DRAFTERS may propose, EXTENSION_PUBLISHERS decide what goes live.
- * The database enforces the same two lists (migration 032), so changing one means a migration too.
+ * layer. A change reaches the whole company, so using Vibe needs a right an admin grants per person
+ * (users.vibe_access, migration 033). No role includes it.
  */
-export const VIBE_DRAFTERS: RoleKey[] = LEADER_ROLES;
 
 const LAYER_PARTS = ["gates", "stageGates", "fields"] as const;
 type LayerPart = (typeof LAYER_PARTS)[number];
@@ -220,7 +219,7 @@ export function changeFromWords(message: string, current: CustomerLayer, stages:
     const t = x[3] ? named(x[3], l.gates) : l.gates.at(-1)!;
     if (!t) return say(`I couldn't tell which gate "${tidyName(x[3]!)}" is. ${gateList}`);
     const question = GATE_HINTS.find(([re]) => re.test(label))?.[1];
-    if (!question) return say(`What does the buyer have to confirm to clear "${label}"? Without Claude connected I can only place gates about security, legal, procurement, budget, sign-off, a champion, timing or competitors. An admin can add any other gate on the Buyer journey page.`);
+    if (!question) return say(`What does the buyer have to confirm to clear "${label}"? Without Claude connected I can only place gates about security, legal, procurement, budget, sign-off, a champion, timing or competitors. You can add any other gate by hand on the Buyer journey page.`);
     const gate: GateDef = { key: keyFor(label, l.gates.map((g) => g.key)), label, meaning: "", requires: { kind: "verified", question }, core: false };
     l.gates.splice(l.gates.indexOf(t) + (x[3] && x[2]!.toLowerCase() === "after" ? 1 : 0), 0, gate);
     return does(`Add the gate "${label}"`, l);

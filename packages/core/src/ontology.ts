@@ -29,8 +29,6 @@ export const ROLE_KEYS = ROLES.map((r) => r.key) as [RoleKey, ...RoleKey[]];
 export const LEADER_ROLES: RoleKey[] = ROLES.filter((r) => r.leads).map((r) => r.key);
 /** Roles that see the whole company. */
 export const COMPANY_ROLES: RoleKey[] = ROLES.filter((r) => r.companyWide).map((r) => r.key);
-/** Roles that may publish customer extensions built with Claude. */
-export const EXTENSION_PUBLISHERS: RoleKey[] = ["revops", "admin"];
 
 // ------------------------------------------------------------------------------------------------ concepts
 

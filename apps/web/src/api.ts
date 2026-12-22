@@ -29,7 +29,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type Role = "rep" | "manager" | "vp" | "cro" | "cco" | "revops" | "admin" | "se" | "csm";
-export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null; features?: string[]; demo?: { canRebuild: boolean; outdated: boolean } | null }
+export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null; vibe_access: boolean; features?: string[]; demo?: { canRebuild: boolean; outdated: boolean } | null }
 export interface DealSummary { id: string; name: string; owner_name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean; is_won: boolean; truthScore: number; account_id?: string | null; rep_category?: Category | null; next_step?: string | null }
 export type QuestionStatus = "verified" | "claimed" | "missing" | "at_risk";
 export interface Truth { score: number; questions: { key: string; status: QuestionStatus; value: number }[]; byMethodology: Record<string, number> }
@@ -94,7 +94,7 @@ export interface TeamForecast {
   myCalls: (TeamHistory & { perRep: Record<string, number> | null })[];
   atRisk: { id: string; name: string; ownerName: string; amount: number; truthScore: number; evidenceCategory: Category; crmCategory: Category; recentActivities: number }[];
 }
-export interface AdminUser { id: string; email: string; name: string; role: Role; manager_id: string | null; active: boolean }
+export interface AdminUser { id: string; email: string; name: string; role: Role; manager_id: string | null; active: boolean; vibe_access: boolean }
 
 export const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 export const moneyK = (n: number) => (Math.abs(n) >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M` : `$${Math.round(n / 1000)}K`);

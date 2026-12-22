@@ -11,7 +11,7 @@ const newUser = z.object({
 });
 const change = z.object({
   role: z.enum(roles).optional(), managerId: z.string().uuid().nullable().optional(),
-  active: z.boolean().optional(), ssoSubject: z.string().max(200).optional(), name: z.string().min(1).max(200).optional(),
+  active: z.boolean().optional(), vibeAccess: z.boolean().optional(), ssoSubject: z.string().max(200).optional(), name: z.string().min(1).max(200).optional(),
 }).refine((v) => Object.keys(v).length > 0, "Nothing to change");
 
 /**
@@ -22,7 +22,7 @@ const change = z.object({
 export const adminRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (app, { inContext }) => {
   app.get("/admin/users", (req) =>
     inContext(req, async (db) =>
-      (await db.query("SELECT id, email, name, role, manager_id, active, sso_subject FROM users WHERE NOT is_system ORDER BY name")).rows,
+      (await db.query("SELECT id, email, name, role, manager_id, active, vibe_access, sso_subject FROM users WHERE NOT is_system ORDER BY name")).rows,
     ),
   );
 
@@ -57,6 +57,7 @@ export const adminRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (
       if (b.data.role !== undefined) add("role", b.data.role);
       if (b.data.managerId !== undefined) add("manager_id", b.data.managerId);
       if (b.data.active !== undefined) add("active", b.data.active);
+      if (b.data.vibeAccess !== undefined) add("vibe_access", b.data.vibeAccess);
       if (b.data.ssoSubject !== undefined) add("sso_subject", b.data.ssoSubject);
       if (b.data.name !== undefined) add("name", b.data.name);
       vals.push(req.params.id);

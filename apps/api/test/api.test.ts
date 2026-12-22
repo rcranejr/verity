@@ -131,6 +131,7 @@ beforeAll(async () => {
   await admin.connect();
   await admin.query("UPDATE tenants SET sso_org_id = 'org_' || id::text WHERE id IN ($1, $2)", [s.tenantA, s.tenantB]);
   await admin.query("UPDATE users SET sso_subject = 'sso-' || id::text WHERE tenant_id IN ($1, $2)", [s.tenantA, s.tenantB]);
+  await admin.query("UPDATE users SET vibe_access = true WHERE id = $1", [s.users.admin]); // no role includes it
   await admin.query("UPDATE deals SET close_date = '2027-03-15' WHERE tenant_id = $1", [s.tenantA]);
   await admin.end();
   pool = createPool(APP_URL);
@@ -1603,26 +1604,49 @@ describe("Selverity Vibe", () => {
   const draft = (r: { baseVersion: number; proposal: { summary: string; gates: unknown; stageGates: unknown; fields: unknown } }, more: object = {}) =>
     ({ title: r.proposal.summary, gates: r.proposal.gates, stageGates: r.proposal.stageGates, fields: r.proposal.fields, baseVersion: r.baseVersion, ...more });
 
-  it("lets a manager draft and only an admin publish, with what it does to real deals", async () => {
-    expect((await req("rep1", "GET", "/vibe")).statusCode).toBe(403);
+  const grant = async (who: keyof Seed["users"], vibeAccess: boolean, by: keyof Seed["users"] = "admin") =>
+    app.inject({ method: "PATCH", url: `/admin/users/${s.users[who]}`, headers: await as(by), payload: { vibeAccess } });
+
+  it("is only for people an admin has given Vibe access; no role includes it", async () => {
+    // Not a VP or a manager, and nobody but an admin can grant it.
+    for (const who of ["vp", "mgr1", "rep1"] as const) {
+      expect((await req(who, "GET", "/vibe")).statusCode).toBe(403);
+      expect((await req(who, "POST", "/builder/journey", { message: "Please rename gate 2" })).statusCode).toBe(403);
+      expect((await grant(who, true, who)).statusCode).toBe(403);
+    }
+    // Not an admin either: without it they can't use Vibe or change the journey by hand, but can still read it.
+    expect((await grant("admin", false)).statusCode).toBe(200);
+    const j = (await req("admin", "GET", "/journey")).json();
+    expect(j.canEdit).toBe(false);
+    for (const [m, url] of [["GET", "/vibe"], ["POST", "/journey/preview"], ["PUT", "/journey"]] as const)
+      expect((await app.inject({ method: m, url, headers: await as("admin"), ...(m === "GET" ? {} : { payload: { gates: j.gates } }) })).json().error, url).toMatch(/^You need Vibe access/);
+    expect((await req("admin", "GET", "/vibe/waiting")).json().count).toBe(0);
+    // The database agrees.
+    await expect(withContext(pool, { tenantId: s.tenantA, userId: s.users.admin }, (db) => db.query(
+      "INSERT INTO tenant_journey_versions (tenant_id, version, gates, based_on, created_by) VALUES ($1, 999, '[]', 'x', $2)", [s.tenantA, s.users.admin]))).rejects.toThrow(/row-level security/);
+    expect((await grant("admin", true)).statusCode).toBe(200);
+
+    // Granting works at once, whatever the role, and is recorded.
+    expect((await grant("mgr1", true)).statusCode).toBe(200);
+    expect((await req("mgr1", "GET", "/me")).json().vibe_access).toBe(true);
+    expect((await req("mgr1", "GET", "/vibe")).statusCode).toBe(200);
+    const log = await withContext(pool, { tenantId: s.tenantA, userId: s.users.admin }, (db) => db.query("SELECT details FROM audit_log WHERE action = 'user.update' AND entity_id = $1", [s.users.mgr1]));
+    expect(log.rows.map((r) => r.details)).toContainEqual({ vibeAccess: true });
+  });
+
+  it("keeps a draft from changing anything until someone with access publishes it", async () => {
     const v0 = (await req("mgr1", "GET", "/vibe")).json();
-    expect(v0).toMatchObject({ canPublish: false, changes: [] });
     const p = await propose("mgr1", "Please rename gate 2 to Discovery call");
     expect(p.proposal.changes).toEqual([expect.stringMatching(/^Renames the gate ".+" to "Discovery call"\.$/)]);
     expect((await req("rep1", "POST", "/vibe/changes", draft(p))).statusCode).toBe(403);
-    expect((await req("mgr1", "POST", "/vibe/changes", draft(p, { publish: true }))).statusCode).toBe(403);
     const { id } = (await req("mgr1", "POST", "/vibe/changes", draft(p, { reason: "It's what we call it" }))).json();
-
-    // Waiting changes nothing. The manager can't publish it; the admin sees it counted, and publishes it.
     expect((await req("mgr1", "GET", "/vibe")).json().version).toBe(v0.version);
-    expect((await req("mgr1", "GET", "/vibe/waiting")).json().count).toBe(0);
     expect((await req("admin", "GET", "/vibe/waiting")).json().count).toBe(1);
-    expect((await req("mgr1", "POST", `/vibe/changes/${id}/publish`, {})).statusCode).toBe(403);
+    expect((await req("vp", "POST", `/vibe/changes/${id}/publish`, {})).statusCode).toBe(403);
     const c = (await req("admin", "GET", "/vibe")).json().changes[0];
     expect(c).toMatchObject({ id, status: "waiting", author: "mgr1", mine: false, reason: "It's what we call it", problems: [] });
     expect(c.impact.back + c.impact.forward).toBe(0);
-    const done = (await req("admin", "POST", `/vibe/changes/${id}/publish`, {})).json();
-    expect(done).toEqual({ id, status: "published", version: v0.version + 1 });
+    expect((await req("admin", "POST", `/vibe/changes/${id}/publish`, {})).json()).toEqual({ id, status: "published", version: v0.version + 1 });
     expect((await req("rep1", "GET", "/journey")).json().live[1].label).toBe("Discovery call");
     expect((await req("admin", "POST", `/vibe/changes/${id}/decline`, { note: "late" })).statusCode).toBe(409);
   });
@@ -1642,7 +1666,7 @@ describe("Selverity Vibe", () => {
     expect((await req("admin", "POST", `/vibe/changes/${b}/publish`, {})).statusCode).toBe(200);
     const j = (await req("rep1", "GET", "/journey")).json();
     expect([j.live[1].label, j.running.fields.map((f: { key: string }) => f.key)]).toEqual(["First meeting", ["budget"]]);
-    expect((await req("mgr2", "POST", `/vibe/changes/${a}/withdraw`, {})).statusCode).toBe(403);
+    expect((await req("admin", "POST", `/vibe/changes/${a}/withdraw`, {})).statusCode).toBe(403); // not theirs to take back
     expect((await req("mgr1", "POST", `/vibe/changes/${a}/withdraw`, {})).json().status).toBe("withdrawn");
   });
 
@@ -1662,13 +1686,15 @@ describe("Selverity Vibe", () => {
     expect((await req("mgr1", "GET", "/vibe")).json().changes.find((c: { id: string }) => c.id === declined)).toMatchObject({ status: "declined", reviewNote: "We need it", reviewer: "admin" });
   });
 
-  it("holds the same rules in the database: a manager can't publish, and a draft can't be edited", async () => {
+  it("holds the same rules in the database: no access, no drafts, and a draft can't be edited", async () => {
     const p = await propose("mgr1", "Please rename gate 2 to Discovery call");
     const { id } = (await req("mgr1", "POST", "/vibe/changes", draft(p))).json();
-    const run = (who: "mgr1" | "mgr2" | "rep1" | "admin", sql: string) => withContext(pool, { tenantId: s.tenantA, userId: s.users[who] }, (db) => db.query(sql, [id]));
-    await expect(run("mgr1", "UPDATE vibe_changes SET status = 'published' WHERE id = $1")).rejects.toThrow(/row-level security/);
+    const run = (who: "mgr1" | "vp" | "mgr2" | "rep1" | "admin", sql: string) => withContext(pool, { tenantId: s.tenantA, userId: s.users[who] }, (db) => db.query(sql, [id]));
+await grant("mgr1", false);
+    expect((await run("mgr1", "UPDATE vibe_changes SET status = 'published' WHERE id = $1")).rowCount).toBe(0); // taking access away works at once, even on their own draft
+    await grant("mgr1", true);
     await expect(run("admin", "UPDATE vibe_changes SET layer = '{}' WHERE id = $1")).rejects.toThrow(/permission denied/);
-    expect((await run("mgr2", "UPDATE vibe_changes SET status = 'withdrawn' WHERE id = $1")).rowCount).toBe(0);
+    expect((await run("vp", "UPDATE vibe_changes SET status = 'withdrawn' WHERE id = $1")).rowCount).toBe(0);
     expect((await run("rep1", "SELECT 1 FROM vibe_changes WHERE id = $1")).rowCount).toBe(0);
     expect((await withContext(pool, { tenantId: s.tenantB, userId: s.users.otherRep }, (db) => db.query("SELECT 1 FROM vibe_changes"))).rowCount).toBe(0);
     await run("mgr1", "UPDATE vibe_changes SET status = 'withdrawn' WHERE id = $1");

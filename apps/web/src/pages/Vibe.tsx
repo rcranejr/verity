@@ -18,7 +18,7 @@ interface Change extends Effect {
   reviewer: string | null; reviewedAt: string | null; reviewNote: string; version: number | null;
 }
 interface State {
-  canPublish: boolean; claude: boolean; version: number; examples: string[]; live: { gates: string[]; stages: number; fields: string[] };
+  claude: boolean; version: number; examples: string[]; live: { gates: string[]; stages: number; fields: string[] };
   rules: string[]; changes: Change[]; versions: { version: number; note: string; at: string; by: string | null }[];
 }
 interface Turn { prompt: string; reply?: Reply; error?: string }
@@ -59,7 +59,7 @@ function EffectView({ e }: { e: Effect }) {
 }
 
 /** A change someone drafted, with the decision for whoever may make it. */
-function Waiting({ c, canPublish, onDone }: { c: Change; canPublish: boolean; onDone: (msg: string) => void }) {
+function Waiting({ c, onDone }: { c: Change; onDone: (msg: string) => void }) {
   const [declining, setDeclining] = useState(false);
   const [note, setNote] = useState("");
   const act = useMutation({
@@ -72,10 +72,9 @@ function Waiting({ c, canPublish, onDone }: { c: Change; canPublish: boolean; on
       {c.reason && <p className="why">{c.reason}</p>}
       <EffectView e={c} />
       <div className="vacts">
-        {canPublish && !declining && <button className="btn primary" disabled={act.isPending || c.problems.length > 0} onClick={() => act.mutate("publish")}>Publish</button>}
-        {canPublish && !c.mine && !declining && <button className="btn" onClick={() => setDeclining(true)}>Decline</button>}
+        {!declining && <button className="btn primary" disabled={act.isPending || c.problems.length > 0} onClick={() => act.mutate("publish")}>Publish for everyone</button>}
+        {!c.mine && !declining && <button className="btn" onClick={() => setDeclining(true)}>Decline</button>}
         {c.mine && !declining && <button className="btn" disabled={act.isPending} onClick={() => act.mutate("withdraw")}>Take it back</button>}
-        {!canPublish && <span className="note">Waiting for an admin or RevOps to publish it.</span>}
       </div>
       {declining && (
         <form className="vdecline" onSubmit={(e) => { e.preventDefault(); act.mutate("decline"); }}>
@@ -89,8 +88,8 @@ function Waiting({ c, canPublish, onDone }: { c: Change; canPublish: boolean; on
 }
 
 /**
- * Selverity Vibe: describe how your business works and see what it would do to real deals. Managers and other leaders
- * draft; admins and RevOps publish. Selverity's core rules check every change, whoever wrote it.
+ * Selverity Vibe: describe how your business works and see what it would do to real deals. Only for people
+ * an admin has given Vibe access. Selverity's core rules check every change, whoever wrote it.
  */
 export function Vibe() {
   const qc = useQueryClient();
@@ -124,7 +123,7 @@ export function Vibe() {
   const save = useMutation({
     mutationFn: ({ publish }: { publish: boolean }) => { const p = open!.proposal!; return api<{ version: number | null }>("/vibe/changes", { method: "POST",
       body: JSON.stringify({ title, reason, gates: p.gates, stageGates: p.stageGates, fields: p.fields, baseVersion: open!.baseVersion, publish }) }); },
-    onSuccess: (r, { publish }) => finish(publish ? `Live as version ${r.version}.` : q.data?.canPublish ? "Saved as a draft. Nothing is live yet." : "Sent to your admins and RevOps. Nothing is live until one of them publishes it."),
+    onSuccess: (r, { publish }) => finish(publish ? `Live as version ${r.version}.` : "Saved as a draft. Nothing is live yet, and anyone with Vibe access can publish it."),
   });
   const send = (raw: string) => {
     const message = raw.trim();
@@ -144,7 +143,7 @@ export function Vibe() {
     <div className="vibe">
       <div className="page-head"><div>
         <h1>Selverity Vibe</h1>
-        <div className="note">Tell Selverity how your business works. {d.canPublish ? "You see what a change does to real deals before you publish it." : "You see what a change does to real deals, then an admin or RevOps publishes it."}</div>
+        <div className="note">Tell Selverity how your business works. You see what a change does to real deals before it goes live for your whole company.</div>
       </div></div>
       {done && <div className="okmsg" role="status"><Icon name="check" size={14} /> {done}</div>}
 
@@ -172,10 +171,10 @@ export function Vibe() {
                   <EffectView e={open.proposal} />
                   {usable && (
                     <>
-                      <label className="field">Why, for {d.canPublish ? "the history" : "whoever publishes it"} (optional)<input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
+                      <label className="field">Why, for the history (optional)<input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
                       <div className="vacts">
-                        {d.canPublish && <button className="btn primary" disabled={save.isPending} onClick={() => save.mutate({ publish: true })}>Publish</button>}
-                        <button className={`btn${d.canPublish ? "" : " primary"}`} disabled={save.isPending} onClick={() => save.mutate({ publish: false })}>{d.canPublish ? "Save as a draft" : "Send to be published"}</button>
+                        <button className="btn primary" disabled={save.isPending} onClick={() => save.mutate({ publish: true })}>Publish for everyone</button>
+                        <button className="btn" disabled={save.isPending} onClick={() => save.mutate({ publish: false })}>Save as a draft</button>
                         <button className="btn" onClick={() => { setTurns([]); setReason(""); save.reset(); box.current?.focus(); }}>Discard</button>
                       </div>
                     </>
@@ -194,8 +193,8 @@ export function Vibe() {
 
           {waiting.length > 0 && (
             <section className="card">
-              <div className="card-head"><h2>{d.canPublish ? "Waiting for you to decide" : "Waiting to be published"}</h2></div>
-              <ul className="vlist">{waiting.map((c) => <Waiting key={c.id} c={c} canPublish={d.canPublish} onDone={finish} />)}</ul>
+              <div className="card-head"><h2>Drafts waiting to be published</h2></div>
+              <ul className="vlist">{waiting.map((c) => <Waiting key={c.id} c={c} onDone={finish} />)}</ul>
             </section>
           )}
           {decided.length > 0 && (
@@ -214,7 +213,7 @@ export function Vibe() {
             <div className="card-head"><h2>How it works today</h2></div>
             <ol className="vgates">{d.live.gates.map((g) => <li key={g}>{g}</li>)}</ol>
             <div className="note">{d.live.stages ? `${plural(d.live.stages, "sales stage")} checked against a gate. ` : "No sales stages are checked against a gate. "}{d.live.fields.length ? `Your fields: ${d.live.fields.join(", ")}.` : "No fields of your own yet."}</div>
-            {d.canPublish && <Link to="/admin/journey">Edit it by hand</Link>}
+            <Link to="/admin/journey">Edit it by hand</Link>
           </section>
           <section className="card">
             <details><summary>The {d.rules.length} core rules every change must follow</summary><ul className="jrules">{d.rules.map((r) => <li key={r}><Icon name="check" size={13} /> {r}</li>)}</ul></details>

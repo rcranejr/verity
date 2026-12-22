@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
-  CORE_RULES, EXTENSION_PUBLISHERS, FIELD_CONCEPTS, FIELD_TYPES, GATE_ROLES, LAYER_RULES, VIBE_DRAFTERS, fieldChangeProblems, fieldChanges, journeyMoves, layerProblems,
+  CORE_RULES, FIELD_CONCEPTS, FIELD_TYPES, GATE_ROLES, LAYER_RULES, fieldChangeProblems, fieldChanges, journeyMoves, layerProblems,
   stageGaps, suggestStageGates, type CustomFieldDef, type CustomerLayer, type GateDef, type JourneyDeal, type SalesStage, type StageGates,
 } from "@verity/core";
 import { audit, type Db, type RequestContext } from "@verity/db";
@@ -79,15 +79,13 @@ export async function saveLayer(db: Db, ctx: RequestContext, live: { doc: { gate
 }
 
 /**
- * The customer's own buyer journey (layer 3). Everyone can read it; admins and RevOps change it, starting from a
+ * The customer's own buyer journey (layer 3). Everyone can read it; people with Vibe access change it, starting from a
  * Selverity template, and every change is checked against the core rules and previewed against real deals first.
  * The Claude builder will call these same routes.
  */
-const roleIn = async (db: Db, roles: string[]) => roles.includes((await db.query<{ r: string }>("SELECT app_user_role()::text AS r")).rows[0]!.r);
-/** Only admins and RevOps make a change live, by hand or with Claude. */
-export const canEdit = (db: Db) => roleIn(db, EXTENSION_PUBLISHERS);
-/** Every leader may draft a change in Vibe for them to publish. */
-export const canDraft = (db: Db) => roleIn(db, VIBE_DRAFTERS);
+/** Changing the journey, stages or fields reaches the whole company, so it needs Vibe access, by hand or in Vibe. No role includes it. */
+export const hasVibeAccess = async (db: Db) => (await db.query<{ ok: boolean }>("SELECT app_vibe_access() AS ok")).rows[0]!.ok;
+export const NEEDS_VIBE_ACCESS = { error: "You need Vibe access to change how Selverity works for your company. An admin can give it to you on the Users page." };
 
 export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (app, { inContext }) => {
 
@@ -101,7 +99,7 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
       const history = (await db.query(`SELECT j.version, j.based_on AS "basedOn", j.note, j.created_at AS "savedAt", u.name AS "savedBy", jsonb_array_length(j.gates) AS gates, jsonb_array_length(j.fields) AS fields
         FROM tenant_journey_versions j LEFT JOIN users u ON u.id = j.created_by ORDER BY j.version DESC LIMIT 20`)).rows;
       return {
-        ontologyVersion: doc.version, gates: saved, live: doc.gates, journey, canEdit: await canEdit(db),
+        ontologyVersion: doc.version, gates: saved, live: doc.gates, journey, canEdit: await hasVibeAccess(db),
         // What's saved (shown in the editor), what's running (parts that break a core rule are set aside), and a
         // starting stage map for a customer who hasn't made one.
         stageGates: savedRow?.stage_gates ?? {}, fields: savedRow?.fields ?? [],
@@ -116,7 +114,7 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
   /** What a change would do, before anything is saved: broken rules, and which open deals would move. */
   app.post("/journey/preview", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
       const b = layerBody.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "That isn't a journey Selverity can read", details: b.error.issues });
       const next: CustomerLayer = { gates: b.data.gates as GateDef[], stageGates: b.data.stageGates, fields: b.data.fields as CustomFieldDef[] };
@@ -129,7 +127,7 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
 
   app.put("/journey", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
       const b = layerBody.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "That isn't a journey Selverity can read", details: b.error.issues });
       const next: CustomerLayer = { gates: b.data.gates as GateDef[], stageGates: b.data.stageGates, fields: b.data.fields as CustomFieldDef[] };

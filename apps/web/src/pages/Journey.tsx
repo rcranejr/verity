@@ -262,6 +262,7 @@ export function Journey({ features }: { features: string[] }) {
       </div>
 
       {d.journey.problems.length > 0 && <div className="error">Part of what you saved no longer follows Selverity's core rules, so it's set aside until it's fixed: {d.journey.problems.join(" ")}</div>}
+      {!editing && <div className="note">You can look but not change it. That needs Vibe access, which an admin gives on the Users page.</div>}
       {saved && <div className="okmsg" role="status"><Icon name="check" size={14} /> {saved}</div>}
 
       <div className="row">
