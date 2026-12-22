@@ -8,7 +8,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import type { Me } from "../api";
 import { Avatar, Icon } from "./ui";
 
-type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][]; feature?: string };
+type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][]; feature?: string; /** Needs Vibe access, which no role includes. */ vibe?: boolean };
 const SELL: Item[] = [
   { to: "/", label: "Ask", icon: "spark" },
   { to: "/today", label: "Today", icon: "today", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin"] },
@@ -28,10 +28,10 @@ const LEAD: Item[] = [
   { to: "/team-pace", label: "Team pace", icon: "forecast", roles: ["manager", "vp", "cro", "revops", "admin"] },
   { to: "/customer-health", label: "Customer health", icon: "today", roles: ["cco", "vp", "cro", "revops", "admin"], feature: "csm_workbench" },
   { to: "/coaching", label: "Weekly review", icon: "coaching", roles: ["manager", "vp", "cro", "cco", "revops", "admin"] },
-  { to: "/vibe", label: "Vibe", icon: "spark", roles: ["manager", "vp", "cro", "cco", "revops", "admin"], feature: "claude_builder" },
+  { to: "/vibe", label: "Vibe", icon: "spark", feature: "claude_builder", vibe: true },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
-  { to: "/admin/journey", label: "Buyer journey", icon: "forecast", roles: ["admin", "revops"] },
+  { to: "/admin/journey", label: "Buyer journey", icon: "forecast", vibe: true },
   { to: "/admin/verticals", label: "Vertical Studio", icon: "accounts", roles: ["admin", "revops"] },
   { to: "/admin/branding", label: "Proposal branding", icon: "proposals", roles: ["admin"] },
   { to: "/admin/integrations", label: "CRM connection", icon: "upload", roles: ["admin", "revops"], feature: "crm_sync" },
@@ -40,7 +40,7 @@ const LEAD: Item[] = [
 /** The app frame from the design: dark menu on the left, content on the right. Stacks on a phone. */
 export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => void; children: ReactNode }) {
   // Changes waiting for this person to publish, shown beside Vibe in the menu.
-  const decides = ["admin", "revops"].includes(me.role) && (!me.features || me.features.includes("claude_builder"));
+  const decides = me.vibe_access && (!me.features || me.features.includes("claude_builder"));
   const waiting = useQuery({ queryKey: ["vibe", "waiting"], queryFn: () => api<{ count: number }>("/vibe/waiting"), enabled: decides, refetchInterval: 60_000 }).data?.count ?? 0;
   const link = (i: Item) => (
     <NavLink key={i.to} to={i.to} end={i.to === "/"} className={({ isActive }) => (isActive ? "active" : undefined)}>
@@ -48,7 +48,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
     </NavLink>
   );
   // A menu item shows when the role may use it and the customer's plan includes its feature.
-  const shows = (i: Item) => (!i.roles || i.roles.includes(me.role)) && (!i.feature || !me.features || me.features.includes(i.feature));
+  const shows = (i: Item) => (!i.roles || i.roles.includes(me.role)) && (!i.vibe || me.vibe_access) && (!i.feature || !me.features || me.features.includes(i.feature));
   const lead = LEAD.filter(shows);
   const qc = useQueryClient();
   const [rebuild, setRebuild] = useState<"idle" | "busy" | "done" | "error">("idle");

@@ -475,3 +475,4 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .vside .jrules { margin-top: 8px; }
 @media (max-width: 980px) { .vcols { grid-template-columns: minmax(0, 1fr); } }
 .vibe .chatin + .note { margin-top: 8px; }
+.vaccess { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }

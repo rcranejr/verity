@@ -149,7 +149,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
       secured.get("/me", (req) =>
         inContext(req, async (db) => {
-          const me = (await db.query("SELECT id, name, email, role, manager_id FROM users WHERE id = app_user_id()")).rows[0];
+          const me = (await db.query("SELECT id, name, email, role, manager_id, vibe_access FROM users WHERE id = app_user_id()")).rows[0];
           const isDemo = (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0;
           // A demo built before the latest features is missing their data; the app offers to rebuild it.
           const outdated = isDemo && (await db.query<{ v: boolean }>("SELECT demo_outdated() AS v")).rows[0]!.v;

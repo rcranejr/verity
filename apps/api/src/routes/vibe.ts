@@ -5,7 +5,7 @@ import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadOntologyWithJourney } from "../ontology.js";
 import { hasBuilder } from "./builder.js";
-import { canDraft, canEdit, fieldValueCounts, layerBody, layerImpact, problemsWith, saveLayer } from "./journey.js";
+import { NEEDS_VIBE_ACCESS, fieldValueCounts, hasVibeAccess, layerBody, layerImpact, problemsWith, saveLayer } from "./journey.js";
 
 type Live = Awaited<ReturnType<typeof loadOntologyWithJourney>>;
 const liveLayer = (l: Live): CustomerLayer => ({ gates: l.doc.gates, stageGates: l.stageGates, fields: l.fields });
@@ -15,7 +15,7 @@ const draftBody = layerBody.omit({ basedOn: true, note: true }).extend({
   reason: z.string().trim().max(500).default(""),
   /** The version this was drafted from, as GET /vibe or the proposal gave it: 0 when the customer had none yet. */
   baseVersion: z.number().int().min(0),
-  /** Admins and RevOps can publish straight away; the change is still recorded. */
+  /** Publish straight away; the change is still recorded. */
   publish: z.boolean().default(false),
 });
 const decision = z.object({ note: z.string().trim().max(500).default("") });
@@ -35,17 +35,14 @@ async function review(db: Db, live: Live, row: Pick<Row, "base" | "layer">, coun
 }
 
 /**
- * Selverity Vibe: a leader shapes Selverity to how their business works, by describing it (POST /builder/journey
- * proposes, and saves nothing). Here a proposal becomes a change that waits for an admin or RevOps, who see what it
- * does to real deals before publishing. The core rules are checked when it's drafted and again when it's published.
+ * Selverity Vibe: someone with Vibe access shapes Selverity to how their business works, by describing it (POST
+ * /builder/journey proposes, and saves nothing). Here a proposal is published, or kept as a draft for anyone else with
+ * access to review against real deals and publish. The core rules are checked when it's drafted and again when it's published.
  */
 export const vibeRoutes: FastifyPluginAsync<{ inContext: InContext; claude: boolean }> = async (app, { inContext, claude }) => {
-  const NOT_YOURS = { error: "Only managers, admins and RevOps can use Vibe" };
-  const NOT_PUBLISHER = { error: "Only admins and RevOps can decide a change" };
-
   app.get("/vibe", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canDraft(db))) return reply.code(403).send(NOT_YOURS);
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
       if (!(await hasBuilder(db))) return reply.code(403).send({ error: "Vibe isn't part of your plan" });
       const live = await loadOntologyWithJourney(db);
       const counts = await fieldValueCounts(db);
@@ -63,7 +60,7 @@ export const vibeRoutes: FastifyPluginAsync<{ inContext: InContext; claude: bool
       }
       const versions = (await db.query(`SELECT j.version, j.note, j.created_at AS at, u.name AS by FROM tenant_journey_versions j LEFT JOIN users u ON u.id = j.created_by ORDER BY j.version DESC LIMIT 10`)).rows;
       return {
-        canPublish: await canEdit(db), claude, version: live.journey.version ?? 0, examples: VIBE_EXAMPLES,
+        claude, version: live.journey.version ?? 0, examples: VIBE_EXAMPLES,
         live: { gates: live.doc.gates.map((g) => g.label), stages: Object.keys(live.stageGates).length, fields: live.fields.map((f) => f.label) },
         rules: [...CORE_RULES, ...LAYER_RULES], changes, versions,
       };
@@ -72,15 +69,14 @@ export const vibeRoutes: FastifyPluginAsync<{ inContext: InContext; claude: bool
 
   /** How many changes wait for the signed-in person to decide, for the menu. */
   app.get("/vibe/waiting", (req) =>
-    inContext(req, async (db) => ({ count: (await canEdit(db)) && (await hasBuilder(db)) ? (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM vibe_changes WHERE status = 'waiting'")).rows[0]!.n : 0 })));
+    inContext(req, async (db) => ({ count: (await hasVibeAccess(db)) && (await hasBuilder(db)) ? (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM vibe_changes WHERE status = 'waiting'")).rows[0]!.n : 0 })));
 
   app.post("/vibe/changes", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canDraft(db))) return reply.code(403).send(NOT_YOURS);
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
       if (!(await hasBuilder(db))) return reply.code(403).send({ error: "Vibe isn't part of your plan" });
       const b = draftBody.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "That isn't a change Selverity can read", details: b.error.issues });
-      if (b.data.publish && !(await canEdit(db))) return reply.code(403).send(NOT_PUBLISHER);
       const live = await loadOntologyWithJourney(db);
       if (b.data.baseVersion !== (live.journey.version ?? 0)) return reply.code(409).send({ error: "Someone published a change while you were working. Ask for yours again, so it builds on what's live now." });
       const base = liveLayer(live);
@@ -105,9 +101,10 @@ export const vibeRoutes: FastifyPluginAsync<{ inContext: InContext; claude: bool
       const b = decision.safeParse(req.body ?? {});
       if (!z.string().uuid().safeParse(id).success || !["publish", "decline", "withdraw"].includes(act)) return reply.code(404).send({ error: "Change not found" });
       if (!b.success) return reply.code(400).send({ error: "Keep the note under 500 characters" });
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
       const row = (await db.query<Row>(`${SELECT} WHERE c.id = $1`, [id])).rows[0];
       if (!row) return reply.code(404).send({ error: "Change not found" });
-      if (act === "withdraw" ? !row.mine : !(await canEdit(db))) return reply.code(403).send(act === "withdraw" ? { error: "Only the person who drafted a change can take it back" } : NOT_PUBLISHER);
+      if (act === "withdraw" && !row.mine) return reply.code(403).send({ error: "Only the person who drafted a change can take it back" });
       // Two people deciding at once: the second one waits here, then finds it's no longer waiting.
       const open = (await db.query("SELECT 1 FROM vibe_changes WHERE id = $1 AND status = 'waiting' FOR UPDATE", [id])).rowCount;
       if (!open) return reply.code(409).send({ error: "This change was already decided" });
@@ -129,7 +126,7 @@ export const vibeRoutes: FastifyPluginAsync<{ inContext: InContext; claude: bool
   /** An earlier version as a proposal, so going back is reviewed like any other change. */
   app.get<{ Params: { version: string } }>("/vibe/versions/:version", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canDraft(db))) return reply.code(403).send(NOT_YOURS);
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
       const v = Number(req.params.version);
       const row = Number.isInteger(v) && v > 0 && v < 1e6 ? (await db.query<{ gates: GateDef[]; stage_gates: StageGates; fields: CustomFieldDef[] }>("SELECT gates, stage_gates, fields FROM tenant_journey_versions WHERE version = $1", [v])).rows[0] : undefined;
       if (!row) return reply.code(404).send({ error: "Version not found" });

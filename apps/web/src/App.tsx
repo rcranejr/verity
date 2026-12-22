@@ -76,7 +76,7 @@ function SignedInApp() {
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
         <Route path="/admin/branding" element={<Branding />} />
         <Route path="/admin/journey" element={<Journey features={me.data.features ?? []} />} />
-        <Route path="/vibe" element={<Vibe />} />
+        <Route path="/vibe" element={me.data.vibe_access ? <Vibe /> : <div className="error">You need Vibe access for this page. An admin can give it to you on the Users page.</div>} />
         <Route path="/settings/notifications" element={<NotificationSettings />} />
         <Route path="/settings/capture" element={<Capture />} />
         <Route path="/admin/verticals" element={<VerticalStudio />} />

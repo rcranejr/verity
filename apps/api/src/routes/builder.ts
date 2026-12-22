@@ -6,7 +6,7 @@ import { buildJourneyV2, OutputError, type AiGateway, type BuildJourneyOutput } 
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadOntologyWithJourney } from "../ontology.js";
-import { canDraft, fieldValueCounts, fieldsSchema, layerImpact, problemsWith, stageGatesSchema } from "./journey.js";
+import { NEEDS_VIBE_ACCESS, fieldValueCounts, fieldsSchema, hasVibeAccess, layerImpact, problemsWith, stageGatesSchema } from "./journey.js";
 
 const turn = z.object({
   message: z.string().trim().min(1).max(2000),
@@ -57,16 +57,15 @@ export async function hasBuilder(db: Db) {
 }
 
 /**
- * The Claude builder (layer 3, by conversation). A leader says what they want; Claude proposes changes to their
+ * The Claude builder (layer 3, by conversation). Someone with Vibe access says what they want; Claude proposes changes to their
  * journey, stage map and custom fields; Selverity checks them against the core rules (in code and with SHACL), gives
  * Claude one chance to fix a broken proposal, and previews what it would do to open deals. Nothing is saved here:
- * an admin applies a proposal with the same PUT /journey a hand edit uses, or it goes through Vibe (routes/vibe.ts),
- * where a manager's draft waits for an admin or RevOps to publish it.
+ * a proposal is applied with the same PUT /journey a hand edit uses, or goes through Vibe (routes/vibe.ts).
  */
 export const builderRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway }> = async (app, { inContext, gateway }) => {
   app.post("/builder/journey", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canDraft(db))) return reply.code(403).send({ error: "Only managers, admins and RevOps can propose a change" });
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
       if (!(await hasBuilder(db))) return reply.code(403).send({ error: "The Claude builder isn't part of your plan" });
       const b = turn.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "Say what you'd like to change" });
