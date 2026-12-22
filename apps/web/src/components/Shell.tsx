@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import logo from "../../../../packages/brand/selverity-white.svg";
 import { UpdateBanner } from "./UpdateBanner";
@@ -28,6 +28,7 @@ const LEAD: Item[] = [
   { to: "/team-pace", label: "Team pace", icon: "forecast", roles: ["manager", "vp", "cro", "revops", "admin"] },
   { to: "/customer-health", label: "Customer health", icon: "today", roles: ["cco", "vp", "cro", "revops", "admin"], feature: "csm_workbench" },
   { to: "/coaching", label: "Weekly review", icon: "coaching", roles: ["manager", "vp", "cro", "cco", "revops", "admin"] },
+  { to: "/vibe", label: "Vibe", icon: "spark", roles: ["manager", "vp", "cro", "cco", "revops", "admin"], feature: "claude_builder" },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
   { to: "/admin/journey", label: "Buyer journey", icon: "forecast", roles: ["admin", "revops"] },
@@ -38,9 +39,12 @@ const LEAD: Item[] = [
 
 /** The app frame from the design: dark menu on the left, content on the right. Stacks on a phone. */
 export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => void; children: ReactNode }) {
+  // Changes waiting for this person to publish, shown beside Vibe in the menu.
+  const decides = ["admin", "revops"].includes(me.role) && (!me.features || me.features.includes("claude_builder"));
+  const waiting = useQuery({ queryKey: ["vibe", "waiting"], queryFn: () => api<{ count: number }>("/vibe/waiting"), enabled: decides, refetchInterval: 60_000 }).data?.count ?? 0;
   const link = (i: Item) => (
     <NavLink key={i.to} to={i.to} end={i.to === "/"} className={({ isActive }) => (isActive ? "active" : undefined)}>
-      <Icon name={i.icon} />{i.label}{i.soon && <span className="soon-tag">Soon</span>}
+      <Icon name={i.icon} />{i.label}{i.soon && <span className="soon-tag">Soon</span>}{i.to === "/vibe" && waiting > 0 && <span className="navcount" aria-label={`${waiting} waiting for you`}>{waiting}</span>}
     </NavLink>
   );
   // A menu item shows when the role may use it and the customer's plan includes its feature.
