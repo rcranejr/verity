@@ -55,6 +55,7 @@ const TELL: Case[] = [
   ["Marcus told me the board meets in January", "log", "Ridgeline Logistics"],
   ["Note for Kestrel: their CFO signs everything over 50k", "log", "Kestrel Retail"],
   ["Just got off the phone with Dana. Legal starts Monday and budget is now 120k", "log", "Ridgeline Logistics", { points: 2, buyerName: "Dana Ortiz" }],
+  ["Just got off with Dana Ortiz and she confirmed that the legal will be about 15 days. Please update how they buy", "log", "Ridgeline Logistics", { questionKey: "process", summary: "She confirmed that the legal will be about 15 days", buyerName: "Dana Ortiz" }],
   ["Spoke to Marcus, they need to be live by April and he signs anything over 200k", "log", "Ridgeline Logistics", { points: 2 }],
   ["Ask Dana to confirm the legal timeline", "confirm", "Ridgeline Logistics", { buyerName: "Dana Ortiz" }],
   ["Prepare a Buyer Confirm for Halcyon", "confirm", "Halcyon Parts"],

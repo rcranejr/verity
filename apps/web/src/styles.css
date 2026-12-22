@@ -494,3 +494,7 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .vaccess { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Deal Room: a question, its evidence and its status, stacked on a phone. */
+.knowrow { display: grid; grid-template-columns: 200px minmax(0, 1fr) 112px; gap: 18px; }
+@media (max-width: 640px) { .knowrow { grid-template-columns: minmax(0, 1fr); gap: 10px; } }

@@ -142,7 +142,14 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
          VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,$7,'user',clock_timestamp())`,
         [req.ctx.tenantId, deal.id, x.questionKey, `user:${req.ctx.userId}`, body.data.heardFrom || null, x.summary, at]);
       await audit(db, req.ctx, { actorType: "user", action: "evidence.rep_note", entityType: "deal", entityId: deal.id, details: { points: body.data.points.length } });
-      return reply.code(201).send({ saved: body.data.points.length, status: "claimed" });
+      // A rep's note never clears what a buyer said, so say which questions still wait on the buyer, and why.
+      const keys = [...new Set(body.data.points.map((x) => x.questionKey as string))];
+      const truth = (await truthForDeals(db, [deal.id], await loadWeights(db), at)).get(deal.id)!;
+      const risky = truth.questions.filter((q) => q.status === "at_risk" && keys.includes(q.key)).map((q) => q.key as string);
+      const atRisk = (await db.query<{ questionKey: string; speaker: string | null; said: string }>(
+        `SELECT DISTINCT ON (question_key) question_key AS "questionKey", speaker, coalesce(quote, summary) AS said FROM evidence
+         WHERE deal_id = $1 AND status = 'contradicted' AND question_key = ANY($2) ORDER BY question_key, occurred_at DESC`, [deal.id, risky])).rows;
+      return reply.code(201).send({ saved: body.data.points.length, status: "claimed", atRisk });
     }),
   );
 

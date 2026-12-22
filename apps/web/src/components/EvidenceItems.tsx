@@ -8,8 +8,12 @@ const sourceLine = (e: Evidence) =>
 /** What backs one Deal Proof question: the buyer's words first-hand, or what the rep entered, with the source under each. */
 export function EvidenceItems({ items, cited }: { items: Evidence[]; cited?: string[] }) {
   if (!items.length) return <div className="note">No evidence yet.</div>;
-  // The pieces an answer cites always show, even when newer ones would push them out.
-  const shown = [...items.filter((e) => cited?.includes(e.id)), ...items.filter((e) => !cited?.includes(e.id))].slice(0, Math.max(3, cited?.length ?? 0));
+  // The pieces an answer cites always show, and so does the last thing the buyer said, even when newer notes would push them out.
+  const buyer = items.find((e) => e.source_type !== "rep_entry");
+  const must = items.filter((e) => cited?.includes(e.id) || e === buyer);
+  const room = Math.max(0, 3 - must.length);
+  const more = items.filter((e) => !must.includes(e)).slice(0, room);
+  const shown = [...items.filter((e) => cited?.includes(e.id)), ...items.filter((e) => !cited?.includes(e.id) && (must.includes(e) || more.includes(e)))];
   return shown.map((e) => (
     <div key={e.id} className={`quote ${e.status === "contradicted" ? "bad" : e.source_type === "rep_entry" ? "rep" : ""}${cited?.includes(e.id) ? " cited" : ""}`}>
       <div>{e.quote ? <>&ldquo;{e.quote}&rdquo;</> : e.summary}</div>

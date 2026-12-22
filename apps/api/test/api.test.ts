@@ -1178,9 +1178,19 @@ describe("capture: calendar, email and recorder", () => {
     // A clock that moves between points, as a real one does.
     let tick = Date.parse("2027-01-05T11:00:00Z");
     const live = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date(tick++) });
-    expect((await live.inject({ method: "POST", url: `${url}/note`, headers: rep, payload: { points, heardFrom: "Dana Ortiz" } })).json()).toEqual({ saved: 3, status: "claimed" });
+    expect((await live.inject({ method: "POST", url: `${url}/note`, headers: rep, payload: { points, heardFrom: "Dana Ortiz" } })).json()).toEqual({ saved: 3, status: "claimed", atRisk: [] });
     const times = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query("SELECT DISTINCT occurred_at FROM evidence WHERE deal_id = $1 AND status = 'claimed'", [ridgeDeal])).rowCount);
     expect(times).toBe(1);     // one conversation, one time
+    // A note never clears what the buyer said: it's saved, and the reply names the buyer's words that still stand.
+    const said = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query(
+      `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
+       VALUES ($1,$2,'competition','contradicted','call','call:x','Dana Ortiz','We are still talking to Haulmark.','Still talking to Haulmark','2027-01-02T10:00:00Z','ai') RETURNING id`, [s.tenantA, ridgeDeal])).rows[0].id);
+    const again = (await live.inject({ method: "POST", url: `${url}/note`, headers: rep, payload: { points: [{ questionKey: "competition", summary: "Dana said Haulmark is out" }, { questionKey: "champion", summary: "Marcus is pushing for us" }] } })).json();
+    expect(again).toEqual({ saved: 2, status: "claimed", atRisk: [{ questionKey: "competition", speaker: "Dana Ortiz", said: "We are still talking to Haulmark." }] });
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query("DELETE FROM evidence WHERE id = $1 OR (deal_id = $2 AND summary IN ('Dana said Haulmark is out', 'Marcus is pushing for us'))", [said, ridgeDeal]);
+    await admin.end();
     await live.close();
 
     // Both points on one question are offered, worded for the buyer. The next meeting brings them up too.

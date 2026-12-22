@@ -1,4 +1,4 @@
-import { notePoints, startsAsCall, topicOf, type NotePoint } from "./callNote.js";
+import { notePoints, startsAsCall, endsInOrder, isOrder, topicOf, type NotePoint } from "./callNote.js";
 import { QUESTION_KEYS, QUESTIONS, type QuestionKey } from "./dealTruth.js";
 
 /**
@@ -93,7 +93,7 @@ const PANEL_WORDS: [AskPanelKey, RegExp][] = [
 const QUESTION_WORDS: [QuestionKey, RegExp][] = [
   ["decider", /\b(who (decides|signs|pays)|decision maker|decider|economic buyer|sign(s|ing)? off)\b/i],
   ["champion", /\b(champion|fighting for us|on our side)\b/i],
-  ["process", /\b(legal|procurement|paperwork|paper process|contracting|how do they buy|buying process)\b/i],
+  ["process", /\b(legal|procurement|paperwork|paper process|contracting|how (do )?they buy|buying process)\b/i],
   ["competition", /\b(compet\w+|up against|other vendors?|alternatives?)\b/i],
   ["criteria", /\b(criteria|judge|compare us|evaluat\w+)\b/i],
   ["why_now", /\b(why now|urgen\w+|deadline|timing)\b/i],
@@ -131,7 +131,7 @@ const LOG_START = /^\s*(please\s+)?(log|record|note|jot down|write down|remember
 /** The form a prompt asks for, read from its words alone. */
 export function formInWords(prompt: string): AskFormKey | null {
   const p = prompt.trim();
-  const isQuestion = p.endsWith("?") || QUESTION_START.test(p);
+  const isQuestion = QUESTION_START.test(p) || (p.endsWith("?") && !(startsAsCall(p) && endsInOrder(p)));
   if (/\bbuyer confirm\b|\bconfirm(ation)? link\b|^\s*(please\s+)?(ask|get|have)\b.{0,80}\bto confirm\b/i.test(p) && !isQuestion) return "confirm";
   if (/^\s*(please\s+)?(submit|enter|send in)\b.*\b(forecast|call|commit|numbers?)\b/i.test(p) || /^\s*my (commit|call|forecast) (is|should be)\b.*\d/i.test(p)) return "forecast_call";
   if (isQuestion) return null;
@@ -176,7 +176,7 @@ export function fillFromWords(form: AskFormKey, prompt: string, today: string, p
     const points = notePoints(said);
     // A signing date is the deal's close date. Any other date in a note isn't.
     const signing = points.find((x) => /\b(sign(s|ing)?|clos(e|es|ing))\b.*\b(by|on|before|in)\b/i.test(x.summary) && dateInWords(x.summary, today));
-    return { ...(q ? { questionKey: q } : {}), summary: said.charAt(0).toUpperCase() + said.slice(1), ...(points.length > 1 ? { points } : points[0] && startsAsCall(said) ? { summary: points[0].summary, ...(points[0].questionKey ? { questionKey: points[0].questionKey } : {}) } : {}),
+    return { ...(q ? { questionKey: q } : {}), summary: said.charAt(0).toUpperCase() + said.slice(1), ...(points.length > 1 ? { points } : points[0] && (startsAsCall(said) || endsInOrder(said)) ? { summary: points[0].summary, ...(points[0].questionKey ? { questionKey: points[0].questionKey } : {}) } : {}),
       ...(people.length === 1 ? { buyerName: people[0]! } : {}), ...(signing ? { closeDate: dateInWords(signing.summary, today)! } : {}) };
   }
   if (form === "confirm") return people.length === 1 ? { buyerName: people[0]! } : {};
@@ -207,9 +207,9 @@ export function checkFill(form: AskFormKey, raw: Record<string, unknown>, prompt
   if (form === "log") {
     const given = (Array.isArray(raw.points) ? raw.points : []).slice(0, 8).map((x: { questionKey?: unknown; summary?: unknown }): NotePoint | null => {
       const summary = text(x?.summary, 2000), q = QUESTION_KEYS.includes(x?.questionKey as QuestionKey) ? x.questionKey as QuestionKey : summary ? topicOf(summary) : undefined;
-      return summary ? { ...(q ? { questionKey: q } : {}), summary } : null;
+      return summary && !isOrder(summary) ? { ...(q ? { questionKey: q } : {}), summary } : null;
     }).filter((x): x is NotePoint => !!x);
-    return only({ points: given.length > 1 ? given : words.points, buyerName: people.find((p) => p.toLowerCase() === String(raw.buyerName ?? "").toLowerCase()) ?? words.buyerName, closeDate: words.closeDate, questionKey: QUESTION_KEYS.includes(raw.questionKey as QuestionKey) ? raw.questionKey as QuestionKey : words.questionKey, summary: text(raw.summary, 2000) ?? words.summary });
+    return only({ points: given.length > 1 ? given : words.points, buyerName: people.find((p) => p.toLowerCase() === String(raw.buyerName ?? "").toLowerCase()) ?? words.buyerName, closeDate: words.closeDate, questionKey: QUESTION_KEYS.includes(raw.questionKey as QuestionKey) ? raw.questionKey as QuestionKey : words.questionKey, summary: typeof raw.summary === "string" && isOrder(raw.summary) ? words.summary : text(raw.summary, 2000) ?? words.summary });
   }
   if (form === "confirm") return only({ buyerName: people.find((p) => p.toLowerCase() === String(raw.buyerName ?? "").toLowerCase()) ?? words.buyerName });
   if (form === "update") {

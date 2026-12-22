@@ -37,3 +37,28 @@ describe("after-call note", () => {
     expect(c.points).toEqual([{ questionKey: "process", summary: "Legal starts Monday" }, { questionKey: "process", summary: "They will sign by January 20" }]);
   });
 });
+
+describe("a call note typed in one breath", () => {
+  const rick = "Just got off with Dana Ortiz and she confirmed that the legal will be about 15 days. Please update how they buy";
+  it("keeps the news and leaves out the order to the app", () => {
+    for (const p of [rick, `Ridgeline: ${rick}`, `On the Ridgeline deal, ${rick}`, rick.replace("Please", "Can you") + "?"]) {
+      expect(formInWords(p), p).toBe("log");
+      expect(fillFromWords("log", p, "2026-12-22", ["Dana Ortiz"]), p).toEqual({ questionKey: "process", summary: "She confirmed that the legal will be about 15 days", buyerName: "Dana Ortiz" });
+    }
+    expect(forBuyer("She confirmed that the legal will be about 15 days")).toBe("The legal will be about 15 days");
+  });
+  it("finds where the news starts without a comma", () => {
+    const one = (s: string) => notePoints(s).map((x) => x.summary);
+    expect(one("Just got off the phone with Dana who said legal takes 15 days")).toEqual(["Said legal takes 15 days"]);
+    expect(one("Spoke to Dana she said legal takes 15 days")).toEqual(["She said legal takes 15 days"]);
+    expect(one("Talked to Dana and Marcus about pricing, they want a discount")).toEqual(["They want a discount"]);
+    expect(one("Just got off with Dana")).toEqual(["Just got off with Dana"]);
+  });
+  it("files a point where the person says, and drops only plain orders", () => {
+    expect(notePoints("Dana said fifteen days is normal. Please update how they buy")).toEqual([{ questionKey: "process", summary: "Dana said fifteen days is normal" }]);
+    expect(notePoints("Dana said legal takes 15 days, please update Ridgeline")).toHaveLength(1);
+    expect(notePoints("Dana said yes to the pilot. Please add that legal needs a security report")).toHaveLength(2);
+    expect(notePoints("Dana said yes to the pilot. Add Marcus Webb to the call")).toHaveLength(2);
+    expect(formInWords("Just got off with Dana, what should I do next?")).toBeNull();
+  });
+});
