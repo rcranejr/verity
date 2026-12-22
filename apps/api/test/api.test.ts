@@ -52,7 +52,8 @@ function fakeAsk(content: string) {
   const ref = content.match(/^(D\d+): Rep1 deal/m)?.[1] ?? "D1";
   const cite = content.match(/(E\d+) \([^)]*Marcus Lee[^)]*\)/)?.[1];
   if (request.includes("garbled")) return { content: [{ type: "text", text: "Sorry, no JSON today" }], usage: { input_tokens: 5, output_tokens: 5 } };
-  const out = request.includes("someone else") ? { panels: [{ panel: "evidence", subject: "D99" }, { panel: "secrets", subject: null }], lines: [], choices: ["D98"] }
+  const out = request.includes("tell you") ? { panels: [{ panel: "log", subject: ref, fill: { questionKey: "worth", summary: "They save $700,000 a year" } }], lines: [{ text: "Saved it.", kind: "note", cites: [] }], choices: [] }
+    : request.includes("someone else") ? { panels: [{ panel: "evidence", subject: "D99" }, { panel: "secrets", subject: null }], lines: [], choices: ["D98"] }
     : { panels: [{ panel: "evidence", subject: ref }], choices: [], lines: cite ? [
       { text: 'Marcus Lee said "If the numbers hold, I sign it."', kind: "buyer", cites: [cite] },
       { text: "Marcus Lee confirmed the budget.", kind: "buyer", cites: [] },
@@ -1433,8 +1434,8 @@ describe("Ask", () => {
     expect(one).toMatchObject({ by: "app", notice: null, panels: [{ panel: "evidence", id: s.deals.rep1 }] });
     const two = (await ask("rep1", { message: "What gate is it at?", context: one.context }, plain)).json() as Answer;
     expect(two.panels).toMatchObject([{ panel: "journey", id: s.deals.rep1 }]);
-    const change = (await ask("rep1", { message: "Log that legal starts Monday on Rep1" }, plain)).json() as Answer;
-    expect(change.lines[0]!.text).toContain("can't record");
+    const change = (await ask("rep1", { message: "Delete the Rep1 amount" }, plain)).json() as Answer;
+    expect(change.lines[0]!.text).toContain("Anything else, change in the CRM");
     const lead = (await ask("mgr1", { message: "How is the team forecast?" }, plain)).json() as Answer;
     expect(lead.panels).toMatchObject([{ panel: "team_forecast" }]);
     expect((await ask("rep1", { message: " " }, plain)).statusCode).toBe(400);
@@ -1443,6 +1444,47 @@ describe("Ask", () => {
     expect(st.starters[0]).toMatch(/^Tell me about the evidence for /);
     expect(JSON.stringify(st)).not.toContain("Rep2 deal");
     await plain.close();
+  });
+
+  it("opens forms filled in from the prompt, and saves nothing until the person does", async () => {
+    const evidence = async () => (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json().evidence.length;
+    const before = await evidence();
+    const told = (await ask("rep1", { message: "Let me tell you about Rep1: they save money" })).json();
+    // Claude made up an amount, so the person's own words are used instead, and its "Saved it." never shows.
+    expect(told).toMatchObject({ by: "claude", panels: [{ panel: "log", id: s.deals.rep1, fill: { questionKey: "worth", summary: "Let me tell you about Rep1: they save money" } }] });
+    expect(JSON.stringify(told)).not.toMatch(/700,000|Saved it/);
+    expect(await evidence()).toBe(before);
+
+    const plain = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-10T12:00:00Z") });
+    // A buyer's name finds their deals. Marcus is on more than one, so it asks which, then goes with the one being discussed.
+    const many = (await ask("rep1", { message: "Marcus said legal starts Monday" }, plain)).json();
+    expect(many.panels).toEqual([]);
+    expect(many.choices.map((c: { dealId: string }) => c.dealId)).toContain(s.deals.rep1);
+    const byName = (await ask("rep1", { message: "Marcus said legal starts Monday", context: { dealId: s.deals.rep1 } }, plain)).json();
+    expect(byName.panels).toMatchObject([{ panel: "log", id: s.deals.rep1, fill: { questionKey: "process" } }]);
+    // A manager can see the deal but doesn't own it.
+    const boss = (await ask("mgr1", { message: "Change the Rep1 close date to 2027-02-01" }, plain)).json();
+    expect(boss.panels).toMatchObject([{ panel: "evidence" }]);
+    expect(boss.lines[0].text).toBe("Only the deal's owner, rep1, can do that.");
+    // rep2 already submitted week 1.
+    const sent = (await ask("rep2", { message: "Submit my forecast at 80k" }, plain)).json();
+    expect(sent.panels).toMatchObject([{ panel: "forecast" }]);
+    expect(sent.lines[0].text).toContain("already in and locked");
+    await plain.close();
+  });
+
+  it("lets only the owner change a deal's next step, close date and category, and queues the CRM write-back", async () => {
+    const put = async (who: Parameters<typeof as>[0], payload: object) => app.inject({ method: "PUT", url: `/deals/${s.deals.rep1}/basics`, headers: await as(who), payload });
+    expect((await put("mgr1", { nextStep: "Take over" })).statusCode).toBe(404);
+    expect((await put("rep2", { nextStep: "Take over" })).statusCode).toBe(404);
+    expect((await put("rep1", {})).statusCode).toBe(400);
+    expect((await put("rep1", { closeDate: "2027-02-31" })).statusCode).toBe(400);
+    const r = await put("rep1", { nextStep: "Send the redlines", closeDate: "2027-02-01", category: "best_case" });
+    expect(r.json()).toEqual({ changed: ["next_step", "close_date", "category"] });
+    expect((await put("rep1", { nextStep: "Send the redlines" })).json()).toEqual({ changed: [] });
+    const rows = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query(
+      "SELECT field, proposed_value, status FROM crm_update_proposals WHERE deal_id = $1 AND source_ref LIKE 'user:%' ORDER BY field", [s.deals.rep1])).rows);
+    expect(rows).toEqual([{ field: "close_date", proposed_value: "2027-02-01", status: "approved" }, { field: "next_step", proposed_value: "Send the redlines", status: "approved" }]);
   });
 });
 

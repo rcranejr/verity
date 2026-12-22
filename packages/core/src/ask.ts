@@ -1,13 +1,15 @@
-import { QUESTIONS, type QuestionKey } from "./dealTruth.js";
+import { QUESTION_KEYS, QUESTIONS, type QuestionKey } from "./dealTruth.js";
 
 /**
  * Ask: the prompt-only front end. A prompt opens tested panels of the app and gets a short, cited answer.
  * This file holds the parts that never depend on Claude: which panels exist, how a prompt is matched to a
  * record when Claude isn't connected, and the check every sentence must pass before anyone sees it.
  */
-export type AskPanelKey = "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals";
+export type AskPanelKey = "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | AskFormKey;
+/** Panels that take input. They open filled in from the prompt; nothing saves until the person clicks. */
+export type AskFormKey = "log" | "confirm" | "update" | "forecast_call";
 export type AskSubject = "deal" | "account" | "meeting" | null;
-export interface AskPanelDef { key: AskPanelKey; label: string; subject: AskSubject; about: string; roles?: string[]; feature?: string }
+export interface AskPanelDef { key: AskPanelKey; label: string; subject: AskSubject; about: string; roles?: string[]; feature?: string; fills?: string }
 
 const LEADERS = ["manager", "vp", "cro", "revops", "admin"];
 export const ASK_PANELS: AskPanelDef[] = [
@@ -19,7 +21,13 @@ export const ASK_PANELS: AskPanelDef[] = [
   { key: "team_forecast", label: "Team forecast", subject: null, about: "the team's forecast by person, and commit deals the evidence doesn't back yet", roles: LEADERS, feature: "forecast" },
   { key: "today", label: "Today's moves", subject: null, about: "the user's most valuable moves today and today's meetings", roles: ["rep"] },
   { key: "deals", label: "Deals", subject: null, about: "the open deals the user can see, with proof scores" },
+  { key: "log", label: "Log what you heard", subject: "deal", about: "record something the person heard or knows about a deal; it saves as to confirm",
+    fills: "questionKey (one of: why_change, worth, decider, champion, process, criteria, competition, why_now), summary (what was said, in the person's own words)" },
+  { key: "confirm", label: "Buyer Confirm", subject: "deal", about: "prepare a link that asks a buyer to confirm what was heard", fills: "buyerName" },
+  { key: "update", label: "Change the deal", subject: "deal", about: "change a deal's next step, close date or forecast category", fills: "nextStep, closeDate (YYYY-MM-DD), category (commit, best_case, pipeline or omit)" },
+  { key: "forecast_call", label: "Submit your forecast", subject: null, about: "submit the person's own forecast call for this checkpoint", roles: ["rep"], feature: "forecast", fills: "worst, commit, best (plain dollar numbers the person gave), note" },
 ];
+export const isAskForm = (k: string): k is AskFormKey => ["log", "confirm", "update", "forecast_call"].includes(k);
 
 export const askPanelsFor = (role: string, features: string[]) =>
   ASK_PANELS.filter((p) => (!p.roles || p.roles.includes(role)) && (!p.feature || features.includes(p.feature)));
@@ -98,6 +106,108 @@ export const questionInWords = (prompt: string): QuestionKey | null => QUESTION_
 /** A prompt that asks Selverity to record or change something, rather than tell. */
 export const asksToChange = (prompt: string) =>
   /^\s*(please |can you |could you )?(log|record|add|update|change|set|submit|move|mark|save|send|delete|remove|create)\b/i.test(prompt);
+
+/** People named in a prompt, by full name or first name. A first word only counts when it reads as a person ("Dana said"). */
+export function matchPeople<T extends { name: string }>(prompt: string, people: T[]): T[] {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return people.filter((p) => {
+    if (new RegExp(`\\b${esc(p.name)}\\b`, "i").test(prompt)) return true;
+    const first = p.name.split(/\s+/)[0]!;
+    if (first.length < 3 || COMMON.has(first.toLowerCase()) || first === p.name) return false;
+    const at = prompt.search(new RegExp(`\\b${esc(first)}\\b`));
+    return at > 0 || (at === 0 && new RegExp(`^${esc(first)}(['’]s\\b|\\s+(${VERBS})\\b)`, "i").test(prompt));
+  });
+}
+
+// ---------- Input: which form a prompt asks for, and what to fill in ----------
+
+/** What a form opens with. Every value is a suggestion the person sees and can change before saving. */
+export interface AskFill { questionKey?: QuestionKey; summary?: string; buyerName?: string; nextStep?: string; closeDate?: string; category?: "commit" | "best_case" | "pipeline" | "omit"; worst?: number; commit?: number; best?: number; note?: string }
+
+const QUESTION_START = /^\s*(who|what|when|where|why|how|which|is|are|was|were|does|do|did|has|have|can|could|should|will|show|tell|give|list|summari[sz]e)\b/i;
+const LOG_START = /^\s*(please\s+)?(log|record|note|jot down|write down|remember|add)\s*(this|a note)?\s*(that|:)?\s*/i;
+
+/** The form a prompt asks for, read from its words alone. */
+export function formInWords(prompt: string): AskFormKey | null {
+  const p = prompt.trim();
+  const isQuestion = p.endsWith("?") || QUESTION_START.test(p);
+  if (/\bbuyer confirm\b|\bconfirm(ation)? link\b|^\s*(please\s+)?(ask|get|have)\b.{0,80}\bto confirm\b/i.test(p) && !isQuestion) return "confirm";
+  if (/^\s*(please\s+)?(submit|enter|send in)\b.*\b(forecast|call|commit|numbers?)\b/i.test(p) || /^\s*my (commit|call|forecast) (is|should be)\b.*\d/i.test(p)) return "forecast_call";
+  if (isQuestion) return null;
+  if (/^\s*(please\s+)?(change|set|update|move|push|pull|put|mark|make|add)\b/i.test(p) && /\b(next step|clos(e|es|ing)|close date|best case|commit|pipeline|omit)\b/i.test(p)) return "update";
+  if (/^\s*(please\s+)?(move|push|pull)\b/i.test(p) && dateInWords(p, "2000-01-01")) return "update";
+  if (/^\s*(please\s+)?(log|record|note|jot down|write down|remember|add (that|a note))\b/i.test(p) || new RegExp(`\\b(${VERBS}|told (me|us))\\b`, "i").test(p)) return "log";
+  return null;
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+/** The date a prompt names, as YYYY-MM-DD: "January 15", "1/15", "Monday" (the next one), "tomorrow", "end of the month". */
+export function dateInWords(prompt: string, today: string): string | null {
+  const t = new Date(`${today}T00:00:00Z`);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const on = (m: number, d: number, y?: number) => {
+    const year = y === undefined ? t.getUTCFullYear() : y < 100 ? 2000 + y : y;
+    const make = (yy: number) => { const x = new Date(Date.UTC(yy, m, d)); return x.getUTCMonth() === m && x.getUTCDate() === d ? x : null; };
+    const x = make(year);
+    // A day already past means next year, unless a year was given.
+    return x && y === undefined && iso(x) < today ? (make(year + 1) ? iso(make(year + 1)!) : null) : x ? iso(x) : null;
+  };
+  const full = prompt.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  if (full) return on(Number(full[2]) - 1, Number(full[3]), Number(full[1]));
+  const word = prompt.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i);
+  if (word) return on(MONTHS.indexOf(word[1]!.toLowerCase()), Number(word[2]), word[3] ? Number(word[3]) : undefined);
+  const slash = prompt.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  if (slash) return on(Number(slash[1]) - 1, Number(slash[2]), slash[3] ? Number(slash[3]) : undefined);
+  const plus = (n: number) => iso(new Date(t.getTime() + n * 86_400_000));
+  if (/\btomorrow\b/i.test(prompt)) return plus(1);
+  if (/\bend of (the |this )?month\b/i.test(prompt)) return iso(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)));
+  const day = prompt.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
+  if (day) return plus((DAYS.indexOf(day[1]!.toLowerCase()) - t.getUTCDay() + 7) % 7 || 7);
+  return null;
+}
+
+/** What the words of a prompt fill in, without Claude. */
+export function fillFromWords(form: AskFormKey, prompt: string, today: string, people: string[]): AskFill {
+  if (form === "log") {
+    const q = questionInWords(prompt);
+    const said = prompt.trim().replace(LOG_START, "").trim();
+    return { ...(q ? { questionKey: q } : {}), summary: said.charAt(0).toUpperCase() + said.slice(1) };
+  }
+  if (form === "confirm") return people.length === 1 ? { buyerName: people[0]! } : {};
+  if (form === "update") {
+    const next = prompt.match(/\bnext step\b.*?\s*(?:\bto\b|\bis\b|:)\s+(.+)$/i)?.[1]?.trim();
+    const cat = /\bbest case\b/i.test(prompt) ? "best_case" as const : /\bpipeline\b/i.test(prompt) ? "pipeline" as const : /\bcommit\b/i.test(prompt) ? "commit" as const : /\bomit\b/i.test(prompt) ? "omit" as const : undefined;
+    // A date inside a next step belongs to the step, not to the close date.
+    const date = next ? null : dateInWords(prompt, today);
+    return { ...(next ? { nextStep: next.charAt(0).toUpperCase() + next.slice(1) } : {}), ...(date ? { closeDate: date } : {}), ...(cat && !next ? { category: cat } : {}) };
+  }
+  const named = (re: RegExp) => { const m = prompt.match(re); const n = m ? numbersIn(m[1]!)[0] : undefined; return n; };
+  const amount = "\\D{0,12}?(\\$?\\d[\\d,.]*\\s*(?:k|m|thousand|million)?)\\b";
+  const worst = named(new RegExp(`\\bworst(?: case)?${amount}`, "i")), best = named(new RegExp(`\\bbest(?: case)?${amount}`, "i"));
+  const commit = named(new RegExp(`\\bcommit${amount}`, "i")) ?? (worst === undefined && best === undefined ? named(/(\$?\d[\d,.]*\s*(?:k|m|thousand|million)?)\b/i) : undefined);
+  return { ...(worst !== undefined ? { worst } : {}), ...(commit !== undefined ? { commit } : {}), ...(best !== undefined ? { best } : {}) };
+}
+
+/**
+ * Claude's suggestions for a form, kept only where they hold up: known keys, real dates, and numbers the person
+ * actually typed. Whatever doesn't hold up falls back to what the words themselves say.
+ */
+export function checkFill(form: AskFormKey, raw: Record<string, unknown>, prompt: string, today: string, people: string[]): AskFill {
+  const words = fillFromWords(form, prompt, today, people);
+  const typed = numbersIn(prompt);
+  const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.trim().length <= max && numbersIn(v).every((n) => typed.includes(n)) ? v.trim() : undefined);
+  const amount = (v: unknown) => { const n = typeof v === "number" ? v : typeof v === "string" ? numbersIn(v)[0] : undefined; return n !== undefined && typed.includes(n) ? n : undefined; };
+  const only = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as AskFill;
+  if (form === "log") return only({ questionKey: QUESTION_KEYS.includes(raw.questionKey as QuestionKey) ? raw.questionKey as QuestionKey : words.questionKey, summary: text(raw.summary, 2000) ?? words.summary });
+  if (form === "confirm") return only({ buyerName: people.find((p) => p.toLowerCase() === String(raw.buyerName ?? "").toLowerCase()) ?? words.buyerName });
+  if (form === "update") {
+    const d = typeof raw.closeDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.closeDate) && !Number.isNaN(Date.parse(raw.closeDate)) && raw.closeDate >= today ? raw.closeDate : undefined;
+    return only({ nextStep: text(raw.nextStep, 500) ?? words.nextStep, closeDate: words.closeDate ?? d,
+      category: ["commit", "best_case", "pipeline", "omit"].includes(raw.category as string) ? raw.category as AskFill["category"] : words.category });
+  }
+  return only({ worst: amount(raw.worst) ?? words.worst, commit: amount(raw.commit) ?? words.commit, best: amount(raw.best) ?? words.best, note: text(raw.note, 2000) });
+}
 
 // ---------- Checking an answer before anyone sees it ----------
 

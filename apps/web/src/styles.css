@@ -434,3 +434,7 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
   .askcols { grid-template-columns: 1fr; gap: 18px; }
   .moves li { flex-direction: column; gap: 10px; }
 }
+.askform { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
+.askform .btn { align-self: flex-start; min-height: 44px; }
+.askform .field input, .askform .field select, .askform .field textarea { width: 100%; min-width: 0; box-sizing: border-box; font-size: 16px; }
+.askform .field .note { font-weight: 400; }

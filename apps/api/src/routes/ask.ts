@@ -1,9 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { askPanelsFor, asksToChange, checkAskLines, DEFAULT_ASKS, effectiveFeatures, matchNamed, openGaps, panelsInWords, questionInWords, questionLabel,
-  type AskLine, type AskPanelKey, type AskSource, type QuestionKey, type TruthQuestion } from "@verity/core";
-import { askV1, OutputError, type AiGateway, type AskOutput, type SourceRef } from "@verity/ai";
+import { askPanelsFor, asksToChange, checkAskLines, checkFill, dayKey, DEFAULT_ASKS, fillFromWords, formInWords, isAskForm, matchPeople, effectiveFeatures, matchNamed, openGaps, panelsInWords, questionInWords, questionLabel,
+  type AskFill, type AskLine, type AskPanelKey, type AskSource, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { askV2, OutputError, type AiGateway, type AskOutput, type SourceRef } from "@verity/ai";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
@@ -27,22 +27,28 @@ const day = (d: Date | string | null) => (d ? new Date(d).toISOString().slice(0,
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const CATEGORY: Record<string, string> = { closed: "Closed", commit: "Commit", best_case: "Best case", pipeline: "Pipeline", omit: "Omit" };
 
-interface Deal { id: string; ref: string; name: string; accountId: string | null; account: string | null; owner: string; amount: number; stage: string; closes: string | null; closed: boolean; score: number }
+interface Deal { id: string; ref: string; name: string; accountId: string | null; account: string | null; owner: string; mine: boolean; people: string[]; amount: number; stage: string; closes: string | null; closed: boolean; score: number }
 interface Meeting { id: string; ref: string; name: string; at: Date; dealId: string | null }
 interface EvidenceRow { id: string; question_key: QuestionKey; status: AskSource["status"]; source_type: string; source_ref: string; speaker: string | null; quote: string | null; summary: string; occurred_at: Date }
 /** One panel, looked up: the headline the app writes, facts for Claude, and the answer the app gives on its own. */
-interface Looked { panel: AskPanelKey; subjectId: string | null; name: string | null; headline: string; facts: string; lines: AskLine[] }
+interface Looked { panel: AskPanelKey; subjectId: string | null; name: string | null; headline: string; facts: string; lines: AskLine[]; fill?: AskFill; instead?: boolean }
 
 /** Everything the person may see that a prompt could be about. Row-level security decides what's in it. */
 async function loadWorld(db: Db, at: Date) {
   const me = (await db.query<{ name: string; role: string }>("SELECT name, role FROM users WHERE id = app_user_id()")).rows[0]!;
   const plan = (await db.query<{ plan: string }>("SELECT plan FROM tenants WHERE id = app_tenant_id()")).rows[0]?.plan ?? "starter";
   const overrides = Object.fromEntries((await db.query<{ feature: string; enabled: boolean }>("SELECT feature, enabled FROM tenant_feature_overrides")).rows.map((r) => [r.feature, r.enabled]));
-  const rows = (await db.query<{ id: string; name: string; account_id: string | null; account: string | null; owner: string; amount: string; stage: string; close_date: Date | null; is_closed: boolean }>(
-    `SELECT d.id, d.name, d.account_id, a.name AS account, u.name AS owner, d.amount, d.stage, d.close_date, d.is_closed
+  const rows = (await db.query<{ id: string; name: string; account_id: string | null; account: string | null; owner: string; mine: boolean; amount: string; stage: string; close_date: Date | null; is_closed: boolean }>(
+    `SELECT d.id, d.name, d.account_id, a.name AS account, u.name AS owner, d.owner_id = app_user_id() AS mine, d.amount, d.stage, d.close_date, d.is_closed
      FROM deals d JOIN users u ON u.id = d.owner_id LEFT JOIN accounts a ON a.id = d.account_id ORDER BY d.is_closed, d.amount DESC, d.name`)).rows;
   const truth = await truthForDeals(db, rows.filter((r) => !r.is_closed).map((r) => r.id), await loadWeights(db), at);
-  const deals: Deal[] = rows.map((r, i) => ({ id: r.id, ref: `D${i + 1}`, name: r.name, accountId: r.account_id, account: r.account, owner: r.owner,
+  // Who's on each open deal: the buyers heard from, and the account plan's stakeholders.
+  const people = new Map<string, string[]>();
+  for (const p of (await db.query<{ deal_id: string; name: string }>(
+    `SELECT DISTINCT e.deal_id, e.speaker AS name FROM evidence e JOIN deals d ON d.id = e.deal_id WHERE NOT d.is_closed AND e.speaker IS NOT NULL AND e.source_type <> 'rep_entry'
+     UNION SELECT d.id, s.name FROM deals d JOIN account_plans ap ON ap.account_id = d.account_id JOIN plan_stakeholders s ON s.plan_id = ap.id WHERE NOT d.is_closed ORDER BY 2`)).rows)
+    people.set(p.deal_id, [...(people.get(p.deal_id) ?? []), p.name]);
+  const deals: Deal[] = rows.map((r, i) => ({ id: r.id, ref: `D${i + 1}`, name: r.name, accountId: r.account_id, account: r.account, owner: r.owner, mine: r.mine, people: (people.get(r.id) ?? []).slice(0, 12),
     amount: Number(r.amount), stage: r.stage, closes: day(r.close_date), closed: r.is_closed, score: truth.get(r.id)?.score ?? 0 }));
   const accounts = (await db.query<{ id: string; name: string }>("SELECT id, name FROM accounts ORDER BY name")).rows.map((a, i) => ({ ...a, ref: `A${i + 1}` }));
   const meetings: Meeting[] = (await db.query<{ id: string; subject: string | null; occurred_at: Date; deal_id: string | null }>(
@@ -116,6 +122,30 @@ class Lookup {
         ].join("\n"),
         lines: evidenceLines(ev, truth.questions, gaps, this.question),
       };
+    }
+    if (panel === "log") {
+      if (!deal) return null;
+      const ev = await this.dealEvidence(deal.id);
+      return { name: deal.name, headline: `Check this, then save it on ${deal.name}. It counts as "To confirm" until the buyer says it themselves.`,
+        facts: `Deal ${deal.name}, people ${deal.people.join(", ") || "none on record"}`,
+        // What a buyer already said on the same question, so a conflict shows before it's saved.
+        lines: this.question ? evidenceLines(ev, [{ key: this.question, status: "" }], [], this.question).filter((l) => l.kind === "buyer") : [] };
+    }
+    if (panel === "confirm") {
+      if (!deal?.mine || deal.closed) return null;
+      return { name: deal.name, headline: `Check what you'd like the buyer on ${deal.name} to confirm. You get a link to send yourself; Selverity emails no one.`,
+        facts: `Deal ${deal.name}, people ${deal.people.join(", ") || "none on record"}`, lines: [] };
+    }
+    if (panel === "update") {
+      if (!deal?.mine || deal.closed) return null;
+      return { name: deal.name, headline: `Check the change to ${deal.name}, then save it.`, facts: `Deal ${deal.name}, closes ${deal.closes ?? "no date"}`, lines: [] };
+    }
+    if (panel === "forecast_call") {
+      const f = await currentForecast(db, at);
+      const sent = (await db.query("SELECT 1 FROM forecast_submissions WHERE user_id = app_user_id() AND scope = 'self' AND fiscal_year = $1 AND fiscal_quarter = $2 AND checkpoint_week = $3",
+        [f.quarter.fiscalYear, f.quarter.quarter, f.checkpoint])).rowCount! > 0;
+      if (sent) return null;
+      return { name: null, headline: `Check your week ${f.checkpoint} call, then submit it. It locks once it's in.`, facts: `Checkpoint week ${f.checkpoint}, not submitted yet`, lines: [] };
     }
     if (panel === "journey") {
       if (!deal) return null;
@@ -238,19 +268,25 @@ function evidenceLines(ev: (EvidenceRow & { ref: string })[], questions: { key: 
   return out;
 }
 
-type Pick = { panel: AskPanelKey; subjectId: string | null };
+type Pick = { panel: AskPanelKey; subjectId: string | null; fill?: AskFill };
 /** A record to choose when a name fits several. Its id goes back as the subject, so two records with one name still resolve. */
 type Choice = { label: string; prompt: string; dealId: string | null; accountId: string | null; meetingId: string | null };
 const choice = (message: string, kind: "deal" | "account" | "meeting", r: { id: string; name: string }): Choice => ({ label: r.name, prompt: `${message.slice(0, 200)} (${r.name})`,
   dealId: kind === "deal" ? r.id : null, accountId: kind === "account" ? r.id : null, meetingId: kind === "meeting" ? r.id : null });
 
 /** What a prompt asks for, read from its words alone: used to look facts up before asking Claude, and to answer without it. */
-function readPrompt(message: string, world: World, context: z.infer<typeof turn>["context"]): { picks: Pick[]; choices: Choice[]; missing: string | null } {
+function readPrompt(message: string, world: World, context: z.infer<typeof turn>["context"], today: string): { picks: Pick[]; choices: Choice[]; missing: string | null } {
   const has = (k: string | null | undefined): k is AskPanelKey => world.panels.some((p) => p.key === k);
   const asked = panelsInWords(message).map((k) => (k === "forecast" && !has("forecast") ? "team_forecast" as const : k === "today" && !has("today") ? "deals" as const : k)).filter(has);
-  const question = questionInWords(message);
-  const deals = matchNamed(message, world.deals), accounts = matchNamed(message, world.accounts), meetings = matchNamed(message, world.meetings);
-  const wantsAccount = asked[0] === "account";
+  const question = questionInWords(message), form = formInWords(message);
+  let deals = matchNamed(message, world.deals);
+  const accounts = matchNamed(message, world.accounts), meetings = matchNamed(message, world.meetings);
+  // A buyer's name stands for the deal they're on: the one being discussed if they're on it, else every deal they're on.
+  if (!deals.length && !accounts.length && !meetings.length) {
+    const theirs = world.deals.filter((d) => matchPeople(message, d.people.map((name) => ({ name }))).length);
+    deals = theirs.filter((d) => d.id === context.dealId).length ? theirs.filter((d) => d.id === context.dealId) : theirs.length <= 5 ? theirs : [];
+  }
+  const wantsAccount = asked[0] === "account" && !form;
   const named = deals.length || accounts.length || meetings.length;
   // Several records fit equally well: ask which one.
   const tied = wantsAccount ? accounts : deals;
@@ -259,6 +295,12 @@ function readPrompt(message: string, world: World, context: z.infer<typeof turn>
 
   const deal = deals.find((d) => d.id === chosen?.id) ?? deals[0] ?? (named ? undefined : world.deals.find((d) => d.id === context.dealId));
   const account = accounts.find((a) => a.id === chosen?.id) ?? accounts[0] ?? world.accounts.find((a) => a.id === (deal ? deal.accountId : named ? null : context.accountId));
+  if (form && has(form)) {
+    if (form === "forecast_call") return { picks: [{ panel: form, subjectId: null, fill: fillFromWords(form, message, today, []) }], choices: [], missing: null };
+    if (!deal) return { picks: [], choices: [], missing: "Which deal is this about? Say it again with the deal's name." };
+    const who = matchPeople(message, deal.people.map((name) => ({ name }))).map((p) => p.name);
+    return { picks: [{ panel: form, subjectId: deal.id, fill: fillFromWords(form, message, today, who) }], choices: [], missing: null };
+  }
   const wanted = asked.length ? asked : question ? ["evidence" as const] : named && has(context.panel) ? [context.panel] : [];
   // With a record in hand the panels about one record come first; without one, the panels that don't need it.
   const needsRecord = (k: AskPanelKey) => ["evidence", "journey", "account"].includes(k);
@@ -294,11 +336,12 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
       const { message, history, context } = b.data;
       const at = now();
       const world = await loadWorld(db, at);
-      const look = new Lookup(db, req.ctx.userId, at, validZone(b.data.tz), world, questionInWords(message));
-      const read = readPrompt(message, world, context);
+      const tz = validZone(b.data.tz), today = dayKey(at, tz);
+      const look = new Lookup(db, req.ctx.userId, at, tz, world, questionInWords(message));
+      const read = readPrompt(message, world, context, today);
       const open = async (picks: Pick[]) => {
         const out: Looked[] = [];
-        for (const p of picks) { const l = await look.open(p.panel, p.subjectId); if (l) out.push(l); }
+        for (const p of picks) { const l = await look.open(p.panel, p.subjectId); out.push(...await orInstead(look, world, p, l)); }
         return out;
       };
       let panels = await open(read.picks);
@@ -309,12 +352,14 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
 
       if (gateway && !choices.length) {
         try {
-          const a = await askClaude(db, req.ctx, gateway, world, look, { message, history, context, at });
+          const a = await askClaude(db, req.ctx, gateway, world, look, { message, history, context, today });
           const checked = checkAskLines(a.out.lines, look.sources(), look.facts(), message);
           if (checked.dropped.length) req.log.info({ dropped: checked.dropped.map((d) => d.why) }, "ask: lines dropped");
           // Claude's answer stands when something it wrote survived the check, or when it needs to know which record.
           if (a.choices.length) { choices = a.choices; panels = []; by = "claude"; }
-          else if (checked.kept.length) { lines = checked.kept.slice(0, 5); panels = a.panels; by = "claude"; }
+          // An input panel speaks for itself: the headline says what to check, and a buyer's own words show beside it.
+          else if (a.panels.some((p) => isAskForm(p.panel))) { panels = a.panels; lines = panels[0]!.lines; by = "claude"; }
+          else if (checked.kept.length) { lines = checked.kept.slice(0, 5); panels = a.panels; if (panels[0]?.instead) lines = panels[0].lines; by = "claude"; }
           else if (a.panels.length) panels = a.panels;
         } catch (e) {
           if (!(e instanceof OutputError || e instanceof Anthropic.APIError)) throw e;
@@ -324,22 +369,22 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
       }
       if (by === "app" && !choices.length) {
         lines = panels[0]?.lines ?? [];
-        if (asksToChange(message)) lines = [line("I can't record or change things from here yet. Open the panel to do it yourself.", "note"), ...lines];
+        if (asksToChange(message) && !read.missing && !panels.some((p) => isAskForm(p.panel) || p.instead)) lines = [line("I can log what you heard, prepare a Buyer Confirm link, change a next step, close date or forecast category, and submit your forecast. Anything else, change in the CRM.", "note"), ...lines];
         if (read.missing && !(panels.length && !read.picks.length)) lines = [line(read.missing, "note"), ...lines];
         if (!panels.length && !lines.length) lines = [line("I can help with your deals, accounts, meetings and forecast. Try naming a deal, or ask about your day.", "note")];
       }
 
       const cited = [...new Set(lines.flatMap((l) => l.cites))].map((r) => look.evidence.get(r)!);
       const first = panels[0];
-      const dealId = panels.map((p) => (["evidence", "journey"].includes(p.panel) ? p.subjectId : p.panel === "meeting" ? world.meetings.find((m) => m.id === p.subjectId)?.dealId : null)).find(Boolean) ?? null;
+      const dealId = panels.map((p) => (["evidence", "journey", "log", "confirm", "update"].includes(p.panel) ? p.subjectId : p.panel === "meeting" ? world.meetings.find((m) => m.id === p.subjectId)?.dealId : null)).find(Boolean) ?? null;
       return {
         by, notice, headline: first?.headline ?? null, lines,
         sources: cited.map((e) => ({ ref: e.ref, id: e.id, dealId: e.dealId, question: questionLabel(e.question_key), status: e.source_type === "rep_entry" ? "claimed" : e.status, speaker: e.speaker,
           quote: e.quote, summary: e.summary, sourceType: e.source_type, at: e.occurred_at })),
-        panels: panels.map((p) => ({ panel: p.panel, id: p.subjectId, name: p.name, label: world.panels.find((x) => x.key === p.panel)!.label, headline: p.headline })),
+        panels: panels.map((p) => ({ panel: p.panel, id: p.subjectId, name: p.name, label: world.panels.find((x) => x.key === p.panel)!.label, headline: p.headline, fill: p.fill ?? null })),
         choices,
         next: nextPrompts(panels, world, dealId),
-        context: first ? { panel: first.panel, dealId, accountId: first.panel === "account" ? first.subjectId : world.deals.find((d) => d.id === dealId)?.accountId ?? null, meetingId: first.panel === "meeting" ? first.subjectId : null } : context,
+        context: first ? { panel: isAskForm(first.panel) ? (first.panel === "forecast_call" ? "forecast" : "evidence") : first.panel, dealId, accountId: first.panel === "account" ? first.subjectId : world.deals.find((d) => d.id === dealId)?.accountId ?? null, meetingId: first.panel === "meeting" ? first.subjectId : null } : context,
       };
     }),
   );
@@ -364,11 +409,25 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
     }));
 };
 
+/** A looked-up panel with its suggestions; or, when an input panel isn't the person's to use, the view that explains why. */
+async function orInstead(look: Lookup, world: World, p: Pick, l: Looked | null): Promise<Looked[]> {
+  if (l) return [{ ...l, fill: p.fill }];
+  if (!isAskForm(p.panel)) return [];
+  if (p.panel === "forecast_call") {
+    const f = await look.open("forecast", null);
+    return f ? [{ ...f, instead: true, lines: [line("Your call for this checkpoint is already in and locked.", "note"), ...f.lines] }] : [];
+  }
+  const deal = world.deals.find((d) => d.id === p.subjectId);
+  const e = deal && await look.open("evidence", deal.id);
+  return e ? [{ ...e, instead: true, lines: [line(deal!.closed ? `${deal!.name} is closed, so it can't be changed here.` : `Only the deal's owner, ${deal!.owner}, can do that.`, "note"), ...e.lines] }] : [];
+}
+
 function nextPrompts(panels: Looked[], world: World, dealId: string | null): string[] {
   const shown = new Set(panels.map((p) => p.panel));
   const deal = world.deals.find((d) => d.id === dealId);
   if (deal) {
     return [
+      ...(shown.has("log") && deal.mine ? [`Ask the buyer on ${deal.name} to confirm it`] : []),
       ...(shown.has("evidence") ? [] : [`Tell me about the evidence for ${deal.name}`]),
       ...(shown.has("journey") || deal.closed ? [] : [`Where does ${deal.name} stand in the buyer journey?`]),
       ...(shown.has("meeting") || !world.meetings.some((m) => m.dealId === deal.id) ? [] : [`Prepare me for the next ${deal.name} meeting`]),
@@ -381,7 +440,7 @@ function nextPrompts(panels: Looked[], world: World, dealId: string | null): str
 
 /** Asks Claude, looking up whatever panels it chose that weren't looked up yet and asking once more with those facts. */
 async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: AiGateway, world: World, look: Lookup,
-  t: { message: string; history: { role: "user" | "assistant"; text: string }[]; context: z.infer<typeof turn>["context"]; at: Date }) {
+  t: { message: string; history: { role: "user" | "assistant"; text: string }[]; context: z.infer<typeof turn>["context"]; today: string }) {
   const byRef = new Map<string, { kind: "deal" | "account" | "meeting"; id: string; name: string }>([
     ...world.deals.map((d) => [d.ref, { kind: "deal" as const, id: d.id, name: d.name }] as const),
     ...world.accounts.map((a) => [a.ref, { kind: "account" as const, id: a.id, name: a.name }] as const),
@@ -392,8 +451,8 @@ async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: 
   const open = world.deals.filter((d) => !d.closed).slice(0, 150);
   const closed = world.deals.filter((d) => d.closed);
   const deals = [...open, ...closed.filter((d) => named.has(d.id) || d.id === current?.id), ...closed.filter((d) => d.accountId && !named.has(d.id) && d.id !== current?.id).slice(0, 30)];
-  const ask = async () => (await gateway.run(db, ctx, askV1, {
-    request: t.message, conversation: t.history, user: { name: world.me.name, role: world.me.role }, today: day(t.at)!,
+  const ask = async () => (await gateway.run(db, ctx, askV2, {
+    request: t.message, conversation: t.history, user: { name: world.me.name, role: world.me.role }, today: `${t.today} (${new Date(`${t.today}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })})`,
     panels: world.panels, deals: deals.map((d) => ({ ...d })), accounts: world.accounts.slice(0, 200),
     meetings: world.meetings.map((m) => ({ ref: m.ref, title: m.name, at: m.at.toISOString().slice(0, 16), deal: world.deals.find((d) => d.id === m.dealId)?.ref ?? null })),
     current: current ? `${current.ref} (${current.name})` : null, facts: look.facts(),
@@ -412,20 +471,25 @@ async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: 
         subject = accountId ? { kind: "account", id: accountId, name: "" } : undefined;
       }
       if (def.subject && subject?.kind !== def.subject) continue;
-      const pick = { panel: def.key, subjectId: def.subject ? subject!.id : null };
+      const pick: Pick = { panel: def.key, subjectId: def.subject ? subject!.id : null };
+      if (isAskForm(def.key)) {
+        const on = world.deals.find((d) => d.id === pick.subjectId);
+        pick.fill = checkFill(def.key, p.fill, t.message, t.today, on ? matchPeople(t.message, on.people.map((name) => ({ name }))).map((x) => x.name) : []);
+      }
       if (!out.some((x) => x.panel === pick.panel && x.subjectId === pick.subjectId)) out.push(pick);
     }
     return out.slice(0, 3);
   };
   let out = await ask();
   let picks = picksOf(out);
-  if (picks.some((p) => !look.done.has(Lookup.key(p.panel, p.subjectId)))) {
+  // Input panels need no second look: what they open with comes from the prompt.
+  if (picks.some((p) => !isAskForm(p.panel) && !look.done.has(Lookup.key(p.panel, p.subjectId)))) {
     for (const p of picks) await look.open(p.panel, p.subjectId);
     out = await ask();
     picks = picksOf(out);
   }
   const panels: Looked[] = [];
-  for (const p of picks) { const l = await look.open(p.panel, p.subjectId); if (l) panels.push(l); }
+  for (const p of picks) { panels.push(...await orInstead(look, world, p, await look.open(p.panel, p.subjectId))); }
   const choices = out.choices.map((r) => byRef.get(r)).filter((x) => !!x).map((x) => choice(t.message, x.kind, x));
   return { out, panels, choices };
 }

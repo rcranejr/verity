@@ -1,15 +1,18 @@
+import type { AskFill } from "@verity/core";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type Category, type CockpitData, type CurrentForecast, type DealRoom, type DealSummary, type MeetingBriefData, type TeamForecast, type TodayData } from "../api";
+import { CallForm, ConfirmForm, LogForm, UpdateForm } from "./AskForms";
 import { BuyerJourney } from "./BuyerJourney";
 import { EvidenceItems } from "./EvidenceItems";
 import { Bar, Pill, shortDate, Skeleton } from "./ui";
 
-export interface OpenPanel { panel: "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals"; id: string | null; name: string | null; label: string; headline: string }
+export interface OpenPanel { panel: "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | "log" | "confirm" | "update" | "forecast_call"; id: string | null; name: string | null; label: string; headline: string; fill: AskFill | null }
 
 /** The live part of the app an answer opened. Each reads the same data as its full page and links to it. */
-export function AskPanel({ p, cited }: { p: OpenPanel; cited: string[] }) {
+export function AskPanel({ p, cited, done, onDone }: { p: OpenPanel; cited: string[]; done?: string; onDone: (message: string) => void }) {
+  const form = { id: p.id!, name: p.name ?? "", fill: p.fill ?? {}, done, onDone };
   switch (p.panel) {
     case "evidence": return <EvidencePanel id={p.id!} cited={cited} />;
     case "journey": return <><BuyerJourney dealId={p.id!} /><Link className="more" to={`/deals/${p.id}`}>Open the deal</Link></>;
@@ -19,6 +22,10 @@ export function AskPanel({ p, cited }: { p: OpenPanel; cited: string[] }) {
     case "team_forecast": return <TeamPanel />;
     case "today": return <TodayPanel />;
     case "deals": return <DealsPanel />;
+    case "log": return <LogForm {...form} />;
+    case "confirm": return <ConfirmForm {...form} />;
+    case "update": return <UpdateForm {...form} />;
+    case "forecast_call": return <CallForm {...form} />;
   }
 }
 
