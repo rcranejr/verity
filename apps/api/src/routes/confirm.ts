@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import type pg from "pg";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
-import { buyerEmailProblem, domainOfEmail, domainOfWebsite, FREE_MAIL, QUESTION_KEYS } from "@verity/core";
+import { agreesToAll, buyerEmailProblem, domainOfEmail, domainOfWebsite, emailLines, forBuyer, FREE_MAIL, QUESTION_KEYS } from "@verity/core";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { emailBuyer, type NotifyDeps } from "../notify.js";
@@ -27,27 +27,39 @@ const answerBody = z.object({
 });
 const codeBody = z.object({ code: z.string().trim().regex(/^\d{6}$/) });
 
+const cut = (s: string) => (s.length <= 500 ? s : `${s.slice(0, 497)}...`);
+
 /**
- * What the rep would ask the buyer to confirm: the latest claim on each question no buyer has
- * verified yet (a rep entry, or a line Claude read that the buyer didn't say outright). Rules, no AI.
+ * What still waits on the buyer: the latest claim on each question (a rep entry, or a line Claude read that the buyer
+ * didn't say outright) and everything else heard in that same conversation, unless the buyer has confirmed that question
+ * since. News on a question already confirmed counts: buyers change their minds. sentAt is set
+ * when the buyer has been asked about it since. Rules, no AI.
  */
-export async function confirmDraft(db: Db, dealId: string) {
-  const rows = (await db.query<{ question_key: string; summary: string; ask_id: string | null }>(
-    `SELECT DISTINCT ON (e.question_key) e.question_key, e.summary, k.id AS ask_id
-     FROM evidence e LEFT JOIN account_asks k ON k.evidence_id = e.id AND k.status = 'answered'
-     WHERE e.deal_id = $1 AND e.status = 'claimed' AND e.summary NOT LIKE '%Waiting for the buyer''s own words.'   -- a placeholder, nothing to confirm
-       AND NOT EXISTS (SELECT 1 FROM evidence v WHERE v.deal_id = e.deal_id AND v.question_key = e.question_key AND v.status = 'verified')
-     ORDER BY e.question_key, e.occurred_at DESC, e.created_at DESC`, [dealId])).rows;
+export async function openClaims(db: Db, dealId: string) {
+  const rows = (await db.query<{ question_key: string; summary: string; ask_id: string | null; sent_at: Date | null }>(
+    `SELECT question_key, summary, ask_id, sent_at FROM (
+       SELECT e.question_key, e.summary, k.id AS ask_id, e.occurred_at, e.created_at, rank() OVER (PARTITION BY e.question_key ORDER BY e.occurred_at DESC) AS n,
+         (SELECT max(r.created_at) FROM confirm_items i JOIN confirm_requests r ON r.id = i.request_id WHERE r.deal_id = e.deal_id AND i.question_key = e.question_key
+            AND i.answer IS NULL AND r.expires_at > now() AND r.created_at >= e.occurred_at) AS sent_at
+       FROM evidence e LEFT JOIN account_asks k ON k.evidence_id = e.id AND k.status = 'answered'
+       WHERE e.deal_id = $1 AND e.status = 'claimed' AND e.summary NOT LIKE '%Waiting for the buyer''s own words.'   -- a placeholder, nothing to confirm
+         AND NOT EXISTS (SELECT 1 FROM evidence v WHERE v.deal_id = e.deal_id AND v.question_key = e.question_key AND v.status = 'verified' AND v.occurred_at >= e.occurred_at)
+     ) x WHERE n = 1 ORDER BY occurred_at DESC, created_at`, [dealId])).rows;
+  const order = QUESTION_KEYS as string[];
+  return rows.sort((a, b) => order.indexOf(a.question_key) - order.indexOf(b.question_key))
+    .map((r) => ({ questionKey: r.question_key, askId: r.ask_id, statement: cut(forBuyer(r.summary)), sentAt: r.sent_at }));
+}
+
+/** What the rep would ask the buyer to confirm next. Anything already sent waits for their answer instead. */
+export async function confirmDraft(db: Db, dealId: string): Promise<{ questionKey: string | null; askId: string | null; statement: string }[]> {
+  const claims = (await openClaims(db, dealId)).filter((c) => !c.sentAt);
   // Replies the rep typed that aren't about one of the deal's questions: a trait of the account, or something seen in public.
   const asks = (await db.query<{ id: string; answer_text: string }>(
     `SELECT k.id, k.answer_text FROM account_asks k JOIN deals d ON d.account_id = k.account_id
      WHERE d.id = $1 AND k.user_id = d.owner_id AND k.status = 'answered' AND length(k.answer_text) >= 3 AND (k.move_key LIKE 'init:%' OR k.move_key LIKE 'trait:%')
      ORDER BY k.answered_at DESC LIMIT 5`, [dealId])).rows;
-  const order = QUESTION_KEYS as string[];
-  const cut = (s: string) => (s.length <= 500 ? s : `${s.slice(0, 497)}...`);
-  return [...rows.sort((a, b) => order.indexOf(a.question_key) - order.indexOf(b.question_key))
-    .map((r) => ({ questionKey: r.question_key as string | null, askId: r.ask_id, statement: cut(r.summary) })),
-    ...asks.map((k) => ({ questionKey: null, askId: k.id, statement: cut(k.answer_text) }))].slice(0, 10);
+  return [...claims.map(({ questionKey, askId, statement }) => ({ questionKey, askId, statement })),
+    ...asks.map((k) => ({ questionKey: null, askId: k.id, statement: cut(forBuyer(k.answer_text)) }))].slice(0, 10);
 }
 
 /** What an address has to match to stand for the buyer on this deal. */
@@ -56,6 +68,25 @@ async function emailRules(db: Db, dealId: string) {
     .map((u) => domainOfEmail(u.email)).filter((d): d is string => !!d && !FREE_MAIL.has(d)))];
   const site = (await db.query<{ website: string | null }>("SELECT a.website FROM deals d JOIN accounts a ON a.id = d.account_id WHERE d.id = $1", [dealId])).rows[0]?.website;
   return { ours, account: domainOfWebsite(site) };
+}
+
+/** The recap's subject, which a reply carries back. */
+export const RECAP_SUBJECT = "Did I get this right?";
+
+/**
+ * A buyer who answers the recap by email instead of the link. A plain yes, from the address it was sent to, confirms
+ * what was in it. Anything else is left to be read like any other email. Returns how many points it confirmed.
+ */
+export async function confirmFromReply(db: Db, msg: { subject: string; from: string; at: string; text: string }): Promise<number> {
+  if (!new RegExp(`^(re|aw|sv|antw)\\s*:.*${RECAP_SUBJECT.replace("?", "\\?")}`, "i").test(msg.subject.trim())) return 0;
+  if (!agreesToAll(emailLines(msg.text).join("\n"))) return 0;
+  const r = (await db.query<{ id: string; token: string; mail_key: string }>(
+    `SELECT id, token, mail_key FROM confirm_requests WHERE created_by = app_user_id() AND lower(buyer_email) = lower($1) AND emailed_at <= $2
+       AND completed_at IS NULL AND expires_at > now() ORDER BY emailed_at DESC LIMIT 1`, [msg.from, msg.at])).rows[0];
+  if (!r) return 0;
+  const items = (await db.query<{ id: string }>("SELECT id FROM confirm_items WHERE request_id = $1 AND answer IS NULL", [r.id])).rows;
+  const done = (await db.query("SELECT confirm_answer($1, $2::jsonb, NULL, $3) AS r", [r.token, JSON.stringify(items.map((i) => ({ id: i.id, answer: "confirmed" }))), r.mail_key])).rows[0]?.r;
+  return done?.confirmed ?? 0;
 }
 
 /** The rep's side: draft, send, see answers, withdraw. */
@@ -114,10 +145,12 @@ export const confirmRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =
       let emailed = false, emailProblem: string | null = null;
       if (x.emailIt && x.buyerEmail && notify) {
         const me = (await db.query<{ name: string; email: string }>("SELECT name, email FROM users WHERE id = app_user_id()")).rows[0]!;
+        // A reply can only count when Selverity can see it in the rep's own mailbox.
+        const reads = !!(await db.query("SELECT 1 FROM capture_connections WHERE user_id = app_user_id() AND provider IN ('google', 'microsoft') AND status = 'connected'")).rowCount;
         emailProblem = await emailBuyer(notify, {
-          to: x.buyerEmail, fromName: me.name, replyTo: me.email, subject: "Did I get this right?",
+          to: x.buyerEmail, fromName: me.name, replyTo: me.email, subject: RECAP_SUBJECT,
           lines: [`Hi ${x.buyerName.split(" ")[0]},`, x.intro || "Here's what I took away from our conversation. A quick yes, or a correction in your own words, keeps us working from the same facts.",
-            ...x.items.map((i) => `- ${i.statement}`), me.name],
+            ...x.items.map((i) => `- ${i.statement}`), ...(reads ? ["You can also reply \"yes\", or tell me what I got wrong."] : []), me.name],
           // After the #, so the key never reaches a server log.
           button: { label: "Confirm or correct this", url: `${notify.publicUrl.replace(/\/$/, "")}/c/${r.token}#k=${r.mail_key}` },
         });

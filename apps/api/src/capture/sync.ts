@@ -3,6 +3,7 @@ import { decryptTokens, encryptTokens } from "@verity/crm";
 import { domainOfEmail, domainOfWebsite, emailLines, FREE_MAIL, matchConversation, pickDeal, type MatchAccount } from "@verity/core";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
 import { extractAndStoreEvidence, type AiGateway } from "@verity/ai";
+import { confirmFromReply } from "../routes/confirm.js";
 import { importCall } from "../routes/calls.js";
 import { CaptureClient, type CaptureDeps, type CaptureProvider } from "./providers.js";
 
@@ -64,6 +65,8 @@ export async function syncCapture(db: Db, ctx: RequestContext, client: CaptureCl
         [ctx.tenantId, hit.dealId, msg.subject.slice(0, 300) || "(no subject)", msg.at, key])).rows[0];
       if (!ins) continue;
       stats.emails++;
+      const agreed = await confirmFromReply(db, msg);
+      if (agreed) { stats.evidence += agreed; continue; }
       // Only email the buyer wrote can carry buyer evidence.
       const fromBuyer = hit.buyers.includes(msg.from.toLowerCase());
       if (gateway && hit.dealId && fromBuyer) {

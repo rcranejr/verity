@@ -43,12 +43,15 @@ export function Ask() {
   // Cards in the newest answer that a typed "confirm" can save. An older card keeps its own button.
   const cards = useRef(new Map<string, Typed>());
   const [open, setOpen] = useState(0);
+  const waiting = () => { const say = [...cards.current.values()][0]?.say; return say ? `Type "${say}" to go ahead, or "cancel"` : `Type "confirm" to save, or "cancel"`; };
   const [hint, setHint] = useState<string | null>(null);
   const register = useCallback((key: string, t: Typed | null) => { if (t) cards.current.set(key, t); else cards.current.delete(key); setOpen(cards.current.size); }, []);
   /** "Confirm", "save it", "cancel": acts on the card on screen. Returns false when it's a new prompt after all. */
   const answerCard = (prompt: string) => {
     const r = replyInWords(prompt), all = [...cards.current.entries()], turn = turns.at(-1);
     if (!r || !all.length || !turn) return false;
+    const partly = all.find(([, c]) => c.cancel)?.[1].cancel;
+    if (r.kind === "no" && partly) { setHint(partly()); return true; }
     if (r.kind === "no") { set((t) => t.map((x) => (x.id === turn.id ? { ...x, dropped: [...(x.dropped ?? []), ...all.map(([k]) => k)] } : x))); setHint("Cancelled. Nothing was saved."); return true; }
     const fits = all.map(([, c]) => ({ c, fit: replyFits(r, c) })).filter((x) => x.fit !== "other");
     if (!fits.length) return false;
@@ -92,8 +95,9 @@ export function Ask() {
       ))}
       {hint && <p className="askhint" role="status">{hint}</p>}
       <form className="askbox" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-        <textarea ref={box} autoFocus rows={1} aria-label="Ask Selverity" value={text} maxLength={2000} placeholder={open ? `Type "${[...cards.current.values()][0]?.say ?? "confirm"}" to save, or "cancel"` : count ? "Ask or tell me something else" : "Ask about a deal, or tell me what a buyer said"}
+        <textarea ref={box} autoFocus rows={1} aria-label="Ask Selverity" value={text} maxLength={2000} placeholder={open ? waiting() : count ? "Ask or tell me something else" : "Ask about a deal, or tell me what a buyer said"}
           onChange={(e) => { setText(e.target.value); setHint(null); }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }} />
+        <Dictate onText={(t) => { setText((x) => `${x}${x && !x.endsWith(" ") ? " " : ""}${t}`); setHint(null); box.current?.focus(); }} onProblem={setHint} />
         <button aria-label="Send" disabled={!text.trim() || ask.isPending}><Icon name="send" /></button>
       </form>
       {!count && <div className="starters">{starters.data?.starters.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>}
@@ -102,10 +106,34 @@ export function Ask() {
   );
 }
 
+interface Heard { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>; resultIndex: number }
+interface Recognizer { continuous: boolean; interimResults: boolean; lang: string; onresult: (e: Heard) => void; onerror: (e: { error: string }) => void; onend: () => void; start: () => void; stop: () => void }
+/** Speak instead of typing, where the browser can turn speech into text. The words go in the box to check; nothing is sent. */
+function Dictate({ onText, onProblem }: { onText: (t: string) => void; onProblem: (m: string) => void }) {
+  const w = window as unknown as { SpeechRecognition?: new () => Recognizer; webkitSpeechRecognition?: new () => Recognizer };
+  const Speech = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  const [on, setOn] = useState(false);
+  const rec = useRef<Recognizer | null>(null);
+  const tell = useRef({ onText, onProblem });
+  tell.current = { onText, onProblem };
+  useEffect(() => () => rec.current?.stop(), []);
+  if (!Speech) return null;
+  const toggle = () => {
+    if (on) { rec.current?.stop(); return; }
+    const r = new Speech();
+    r.continuous = true; r.interimResults = false; r.lang = navigator.language || "en-US";
+    r.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i]!.isFinal) tell.current.onText(e.results[i]![0]!.transcript.trim()); };
+    r.onerror = (e) => { if (!["aborted", "no-speech"].includes(e.error)) tell.current.onProblem(e.error === "not-allowed" ? "Allow the microphone in your browser to dictate." : "Dictation stopped. You can type instead."); };
+    r.onend = () => setOn(false);
+    rec.current = r; r.start(); setOn(true);
+  };
+  return <button type="button" className={`mic${on ? " on" : ""}`} aria-label={on ? "Stop dictating" : "Dictate"} aria-pressed={on} title={on ? "Stop dictating" : "Dictate. Your browser turns the speech into text."} onClick={toggle}><Icon name="mic" /></button>;
+}
+
 function AnswerView({ a, newest, send, saved, dropped, register, onSaved }: { dropped: string[]; register: (key: string, t: Typed | null) => void; a: Answer; newest: boolean; send: (p: string, s?: Subject) => void; saved: Record<string, string>; onSaved: (key: string, message: string) => void }) {
   const cited = a.sources.map((s) => s.id);
   /** A card's "check this" goes once it's saved or cancelled. */
-  const only = a.panels[0]?.panel === "change" ? `change${a.panels[0].id}` : null;
+  const only = a.panels[0] && ["change", "log"].includes(a.panels[0].panel) ? `${a.panels[0].panel}${a.panels[0].id}` : null;
   const finished = !!only && (only in saved || dropped.includes(only));
   return (
     <>

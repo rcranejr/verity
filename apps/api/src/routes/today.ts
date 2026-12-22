@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { questionLabel, buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
 import { runwayFor, verifiedDays } from "../momentum.js";
 import type pg from "pg";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
@@ -9,6 +9,7 @@ import type { CrmConfig } from "./integrations.js";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { currentForecast, forecastContext } from "./forecast.js";
+import { openClaims } from "./confirm.js";
 
 const MEETING_MINUTES = 45;
 const kfmt = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
@@ -53,6 +54,8 @@ export async function briefFor(db: Db, dealId: string, now: Date) {
   return {
     deal: { id: deal.id, name: deal.name, stage: deal.stage, amount: Number(deal.amount), closeDate: deal.close_date, nextStep: deal.next_step, accountId: deal.account_id, truthScore: truth.score },
     ...brief,
+    // Heard from the buyer but never confirmed: the meeting is the easiest place to settle it.
+    toConfirm: (await openClaims(db, deal.id)).slice(0, 5).map((c) => ({ label: questionLabel(c.questionKey), statement: c.statement, sentAt: c.sentAt })),
     people: stakeholders.map((s) => ({ name: s.name, title: s.title, role: s.confirmed_role, visionConfirmed: s.vision_confirmed })),
     steps,
     lastHeard: ev.filter((e) => e.quote).slice(0, 3).map((e) => ({ quote: e.quote, speaker: e.speaker, at: e.occurred_at })),

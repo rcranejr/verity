@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { actionInWords, askActionsFor, askAction, askPanelsFor, asksToChange, pageInWords, replyInWords, whoMay, checkAskLines, checkFill, dayKey, DEFAULT_ASKS, fillFromWords, formInWords, isAskForm, matchPeople, effectiveFeatures, matchNamed, openGaps, panelsInWords, questionInWords, questionLabel,
   type ActionAccess, type AskActionKey, type AskFill, type AskLine, type AskPanelKey, type AskSource, type QuestionKey, type TruthQuestion } from "@verity/core";
-import { askV3, OutputError, type AiGateway, type AskOutput, type SourceRef } from "@verity/ai";
+import { askV4, OutputError, type AiGateway, type AskOutput, type SourceRef } from "@verity/ai";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { prepareChange, requestFor, type AskChange, type Env, type Scope } from "../askActions.js";
@@ -200,12 +200,14 @@ class Lookup {
         headline: b ? `Goal for ${m.name}: ${b.goal}` : `${m.name} isn't linked to a deal, so there's no brief yet.`,
         facts: b ? [
           `Deal: ${b.deal.name}, ${money(b.deal.amount)}. Next step on record: ${b.deal.nextStep ?? "none"}`,
+          `Heard but not confirmed by the buyer yet, to check with them: ${b.toConfirm.map((c) => c.statement).join(" | ") || "nothing"}`,
           `Questions to ask: ${b.questions.map((q) => `${q.label} "${q.ask}"`).join(" | ") || "none open"}`,
           `Risks: ${b.risks.join(" | ") || "none flagged"}`,
           `Buying team: ${b.people.map((p) => `${p.name}${p.title ? `, ${p.title}` : ""}`).join(" | ") || "none on record"}`,
           `What the buyer said last:\n${(await this.dealEvidence(m.dealId!)).filter((e) => e.quote).slice(0, 4).map((e) => `  ${e.ref} (${e.speaker ?? "no speaker"}, ${day(e.occurred_at)}): "${e.quote}"`).join("\n") || "  nothing yet"}`,
         ].join("\n") : "This meeting isn't linked to a deal.",
-        lines: (b?.questions ?? []).slice(0, 3).map((q) => line(`Ask: "${q.ask}"`, "gap")),
+        lines: [...(b?.toConfirm ?? []).slice(0, 2).map((c) => line(`Check with them: "${c.statement}"`, "gap")), ...(b?.questions ?? [])
+          .slice(0, 3).map((q) => line(`Ask: "${q.ask}"`, "gap"))],
       };
     }
     if (panel === "forecast") {
@@ -455,7 +457,7 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
         by, notice, headline: first?.headline ?? null, lines,
         sources: cited.map((e) => ({ ref: e.ref, id: e.id, dealId: e.dealId, question: questionLabel(e.question_key), status: e.source_type === "rep_entry" ? "claimed" : e.status, speaker: e.speaker,
           quote: e.quote, summary: e.summary, sourceType: e.source_type, at: e.occurred_at })),
-        panels: panels.map((p) => ({ panel: p.panel, id: p.subjectId, name: p.name, label: p.change?.label ?? world.panels.find((x) => x.key === p.panel)!.label, headline: p.headline, fill: p.fill ?? null, change: p.change ?? null })),
+        panels: panels.map((p) => ({ panel: p.panel, id: p.subjectId, name: p.name, label: p.change?.label ?? world.panels.find((x) => x.key === p.panel)!.label, headline: p.headline, fill: p.panel === "log" && p.fill && !world.deals.some((d) => d.id === p.subjectId && d.mine && !d.closed) ? { ...p.fill, closeDate: undefined } : p.fill ?? null, change: p.change ?? null })),
         go,
         choices,
         next: nextPrompts(panels, world, dealId),
@@ -548,7 +550,7 @@ async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: 
   const open = world.deals.filter((d) => !d.closed).slice(0, 150);
   const closed = world.deals.filter((d) => d.closed);
   const deals = [...open, ...closed.filter((d) => named.has(d.id) || d.id === current?.id), ...closed.filter((d) => d.accountId && !named.has(d.id) && d.id !== current?.id).slice(0, 30)];
-  const ask = async () => (await gateway.run(db, ctx, askV3, {
+  const ask = async () => (await gateway.run(db, ctx, askV4, {
     request: t.message, conversation: t.history, user: { name: world.me.name, role: world.me.role }, today: `${t.today} (${new Date(`${t.today}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })})`,
     panels: world.panels, changes: world.actions.map((k) => { const d = askAction(k)!; return { key: k, about: d.about, fills: [...(d.pick ? [`target (${d.pick.toLowerCase()}: the words that say which)`] : []), ...d.fields.map((f) => `${f.key}${f.options?.length && f.options.length <= 10 ? ` (${f.options.map(([v]) => v).join(", ")})` : f.type === "date" ? " (YYYY-MM-DD)" : f.type === "number" ? " (number)" : ""}`)].join(", ") }; }),
     deals: deals.map((d) => ({ ...d })), accounts: world.accounts.slice(0, 200),

@@ -997,7 +997,7 @@ describe("buyer confirm", () => {
     await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/entries`, headers: rep, payload: { questionKey: "why_now", summary: "They must be live before the April peak" } });
     const before = (await app.inject({ url: `/deals/${s.deals.rep1}/confirm`, headers: rep })).json();
     expect(before.canSend).toBe(true);
-    expect(before.draft).toContainEqual({ questionKey: "why_now", askId: null, statement: "They must be live before the April peak" });
+    expect(before.draft).toContainEqual({ questionKey: "why_now", askId: null, statement: "You must be live before the April peak" });
 
     // Only the owner sends; a peer can't, and can't see the deal's requests.
     const items = [{ questionKey: "why_now", statement: "You need to be live before the April peak" }, { questionKey: "decider", statement: "The COO signs off" }];
@@ -1114,7 +1114,10 @@ describe("capture: calendar, email and recorder", () => {
       { id: "ev3", summary: "Lunch", start: { dateTime: "2027-01-07T12:00:00Z" }, attendees: [{ email: "pal@gmail.com" }] },
       { id: "ev4", summary: "All day", start: { date: "2027-01-08" }, attendees: [{ email: "dana@ridge.test" }] },
     ] });
-    if (url.includes("/gmail/v1/users/me/messages?")) return ok({ messages: [{ id: "m1" }, { id: "m2" }] });
+    if (url.includes("/gmail/v1/users/me/messages?")) return ok({ messages: [{ id: "m1" }, { id: "m2" }, ...replies.map((_, i) => ({ id: `r${i}` }))] });
+    const reply = url.match(/messages\/r(\d+)/);
+    if (reply) { const m = replies[Number(reply[1])]!; return ok({ internalDate: String(Date.parse(m.at)), payload: { mimeType: "text/plain",
+      headers: [{ name: "From", value: m.from }, { name: "To", value: "rep1@example.com" }, { name: "Subject", value: "Re: Did I get this right?" }], body: { data: b64(m.text) } } }); }
     if (url.includes("/gmail/v1/users/me/messages/m1")) return ok({ internalDate: String(Date.parse("2027-01-05T10:00:00Z")), payload: {
       mimeType: "multipart/alternative", headers: [{ name: "From", value: "Dana Ortiz <dana@ridge.test>" }, { name: "To", value: "rep1@example.com" }, { name: "Subject", value: "Re: next steps" }],
       parts: [{ mimeType: "text/plain", body: { data: b64("Hi,\n\nThe CFO signs anything over $200K.\n\nOn Mon, Rep wrote:\n> Who signs?") } }] } });
@@ -1125,6 +1128,7 @@ describe("capture: calendar, email and recorder", () => {
   }) as unknown as typeof fetch;
   const deps = { tokenKey: KEY, publicUrl: "https://verity.test", providers: { google: { clientId: "cid", clientSecret: "cs" } }, fetch: fake };
   let ridgeDeal = "";
+  const replies: { from: string; at: string; text: string }[] = [];
 
   it("puts calendar meetings and buyer emails on the right deal, and reads the buyer's own words for evidence", async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -1164,6 +1168,54 @@ describe("capture: calendar, email and recorder", () => {
     expect(page.providers.find((p: { provider: string }) => p.provider === "google").connection).toMatchObject({ status: "connected", stats: { meetings: 0 } });
     expect((await app.inject({ url: "/capture", headers: await as("rep2") })).json().providers.every((p: { connection: unknown }) => p.connection === null)).toBe(true);
     expect((await app.inject({ method: "POST", url: "/capture/google/connect", headers: await as("rep1") })).statusCode).toBe(409);
+  });
+
+  it("saves an after-call note as points to confirm, and counts the buyer's emailed yes", async () => {
+    const rep = await as("rep1"), url = `/deals/${ridgeDeal}`;
+    const points = [{ questionKey: "process", summary: "Dana said legal starts Monday" }, { questionKey: "process", summary: "They need a PO first" }, { questionKey: "why_now", summary: "They must be live by April" }];
+    expect((await app.inject({ method: "POST", url: `${url}/note`, headers: await as("rep2"), payload: { points } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `${url}/note`, headers: rep, payload: { points: [] } })).statusCode).toBe(400);
+    // A clock that moves between points, as a real one does.
+    let tick = Date.parse("2027-01-05T11:00:00Z");
+    const live = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date(tick++) });
+    expect((await live.inject({ method: "POST", url: `${url}/note`, headers: rep, payload: { points, heardFrom: "Dana Ortiz" } })).json()).toEqual({ saved: 3, status: "claimed" });
+    const times = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query("SELECT DISTINCT occurred_at FROM evidence WHERE deal_id = $1 AND status = 'claimed'", [ridgeDeal])).rowCount);
+    expect(times).toBe(1);     // one conversation, one time
+    await live.close();
+
+    // Both points on one question are offered, worded for the buyer. The next meeting brings them up too.
+    const mail: { text: string }[] = [];
+    const at = new Date("2027-01-05T12:00:00Z");
+    const mailApp = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => at,
+      notify: { publicUrl: "https://app.test", email: { apiKey: "k", from: "hello@mail.test" }, fetch: (async (_u: string, o: { body: string }) => { mail.push(JSON.parse(o.body)); return new Response("{}"); }) as unknown as typeof fetch } });
+    const draft = (await mailApp.inject({ url: `${url}/confirm`, headers: rep })).json().draft as { questionKey: string; statement: string }[];
+    expect(draft.map((d) => d.statement)).toEqual(["Legal starts Monday", "You need a PO first", "You must be live by April"]);
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    const meeting = (await db.query("SELECT id FROM activities WHERE deal_id = $1 AND kind = 'meeting'", [ridgeDeal])).rows[0].id;
+    const brief = async () => (await mailApp.inject({ url: `/meetings/${meeting}/brief`, headers: rep })).json().brief.toConfirm;
+    expect(await brief()).toHaveLength(3);
+
+    // The database stamps answers with the real time, so the claims have to be older than that.
+    await db.query("UPDATE evidence SET occurred_at = '2026-01-05T11:00:00Z' WHERE deal_id = $1 AND status = 'claimed'", [ridgeDeal]);
+    expect((await mailApp.inject({ method: "POST", url: `${url}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", buyerEmail: "Dana@ridge.test", emailIt: true, items: draft } })).json().emailed).toBe(true);
+    expect(mail[0]!.text).toContain('reply "yes"');
+    // Sent, so it isn't offered again, and the brief says it's waiting.
+    expect((await mailApp.inject({ url: `${url}/confirm`, headers: rep })).json().draft).toEqual([]);
+    expect((await brief())[0].sentAt).toBeTruthy();
+    const sync = (n: string) => runCaptureSync(pool, deps, undefined, { tenantId: s.tenantA, userId: s.users.rep1, provider: "google" }, new Date(n));
+    const won = async () => (await db.query("SELECT quote, created_by FROM evidence WHERE deal_id = $1 AND status = 'verified' AND created_by = 'buyer'", [ridgeDeal])).rows;
+
+    // A yes from someone else, or a yes with a condition, confirms nothing.
+    replies.push({ from: "other@ridge.test", at: "2027-01-05T13:00:00Z", text: "Yes" }, { from: "dana@ridge.test", at: "2027-01-05T13:05:00Z", text: "Yes, but legal starts Tuesday" });
+    await sync("2027-01-05T14:00:00Z");
+    expect(await won()).toEqual([]);
+    replies.push({ from: "Dana Ortiz <dana@ridge.test>", at: "2027-01-05T15:00:00Z", text: "Yes, that's right.\n\nDana\n\nOn Tue, Rep wrote:\n> - Legal starts Monday, but..." });
+    expect((await sync("2027-01-05T16:00:00Z"))!.evidence).toBe(3);
+    expect((await won()).map((e) => e.quote).sort()).toEqual(["Legal starts Monday", "You must be live by April", "You need a PO first"]);
+    expect(await brief()).toEqual([]);
+    await db.end();
+    await mailApp.close();
   });
 
   it("takes transcripts from a recorder webhook, matched to the deal by the attendees", async () => {

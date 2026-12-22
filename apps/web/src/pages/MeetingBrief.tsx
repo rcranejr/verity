@@ -33,6 +33,19 @@ export function MeetingBrief() {
               <div style={{ fontSize: 19, fontWeight: 600, lineHeight: 1.4 }}>{b.goal}</div>
               {b.deal.nextStep && <div style={{ fontSize: 14, color: "#cbd5e1" }}>Next step on record: {b.deal.nextStep}</div>}
             </section>
+            {b.toConfirm.length > 0 && (
+              <section className="card">
+                <div className="card-head"><h2>Check these with them</h2><span className="note">You heard these, and the buyer hasn&rsquo;t confirmed them yet</span></div>
+                {b.toConfirm.map((x, i) => (
+                  <div key={i} style={{ padding: "10px 0", borderTop: i ? "1px solid var(--line)" : undefined }}>
+                    <div className="lbl">{x.label}</div>
+                    <div style={{ fontSize: 16, lineHeight: 1.5, marginTop: 4 }}>&ldquo;{x.statement}&rdquo;</div>
+                    {x.sentAt && <div className="note">Sent to them {shortDate(x.sentAt)}, no answer yet</div>}
+                  </div>
+                ))}
+                <Link to={`/deals/${b.deal.id}`} className="note" style={{ color: "var(--accent)" }}>Or ask them to confirm by email</Link>
+              </section>
+            )}
             <section className="card">
               <div className="card-head"><h2>Questions to ask</h2><span className="note">From your playbook, for the gaps the buyer hasn't confirmed</span></div>
               {b.questions.length === 0 ? <div className="note">Every Deal Proof question is buyer-confirmed. Confirm the close plan and the date.</div> :

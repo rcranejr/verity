@@ -54,6 +54,8 @@ const TELL: Case[] = [
   ["Log that Halcyon wants to be live by April", "log", "Halcyon Parts"],
   ["Marcus told me the board meets in January", "log", "Ridgeline Logistics"],
   ["Note for Kestrel: their CFO signs everything over 50k", "log", "Kestrel Retail"],
+  ["Just got off the phone with Dana. Legal starts Monday and budget is now 120k", "log", "Ridgeline Logistics", { points: 2, buyerName: "Dana Ortiz" }],
+  ["Spoke to Marcus, they need to be live by April and he signs anything over 200k", "log", "Ridgeline Logistics", { points: 2 }],
   ["Ask Dana to confirm the legal timeline", "confirm", "Ridgeline Logistics", { buyerName: "Dana Ortiz" }],
   ["Prepare a Buyer Confirm for Halcyon", "confirm", "Halcyon Parts"],
   ["Move Ridgeline to best case", "update", "Ridgeline Logistics", { category: "best_case" }],
@@ -141,7 +143,11 @@ for (const [email, cases] of [["jordan@demo.verity", [...REP, ...TELL, ...NONE]]
     const opened = got?.panel === "change" ? `change:${got.id}` : got?.panel ?? null;
     if (opened !== panel) problems.push(`opened ${opened ?? "nothing"}, expected ${panel ?? "nothing"}`);
     if (subject && got && got.name !== subject) problems.push(`opened ${got.name}, expected ${subject}`);
-    for (const [k, v] of Object.entries(fill ?? {})) if ((got?.change?.values ?? got?.fill)?.[k] !== v) problems.push(`filled ${k} with ${JSON.stringify((got?.change?.values ?? got?.fill)?.[k])}, expected ${JSON.stringify(v)}`);
+    for (const [k, v] of Object.entries(fill ?? {})) {
+      const x = (got?.change?.values ?? got?.fill)?.[k];
+      // A list is checked by how many things are in it.
+      if ((Array.isArray(x) ? x.length : x) !== v) problems.push(`filled ${k} with ${JSON.stringify(x)}, expected ${JSON.stringify(v)}`);
+    }
     if (!a.lines.length && !a.headline) problems.push("empty answer");
     if (a.lines.some((l) => l.kind === "buyer" && !l.cites.length)) problems.push("a buyer line without a citation");
     total++; if (problems.length) failed++;

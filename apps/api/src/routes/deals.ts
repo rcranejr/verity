@@ -128,6 +128,24 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
 
   /** A rep's own entry. Saved as "claimed" until a buyer source backs it up. */
   const repEntry = z.object({ questionKey: z.enum(QUESTION_KEYS as [string, ...string[]]), summary: z.string().min(3).max(2000) });
+  /** One conversation, several things heard. They share a time, so they stay together on the next Buyer Confirm. */
+  const repNote = z.object({ points: z.array(repEntry).min(1).max(8), heardFrom: z.string().trim().max(120).nullable().optional() });
+  app.post<{ Params: { id: string } }>("/deals/:id/note", (req, reply) =>
+    inContext(req, async (db) => {
+      const body = repNote.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: "Say what you heard, and what each part answers", details: body.error.issues });
+      const deal = (await db.query("SELECT id FROM deals WHERE id::text = $1", [req.params.id])).rows[0];
+      if (!deal) return reply.code(404).send({ error: "Deal not found" });
+      const at = now();
+      for (const x of body.data.points) await db.query(
+        `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, summary, occurred_at, created_by, created_at)
+         VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,$7,'user',clock_timestamp())`,
+        [req.ctx.tenantId, deal.id, x.questionKey, `user:${req.ctx.userId}`, body.data.heardFrom || null, x.summary, at]);
+      await audit(db, req.ctx, { actorType: "user", action: "evidence.rep_note", entityType: "deal", entityId: deal.id, details: { points: body.data.points.length } });
+      return reply.code(201).send({ saved: body.data.points.length, status: "claimed" });
+    }),
+  );
+
   app.post<{ Params: { id: string } }>("/deals/:id/entries", (req, reply) =>
     inContext(req, async (db) => {
       const body = repEntry.safeParse(req.body);

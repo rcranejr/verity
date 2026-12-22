@@ -425,6 +425,9 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .askbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15, 42, 74, .14); }
 .askbox textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; background: transparent; font: inherit; font-size: 17px; line-height: 1.5; padding: 9px 10px; field-sizing: content; max-height: 180px; box-shadow: none; }
 .askbox button { flex-shrink: 0; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: var(--accent); color: var(--lime); }
+.askbox button.mic { background: transparent; color: var(--accent); }
+.askbox button.mic:hover { background: var(--line); }
+.askbox button.mic.on { background: #fee2e2; color: #b91c1c; }
 .askbox button:disabled { background: var(--line); color: var(--muted); }
 .ask.talking .askbox { position: sticky; bottom: 18px; margin-top: auto; z-index: 5; }
 .ask .startover { align-self: center; }
@@ -437,6 +440,11 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .askform { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
 .askform .btn { align-self: flex-start; min-height: 44px; }
 .askform .field input, .askform .field select, .askform .field textarea { width: 100%; min-width: 0; box-sizing: border-box; font-size: 16px; }
+.notepoint { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 220px); gap: 12px; align-items: start; }
+.notepoint > input { margin-top: 14px; }
+.notecheck { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; }
+.askpanel .success + .card { margin-top: 14px; }
+@media (max-width: 640px) { .notepoint { grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; } .notepoint > .field:last-child { grid-column: 2; } }
 .askform .field .note { font-weight: 400; }
 .askpicks { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .askpicks legend { padding: 0; margin-bottom: 6px; font-size: 14px; font-weight: 500; }
@@ -484,3 +492,5 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 @media (max-width: 980px) { .vcols { grid-template-columns: minmax(0, 1fr); } }
 .vibe .chatin + .note { margin-top: 8px; }
 .vaccess { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -169,6 +169,8 @@ export interface MeetingBriefData {
     people: { name: string; title: string | null; role: PlanRole | null; visionConfirmed: boolean }[];
     steps: { text: string; owner_name: string | null; committed: boolean }[];
     lastHeard: { quote: string; speaker: string | null; at: string }[];
+    /** Heard, but the buyer hasn't confirmed it. sentAt: when they were asked. */
+    toConfirm: { label: string; statement: string; sentAt: string | null }[];
   };
 }
 export interface FollowUpData { id: string; deal_id: string; deal_name: string; mine: boolean; meeting_title: string; subject: string; body: string; next_steps: { text: string; owner: string; due: string | null }[]; status: "draft" | "sent" | "dismissed"; created_at: string }

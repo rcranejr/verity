@@ -18,7 +18,7 @@ type Line = { questionKey: string | null; askId: string | null; statement: strin
  * Buyer Confirm on the Deal Room: send the buyer "here's what we heard", see what they confirmed or corrected.
  * Each answer lands as buyer evidence, so a claim turns verified in the buyer's own words.
  */
-export function BuyerConfirmCard({ dealId, onAnswered, startWith, onSent }: { dealId: string; onAnswered: () => void; startWith?: { name: string }; onSent?: () => void }) {
+export function BuyerConfirmCard({ dealId, onAnswered, startWith, recap, onSent, onCancel }: { /** Straight after a note: only the recap to send, not what was sent before. */ recap?: boolean; onCancel?: () => void; dealId: string; onAnswered: () => void; startWith?: { name: string }; onSent?: () => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["confirm", dealId], queryFn: () => api<Data>(`/deals/${dealId}/confirm`) });
   const [form, setForm] = useState<{ name: string; title: string; email: string; emailIt: boolean; lines: Line[] } | null>(null);
@@ -47,20 +47,20 @@ export function BuyerConfirmCard({ dealId, onAnswered, startWith, onSent }: { de
   const ready = form?.lines.filter((l) => l.on && l.statement.trim().length >= 3).length ?? 0;
   const needsEmail = !!form && !!q.data?.canCheck && !form.email.trim();
   const button = form?.emailIt && q.data?.canCheck ? "Email it to them" : "Create link";
-  useTyped(form ? { button, missing: !form.name.trim() ? "Add the buyer's name first" : needsEmail ? "Add the buyer's work email first" : !ready ? "Keep at least one thing to confirm" : null, busy: send.isPending, submit: () => send.mutate() } : null);
+  useTyped(form ? { button, say: button === "Create link" ? null : "send", missing: !form.name.trim() ? "Add the buyer's name first" : needsEmail ? "Add the buyer's work email first" : !ready ? "Keep at least one thing to confirm" : null, busy: send.isPending, submit: () => send.mutate(), ...(recap ? { cancel: () => { setForm(null); onCancel?.(); return "The recap wasn't sent. Your note is saved."; } } : {}) } : null);
   if (!q.data) return null;
   const { canSend, canCheck, people, draft, requests } = q.data;
-  if (!canSend && !requests.length) return null;
+  if (!canSend && (recap || !requests.length)) return null;
   const setLine = (i: number, l: Partial<Line>) => setForm((f) => f && { ...f, lines: f.lines.map((x, j) => (j === i ? { ...x, ...l } : x)) });
   const copy = (text: string) => { void navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); };
 
   return (
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} aria-label="Buyer Confirm">
-      <h2>Buyer Confirm</h2>
+      <h2>{recap ? "Send them a recap to confirm" : "Buyer Confirm"}</h2>
       <div className="note">Send the buyer what you heard. Each line they confirm, or correct in their own words, becomes buyer-confirmed evidence.</div>
       {canSend && !canCheck && <div className="note" style={{ color: "#92400e" }}>Email isn't set up yet, so Selverity can't check who answered. Answers are saved &ldquo;To confirm&rdquo; until it is.</div>}
 
-      {canSend && !form && (
+      {canSend && !form && !recap && (
         <button className="btn primary" onClick={() => start()}>
           {draft.length ? `Ask the buyer to confirm ${draft.length} thing${draft.length === 1 ? "" : "s"}` : "Ask the buyer to confirm"}
         </button>
@@ -107,12 +107,12 @@ export function BuyerConfirmCard({ dealId, onAnswered, startWith, onSent }: { de
           {send.error && <div className="error">{(send.error as Error).message}</div>}
           <div style={{ display: "flex", gap: 8 }}>
             <button className="btn primary" disabled={!form.name.trim() || needsEmail || !ready || send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : `${button} (${ready})`}</button>
-            <button className="btn" onClick={() => setForm(null)}>Cancel</button>
+            <button className="btn" onClick={() => { setForm(null); onCancel?.(); }}>{recap ? "Not now" : "Cancel"}</button>
           </div>
         </div>
       )}
 
-      {requests.map((r) => {
+      {!recap && requests.map((r) => {
         const answered = r.items.filter((i) => i.answer).length;
         const status = r.completedAt ? `answered ${shortDate(r.completedAt)}${r.checked ? "" : ", not checked"}` : r.expired ? "withdrawn or expired" : r.openedAt ? `opened ${shortDate(r.openedAt)}, ${answered} of ${r.items.length} answered` : r.emailedAt ? `emailed ${shortDate(r.emailedAt)}, not opened yet` : "not opened yet";
         return (
