@@ -98,7 +98,7 @@ BEGIN
     IF i.question_key IS NOT NULL AND checked THEN
       INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
         VALUES (r.tenant_id, r.deal_id, i.question_key, 'verified', 'buyer_action', 'confirm:' || i.id || CASE WHEN fixed THEN ':corrected' ELSE ':confirmed' END,
-                who, words, CASE WHEN fixed THEN left('Corrected by the buyer. We had: ' || i.statement, 1000) ELSE 'Confirmed by the buyer on a Buyer Confirm link' END,
+                who, words, CASE WHEN fixed THEN left('Corrected by the buyer. We had: ' || i.statement, 1000) ELSE 'Confirmed by the buyer through Buyer Confirm' END,
                 now(), 'buyer') RETURNING id INTO ev;
     ELSIF i.question_key IS NOT NULL THEN
       INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, summary, occurred_at, created_by)
