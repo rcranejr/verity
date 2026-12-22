@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askPanelsFor, asksToChange, checkAskLines, matchNamed, numbersIn, panelsInWords, questionInWords, type AskSource } from "../src/index.js";
+import { askPanelsFor, asksToChange, checkAskLines, checkFill, dateInWords, fillFromWords, formInWords, matchPeople, matchNamed, numbersIn, panelsInWords, questionInWords, type AskSource } from "../src/index.js";
 
 const deals = [
   { id: "1", name: "Ridgeline Logistics" }, { id: "2", name: "Halcyon Parts" }, { id: "3", name: "Halcyon Energy" },
@@ -68,5 +68,43 @@ describe("checking an answer against its evidence", () => {
   it("reads numbers the same however they're written", () => {
     expect(numbersIn("$180K and 180,000 and $1.2M")).toEqual([180000, 180000, 1200000]);
     expect(why("It's a $180K deal.", "note")).toBe("note");
+  });
+});
+
+describe("reading input", () => {
+  const today = "2026-12-22"; // a Tuesday
+  it("tells telling from asking", () => {
+    expect(formInWords("Dana said legal starts Monday")).toBe("log");
+    expect(formInWords("What did Dana say about legal?")).toBeNull();
+    expect(formInWords("Has Dana confirmed the budget?")).toBeNull();
+    expect(formInWords("Show me what the buyer confirmed")).toBeNull();
+    expect(formInWords("Ask Dana to confirm the timeline")).toBe("confirm");
+    expect(formInWords("Push Ridgeline to January 15")).toBe("update");
+    expect(formInWords("Submit my forecast at 437k")).toBe("forecast_call");
+    expect(formInWords("Is Ridgeline a commit?")).toBeNull();
+  });
+  it("finds people by name without mistaking ordinary words for them", () => {
+    const people = [{ name: "Dana Ortiz" }, { name: "Will Smith" }];
+    expect(matchPeople("Dana said yes", people).map((p) => p.name)).toEqual(["Dana Ortiz"]);
+    expect(matchPeople("Will I hit quota?", people)).toEqual([]);
+  });
+  it("works out dates from today", () => {
+    expect(dateInWords("next Monday", today)).toBe("2026-12-28");
+    expect(dateInWords("January 15", today)).toBe("2027-01-15");
+    expect(dateInWords("1/15/27", today)).toBe("2027-01-15");
+    expect(dateInWords("end of the month", today)).toBe("2026-12-31");
+    expect(dateInWords("February 30", today)).toBeNull();
+    expect(dateInWords("soon", today)).toBeNull();
+  });
+  it("fills forms from the words", () => {
+    expect(fillFromWords("log", "Log that legal starts Monday", today, [])).toEqual({ questionKey: "process", summary: "Legal starts Monday" });
+    expect(fillFromWords("update", "Set the next step on Ridgeline to send redlines by January 15", today, [])).toEqual({ nextStep: "Send redlines by January 15" });
+    expect(fillFromWords("forecast_call", "Submit my forecast, worst 310k, commit $437,000 and best 1.2m", today, [])).toEqual({ worst: 310000, commit: 437000, best: 1200000 });
+  });
+  it("never lets Claude fill in a number, date, key or name the person didn't give", () => {
+    expect(checkFill("forecast_call", { worst: 100000, commit: 437000, best: 900000 }, "Submit my forecast at 437k", today, [])).toEqual({ commit: 437000 });
+    expect(checkFill("log", { questionKey: "nope", summary: "They have $90,000 to spend" }, "Dana said there is budget", today, [])).toEqual({ summary: "Dana said there is budget" });
+    expect(checkFill("update", { closeDate: "2020-01-01", category: "won" }, "Move Ridgeline", today, [])).toEqual({});
+    expect(checkFill("confirm", { buyerName: "Someone Else" }, "Ask Dana to confirm", today, ["Dana Ortiz"])).toEqual({ buyerName: "Dana Ortiz" });
   });
 });

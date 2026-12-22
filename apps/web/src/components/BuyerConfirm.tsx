@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QUESTIONS } from "@verity/core";
 import { api, QUESTION_LABELS } from "../api";
@@ -16,7 +16,7 @@ type Line = { questionKey: string; statement: string; on: boolean };
  * Buyer Confirm on the Deal Room: send the buyer "here's what we heard", see what they confirmed or corrected.
  * Each answer lands as buyer evidence, so a claim turns verified in the buyer's own words.
  */
-export function BuyerConfirmCard({ dealId, onAnswered }: { dealId: string; onAnswered: () => void }) {
+export function BuyerConfirmCard({ dealId, onAnswered, startWith, onSent }: { dealId: string; onAnswered: () => void; startWith?: { name: string }; onSent?: () => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["confirm", dealId], queryFn: () => api<Data>(`/deals/${dealId}/confirm`) });
   const [form, setForm] = useState<{ name: string; title: string; email: string; lines: Line[] } | null>(null);
@@ -28,13 +28,20 @@ export function BuyerConfirmCard({ dealId, onAnswered }: { dealId: string; onAns
       buyerName: form!.name, buyerTitle: form!.title || null, buyerEmail: form!.email || null,
       items: form!.lines.filter((l) => l.on && l.statement.trim().length >= 3).map(({ questionKey, statement }) => ({ questionKey, statement: statement.trim() })),
     }) }),
-    onSuccess: (r) => { setSent(`${window.location.origin}${r.link}`); setForm(null); refresh(); },
+    onSuccess: (r) => { setSent(`${window.location.origin}${r.link}`); setForm(null); refresh(); onSent?.(); },
   });
   const withdraw = useMutation({ mutationFn: (id: string) => api(`/confirm/${id}/withdraw`, { method: "POST", body: "{}" }), onSuccess: refresh });
+  const start = (name = "") => {
+    const draft = q.data?.draft ?? [];
+    setSent(null);
+    setForm({ name, title: "", email: "", lines: (draft.length ? draft : [{ questionKey: "why_change", statement: "" }]).map((d) => ({ ...d, on: true })) });
+  };
+  // Opened from Ask: the form is open from the start, once.
+  const started = useRef(false);
+  useEffect(() => { if (startWith && q.data?.canSend && !started.current) { started.current = true; start(startWith.name); } });
   if (!q.data) return null;
   const { canSend, draft, requests } = q.data;
   if (!canSend && !requests.length) return null;
-  const start = () => { setSent(null); setForm({ name: "", title: "", email: "", lines: (draft.length ? draft : [{ questionKey: "why_change", statement: "" }]).map((d) => ({ ...d, on: true })) }); };
   const setLine = (i: number, l: Partial<Line>) => setForm((f) => f && { ...f, lines: f.lines.map((x, j) => (j === i ? { ...x, ...l } : x)) });
   const chosen = form?.lines.filter((l) => l.on && l.statement.trim().length >= 3).length ?? 0;
   const copy = (text: string) => { void navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); };
@@ -45,7 +52,7 @@ export function BuyerConfirmCard({ dealId, onAnswered }: { dealId: string; onAns
       <div className="note">Send the buyer what you heard. Each line they confirm, or correct in their own words, becomes buyer-confirmed evidence.</div>
 
       {canSend && !form && (
-        <button className="btn primary" onClick={start}>
+        <button className="btn primary" onClick={() => start()}>
           {draft.length ? `Ask the buyer to confirm ${draft.length} thing${draft.length === 1 ? "" : "s"}` : "Ask the buyer to confirm"}
         </button>
       )}

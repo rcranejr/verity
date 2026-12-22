@@ -1,11 +1,11 @@
 /**
- * Fifty real sales questions against the demo company: did Ask open the right panel for the right record, and does
+ * Real sales prompts against the demo company: did Ask open the right panel for the right record, and does
  * every sentence about a buyer cite evidence? Run it against a server with demo sign-in:
  *   ASK_URL=http://localhost:3100/api pnpm --filter @verity/api exec tsx eval/ask.ts
  * Set ASK_ACCESS_CODE when the server needs one. With Claude connected it scores Claude; without, the built-in answers.
  */
 const URL_ = process.env.ASK_URL ?? "http://localhost:3100/api";
-type Case = [prompt: string, panel: string | null, subject?: string];
+type Case = [prompt: string, panel: string | null, subject?: string, fill?: Record<string, unknown>];
 const REP: Case[] = [
   ["Tell me about the evidence for Ridgeline", "evidence", "Ridgeline Logistics"],
   ["What do we know about Halcyon?", "evidence", "Halcyon Parts"],
@@ -48,6 +48,19 @@ const REP: Case[] = [
   ["What deals are slipping?", "deals"],
   ["List my open deals", "deals"],
 ];
+/** Things people tell it. Nothing saves here: each only opens a form, filled in. */
+const TELL: Case[] = [
+  ["Dana said legal starts Monday", "log", "Ridgeline Logistics", { questionKey: "process", summary: "Dana said legal starts Monday" }],
+  ["Log that Halcyon wants to be live by April", "log", "Halcyon Parts"],
+  ["Marcus told me the board meets in January", "log", "Ridgeline Logistics"],
+  ["Note for Kestrel: their CFO signs everything over 50k", "log", "Kestrel Retail"],
+  ["Ask Dana to confirm the legal timeline", "confirm", "Ridgeline Logistics", { buyerName: "Dana Ortiz" }],
+  ["Prepare a Buyer Confirm for Halcyon", "confirm", "Halcyon Parts"],
+  ["Move Ridgeline to best case", "update", "Ridgeline Logistics", { category: "best_case" }],
+  ["Change the Halcyon close date to 2027-01-29", "update", "Halcyon Parts", { closeDate: "2027-01-29" }],
+  ["Set the next step on Ridgeline to send the redlines to Dana", "update", "Ridgeline Logistics", { nextStep: "Send the redlines to Dana" }],
+  ["Submit my forecast: worst 310k, commit 437k, best 560k", "forecast_call", undefined, { worst: 310000, commit: 437000, best: 560000 }],
+];
 const LEAD: Case[] = [
   ["Where is the team forecast ahead of the evidence?", "team_forecast"],
   ["How is the team tracking to quota?", "team_forecast"],
@@ -58,21 +71,22 @@ const LEAD: Case[] = [
 ];
 const NONE: Case[] = [["What's the weather in Boston?", null], ["Tell me about the evidence for Acme Rockets", null], ["Write me a poem", null], ["asdf", null]];
 
-type Answer = { by: string; headline: string | null; lines: { text: string; kind: string; cites: string[] }[]; panels: { panel: string; name: string | null }[]; choices: unknown[] };
+type Answer = { by: string; headline: string | null; lines: { text: string; kind: string; cites: string[] }[]; panels: { panel: string; name: string | null; fill: Record<string, unknown> | null }[]; choices: unknown[] };
 async function call<T>(path: string, body: unknown, token?: string): Promise<T> {
   const r = await fetch(URL_ + path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`${path} ${r.status}: ${await r.text()}`);
   return r.json() as Promise<T>;
 }
 let failed = 0, total = 0;
-for (const [email, cases] of [["jordan@demo.verity", [...REP, ...NONE]], ["alex@demo.verity", LEAD]] as const) {
+for (const [email, cases] of [["jordan@demo.verity", [...REP, ...TELL, ...NONE]], ["alex@demo.verity", LEAD]] as const) {
   const { token } = await call<{ token: string }>("/dev/sign-in", { email, org: "demo", accessCode: process.env.ASK_ACCESS_CODE });
-  for (const [message, panel, subject] of cases) {
+  for (const [message, panel, subject, fill] of cases) {
     const a = await call<Answer>("/ask", { message, tz: "America/New_York" }, token);
     const problems: string[] = [];
     const got = a.panels[0];
     if ((got?.panel ?? null) !== panel) problems.push(`opened ${got?.panel ?? "nothing"}, expected ${panel ?? "nothing"}`);
     if (subject && got && got.name !== subject) problems.push(`opened ${got.name}, expected ${subject}`);
+    for (const [k, v] of Object.entries(fill ?? {})) if (got?.fill?.[k] !== v) problems.push(`filled ${k} with ${JSON.stringify(got?.fill?.[k])}, expected ${JSON.stringify(v)}`);
     if (!a.lines.length && !a.headline) problems.push("empty answer");
     if (a.lines.some((l) => l.kind === "buyer" && !l.cites.length)) problems.push("a buyer line without a citation");
     total++; if (problems.length) failed++;

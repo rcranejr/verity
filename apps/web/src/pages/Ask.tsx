@@ -11,7 +11,7 @@ interface Answer {
   by: "claude" | "app"; notice: string | null; headline: string | null; lines: { text: string; kind: "buyer" | "to_confirm" | "gap" | "note"; cites: string[] }[];
   sources: Source[]; panels: OpenPanel[]; choices: Choice[]; next: string[]; context: Subject;
 }
-interface Turn { id: number; prompt: string; answer?: Answer; error?: string }
+interface Turn { id: number; prompt: string; answer?: Answer; error?: string; /** What an input panel saved, by panel, so it never saves twice. */ saved?: Record<string, string> }
 /** The conversation lives with the signed-in session: it survives a trip to another page and is cleared on sign-out. */
 const THREAD = ["ask", "thread"];
 
@@ -57,14 +57,14 @@ export function Ask() {
         <section key={t.id} className="turn" ref={i === count - 1 ? last : undefined} aria-label={t.prompt}>
           <h2 className="prompt">{t.prompt}</h2>
           <div aria-live="polite">
-            {t.answer ? <AnswerView a={t.answer} newest={i === count - 1} send={send} />
+            {t.answer ? <AnswerView a={t.answer} newest={i === count - 1} send={send} saved={t.saved ?? {}} onSaved={(k, m) => set((all) => all.map((x) => (x.id === t.id ? { ...x, saved: { ...x.saved, [k]: m } } : x)))} />
               : t.error ? <div className="error">{t.error}</div>
               : <div className="thinking"><Icon name="spark" size={16} />Checking the evidence…</div>}
           </div>
         </section>
       ))}
       <form className="askbox" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-        <textarea ref={box} autoFocus rows={1} aria-label="Ask Selverity" value={text} maxLength={2000} placeholder={count ? "Ask a follow-up" : "Ask about a deal, an account, a meeting or your forecast"}
+        <textarea ref={box} autoFocus rows={1} aria-label="Ask Selverity" value={text} maxLength={2000} placeholder={count ? "Ask or tell me something else" : "Ask about a deal, or tell me what a buyer said"}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }} />
         <button aria-label="Send" disabled={!text.trim() || ask.isPending}><Icon name="send" /></button>
       </form>
@@ -74,7 +74,7 @@ export function Ask() {
   );
 }
 
-function AnswerView({ a, newest, send }: { a: Answer; newest: boolean; send: (p: string, s?: Subject) => void }) {
+function AnswerView({ a, newest, send, saved, onSaved }: { a: Answer; newest: boolean; send: (p: string, s?: Subject) => void; saved: Record<string, string>; onSaved: (key: string, message: string) => void }) {
   const cited = a.sources.map((s) => s.id);
   return (
     <>
@@ -100,7 +100,7 @@ function AnswerView({ a, newest, send }: { a: Answer; newest: boolean; send: (p:
       {a.panels.map((p, i) => (
         <div key={`${p.panel}${p.id}`} className="askpanel">
           {i > 0 && <p className="headline">{p.headline}</p>}
-          <AskPanel p={p} cited={cited} />
+          <AskPanel p={p} cited={cited} done={saved[`${p.panel}${p.id}`]} onDone={(m) => onSaved(`${p.panel}${p.id}`, m)} />
         </div>
       ))}
       {newest && a.next.length > 0 && <div className="starters">{a.next.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>}

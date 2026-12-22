@@ -74,6 +74,9 @@ async function recordClaim(db: Db, ctx: RequestContext, dealId: string, key: Que
     [ctx.tenantId, dealId, key, `user:${ctx.userId}`, summary, at]);
 }
 
+const basics = z.object({
+  nextStep: z.string().trim().min(3).max(500).optional(), closeDate: z.string().date().optional(), category: z.enum(["commit", "best_case", "pipeline", "omit"]).optional(),
+}).refine((x) => Object.values(x).some((v) => v !== undefined));
 const decide = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
 const draftEdit = z.object({ subject: z.string().min(1).max(200).optional(), body: z.string().min(1).max(20_000).optional(), status: z.enum(["draft", "sent", "dismissed"]).optional() });
 
@@ -226,6 +229,38 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
       return { meeting: { id: m.id, title: m.subject, at: m.occurred_at }, brief: await briefFor(db, m.deal_id, now()) };
     }),
   );
+
+  /**
+   * The owner changes their open deal's next step, close date or forecast category. The first two also go to the CRM,
+   * recorded the same way as an approved update.
+   */
+  app.put<{ Params: { id: string } }>("/deals/:id/basics", async (req, reply) => {
+    const result = await inContext(req, async (db) => {
+      const b = basics.safeParse(req.body);
+      if (!b.success || !z.string().uuid().safeParse(req.params.id).success) return reply.code(400).send({ error: "Choose at least one thing to change" });
+      const deal = (await db.query<{ id: string; next_step: string | null; close_date: string | null; rep_category: string | null }>(
+        "SELECT id, next_step, close_date::text AS close_date, rep_category FROM deals WHERE id = $1 AND owner_id = app_user_id() AND NOT is_closed FOR UPDATE", [req.params.id])).rows[0];
+      if (!deal) return reply.code(404).send({ error: "Open deal not found, or it isn't yours" });
+      const changed: string[] = [];
+      for (const [field, value, was] of [["next_step", b.data.nextStep, deal.next_step], ["close_date", b.data.closeDate, deal.close_date]] as const) {
+        if (value === undefined || value === was) continue;
+        await db.query(`UPDATE deals SET ${field} = $1, updated_at = now() WHERE id = $2`, [value, deal.id]);
+        await db.query(
+          `INSERT INTO crm_update_proposals (tenant_id, deal_id, field, current_value, proposed_value, reason, source_ref, quote, status, decided_by, decided_at)
+           VALUES ($1, $2, $3, $4, $5, 'Changed by the deal owner in Selverity', $6, '', 'approved', app_user_id(), now())`,
+          [req.ctx.tenantId, deal.id, field, was, value, `user:${req.ctx.userId}`]);
+        changed.push(field);
+      }
+      if (b.data.category && b.data.category !== deal.rep_category) {
+        await db.query("UPDATE deals SET rep_category = $1 WHERE id = $2", [b.data.category, deal.id]);
+        changed.push("category");
+      }
+      if (changed.length) await audit(db, req.ctx, { actorType: "user", action: "deal.update", entityType: "deal", entityId: deal.id, details: { changed } });
+      return { changed };
+    });
+    if (result && "changed" in result && result.changed.some((c) => c !== "category")) void writeBackNow(pool!, crm, req.ctx).catch((e) => req.log.error(e));
+    return result;
+  });
 
   /** Approve CRM updates: the deal changes in Selverity now, and the CRM sync writes it back. Only the deal's owner can approve. */
   app.post("/crm-updates/approve", async (req, reply) => {
