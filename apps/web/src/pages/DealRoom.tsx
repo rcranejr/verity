@@ -143,8 +143,10 @@ export function DealRoom({ me }: { me: Me }) {
             )}
             {truth.questions.map((q) => {
               const items = evidence.filter((e) => e.question_key === q.key);
+              // Evidence is newest first. A rep's update never outranks the buyer, so show that it's in and what it waits for.
+              const waiting = q.status === "at_risk" && items[0]?.source_type === "rep_entry";
               return (
-                <div key={q.key} style={{ display: "grid", gridTemplateColumns: "200px minmax(0,1fr) 112px", gap: 18, padding: "16px 0", borderTop: "1px solid var(--line-soft)" }}>
+                <div key={q.key} className="knowrow" style={{ padding: "16px 0", borderTop: "1px solid var(--line-soft)" }}>
                   <div>
                     <div style={{ fontWeight: 600 }}>{lens === "Deal Proof" ? QUESTION_LABELS[q.key] : labels[q.key]}</div>
                     {lens !== "Deal Proof" && <div className="note">{QUESTION_LABELS[q.key]}</div>}
@@ -152,7 +154,7 @@ export function DealRoom({ me }: { me: Me }) {
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                     <EvidenceItems items={items} />
                   </div>
-                  <div><Pill kind={q.status}>{STATUS_LABELS[q.status]}</Pill></div>
+                  <div><Pill kind={q.status}>{STATUS_LABELS[q.status]}</Pill>{waiting && <div className="note" style={{ marginTop: 6 }}>Newer note saved. Waiting for the buyer to confirm it.</div>}</div>
                 </div>
               );
             })}

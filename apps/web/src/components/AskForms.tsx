@@ -42,10 +42,11 @@ function NoteForm({ id, name, fill, onDone }: FormProps) {
   const set = (i: number, x: Partial<Point>) => setPoints((all) => all.map((y, j) => (j === i ? { ...y, ...x } : y)));
   const save = useMutation({
     mutationFn: async () => {
-      await api(`/deals/${id}/note`, { method: "POST", body: JSON.stringify({ heardFrom: fill.buyerName ?? null, points: kept.map((x) => ({ questionKey: x.question, summary: x.summary.trim() })) }) });
-      if (!newDate || !moveDate) return "";
+      const { atRisk } = await api<{ atRisk: { questionKey: string; speaker: string | null; said: string }[] }>(`/deals/${id}/note`, { method: "POST", body: JSON.stringify({ heardFrom: fill.buyerName ?? null, points: kept.map((x) => ({ questionKey: x.question, summary: x.summary.trim() })) }) });
+      const why = atRisk.map((r) => `. ${kept.length === 1 ? "That question" : `"${QUESTION_LABELS[r.questionKey]}"`} still shows At risk, because ${r.speaker ?? "the buyer"} last said "${r.said.replace(/[.\s]+$/, "")}". It changes when the buyer confirms your update`).join("");
+      if (!newDate || !moveDate) return why;
       // The note is saved by now, so a refused date is reported beside it and not as a failure of the note.
-      return api(`/deals/${id}/basics`, { method: "PUT", body: JSON.stringify({ closeDate: newDate }) }).then(() => `, and moved the close date to ${shortDate(newDate)}`, (e: Error) => `. The close date didn't change: ${e.message}`);
+      return api(`/deals/${id}/basics`, { method: "PUT", body: JSON.stringify({ closeDate: newDate }) }).then(() => `, and moved the close date to ${shortDate(newDate)}${why}`, (e: Error) => `${why}. The close date didn't change: ${e.message}`);
     },
     onSuccess: (also) => { onDone(`Saved ${kept.length > 1 ? `${kept.length} points ` : ""}on ${name} as "To confirm"${kept.length === 1 ? `, under "${QUESTION_LABELS[kept[0]!.question]}"` : ""}${also}`); void refresh(); },
   });
