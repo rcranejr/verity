@@ -14,7 +14,7 @@ const MEETING_MINUTES = 45;
 const kfmt = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
 const FIELD_LABELS: Record<string, string> = { close_date: "Close date", stage: "Stage", amount: "Amount", next_step: "Next step" };
 
-const validZone = (tz: string | undefined) => {
+export const validZone = (tz: string | undefined) => {
   if (!tz) return "UTC";
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return tz; } catch { return "UTC"; }
 };
@@ -26,7 +26,7 @@ async function planStatusByAccount(db: Db, accountIds: string[]) {
 }
 
 /** Builds the brief for one meeting: goal, people, questions to ask, risks. */
-async function briefFor(db: Db, dealId: string, now: Date) {
+export async function briefFor(db: Db, dealId: string, now: Date) {
   const deal = (await db.query<{ id: string; name: string; stage: string; amount: string; account_id: string | null; close_date: Date | null; next_step: string | null }>(
     "SELECT id, name, stage, amount, account_id, close_date, next_step FROM deals WHERE id = $1", [dealId])).rows[0];
   if (!deal) return null;

@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, session, type Me } from "./api";
 import { Shell } from "./components/Shell";
 import { SignIn } from "./pages/SignIn";
+import { Ask } from "./pages/Ask";
 import { Deals } from "./pages/Deals";
 import { DealRoom } from "./pages/DealRoom";
 import { Forecast } from "./pages/Forecast";
@@ -66,7 +67,7 @@ function SignedInApp() {
   return (
     <Shell me={me.data} onSignOut={signOut}>
       <Routes>
-        <Route path="/" element={<Navigate to={{ rep: "/today", se: "/se", csm: "/csm", cco: "/today", cro: "/today", manager: "/today", vp: "/today", revops: "/today", admin: "/today" }[me.data.role as string] ?? "/deals"} replace />} />
+        <Route path="/" element={<Ask />} />
         <Route path="/deals" element={<Deals />} />
         <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
         <Route path="/forecast" element={<Forecast />} />

@@ -1,0 +1,431 @@
+import type { FastifyPluginAsync } from "fastify";
+import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { askPanelsFor, asksToChange, checkAskLines, DEFAULT_ASKS, effectiveFeatures, matchNamed, openGaps, panelsInWords, questionInWords, questionLabel,
+  type AskLine, type AskPanelKey, type AskSource, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { askV1, OutputError, type AiGateway, type AskOutput, type SourceRef } from "@verity/ai";
+import type { Db } from "@verity/db";
+import type { InContext } from "../app.js";
+import { loadWeights, truthForDeals } from "../dealTruth.js";
+import { buildCockpit } from "./cockpit.js";
+import { dealGates } from "./deals.js";
+import { currentForecast, forecastContext } from "./forecast.js";
+import { teamForecast, TeamForecastError } from "./teamForecast.js";
+import { briefFor, todayFor, validZone } from "./today.js";
+
+const id = z.string().uuid().nullable().optional();
+const turn = z.object({
+  message: z.string().trim().min(1).max(2000),
+  history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(4000) })).max(20).default([]),
+  /** What the last answer was about, so a follow-up keeps its subject. */
+  context: z.object({ panel: z.string().max(40).nullable().optional(), dealId: id, accountId: id, meetingId: id }).default({}),
+  tz: z.string().max(60).optional(),
+});
+
+const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+const day = (d: Date | string | null) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const CATEGORY: Record<string, string> = { closed: "Closed", commit: "Commit", best_case: "Best case", pipeline: "Pipeline", omit: "Omit" };
+
+interface Deal { id: string; ref: string; name: string; accountId: string | null; account: string | null; owner: string; amount: number; stage: string; closes: string | null; closed: boolean; score: number }
+interface Meeting { id: string; ref: string; name: string; at: Date; dealId: string | null }
+interface EvidenceRow { id: string; question_key: QuestionKey; status: AskSource["status"]; source_type: string; source_ref: string; speaker: string | null; quote: string | null; summary: string; occurred_at: Date }
+/** One panel, looked up: the headline the app writes, facts for Claude, and the answer the app gives on its own. */
+interface Looked { panel: AskPanelKey; subjectId: string | null; name: string | null; headline: string; facts: string; lines: AskLine[] }
+
+/** Everything the person may see that a prompt could be about. Row-level security decides what's in it. */
+async function loadWorld(db: Db, at: Date) {
+  const me = (await db.query<{ name: string; role: string }>("SELECT name, role FROM users WHERE id = app_user_id()")).rows[0]!;
+  const plan = (await db.query<{ plan: string }>("SELECT plan FROM tenants WHERE id = app_tenant_id()")).rows[0]?.plan ?? "starter";
+  const overrides = Object.fromEntries((await db.query<{ feature: string; enabled: boolean }>("SELECT feature, enabled FROM tenant_feature_overrides")).rows.map((r) => [r.feature, r.enabled]));
+  const rows = (await db.query<{ id: string; name: string; account_id: string | null; account: string | null; owner: string; amount: string; stage: string; close_date: Date | null; is_closed: boolean }>(
+    `SELECT d.id, d.name, d.account_id, a.name AS account, u.name AS owner, d.amount, d.stage, d.close_date, d.is_closed
+     FROM deals d JOIN users u ON u.id = d.owner_id LEFT JOIN accounts a ON a.id = d.account_id ORDER BY d.is_closed, d.amount DESC, d.name`)).rows;
+  const truth = await truthForDeals(db, rows.filter((r) => !r.is_closed).map((r) => r.id), await loadWeights(db), at);
+  const deals: Deal[] = rows.map((r, i) => ({ id: r.id, ref: `D${i + 1}`, name: r.name, accountId: r.account_id, account: r.account, owner: r.owner,
+    amount: Number(r.amount), stage: r.stage, closes: day(r.close_date), closed: r.is_closed, score: truth.get(r.id)?.score ?? 0 }));
+  const accounts = (await db.query<{ id: string; name: string }>("SELECT id, name FROM accounts ORDER BY name")).rows.map((a, i) => ({ ...a, ref: `A${i + 1}` }));
+  const meetings: Meeting[] = (await db.query<{ id: string; subject: string | null; occurred_at: Date; deal_id: string | null }>(
+    `SELECT id, subject, occurred_at, deal_id FROM activities WHERE kind = 'meeting' AND owner_id = app_user_id() AND occurred_at >= $1 AND occurred_at < $2 ORDER BY occurred_at LIMIT 40`,
+    [new Date(at.getTime() - 12 * 3_600_000), new Date(at.getTime() + 21 * 86_400_000)])).rows
+    .map((m, i) => ({ id: m.id, ref: `M${i + 1}`, name: m.subject ?? "Meeting", at: m.occurred_at, dealId: m.deal_id }));
+  return { me, panels: askPanelsFor(me.role, effectiveFeatures(plan, overrides)), deals, accounts, meetings };
+}
+type World = Awaited<ReturnType<typeof loadWorld>>;
+
+/** Looks panels up once each, and keeps every piece of evidence seen so answers can be checked against it. */
+class Lookup {
+  readonly done = new Map<string, Looked>();
+  readonly evidence = new Map<string, EvidenceRow & { ref: string; dealId: string }>();
+  private byDeal = new Map<string, string[]>();
+  constructor(private db: Db, private userId: string, private at: Date, private tz: string, private world: World, private question: QuestionKey | null) {}
+
+  static key = (panel: string, subjectId: string | null) => `${panel}:${subjectId ?? ""}`;
+
+  async open(panel: AskPanelKey, subjectId: string | null): Promise<Looked | null> {
+    const key = Lookup.key(panel, subjectId);
+    const have = this.done.get(key);
+    if (have) return have;
+    const r = await this.load(panel, subjectId);
+    if (!r) return null;
+    const looked = { panel, subjectId, ...r };
+    this.done.set(key, looked);
+    return looked;
+  }
+
+  sources(): Map<string, AskSource> {
+    return new Map([...this.evidence.values()].map((e) => [e.ref, { status: e.status, speaker: e.speaker, quote: e.quote, summary: e.summary, repEntry: e.source_type === "rep_entry" }]));
+  }
+  facts() { return [...this.done.values()].map((l) => `[${l.panel}${l.name ? ` · ${l.name}` : ""}]\nHeadline shown above your lines: ${l.headline}\n${l.facts}`).join("\n\n"); }
+  refs(): SourceRef[] { return [...this.evidence.values()].map((e) => ({ dealId: e.dealId, ref: `evidence:${e.id}` })); }
+
+  /** A deal's evidence, newest first, each piece with a short ref to cite. */
+  private async dealEvidence(dealId: string) {
+    if (!this.byDeal.has(dealId)) {
+      const rows = (await this.db.query<EvidenceRow>(
+        `SELECT id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at FROM evidence WHERE deal_id = $1 ORDER BY occurred_at DESC LIMIT 60`, [dealId])).rows;
+      this.byDeal.set(dealId, rows.map((r) => {
+        const ref = `E${this.evidence.size + 1}`;
+        this.evidence.set(ref, { ...r, ref, dealId });
+        return ref;
+      }));
+    }
+    return this.byDeal.get(dealId)!.map((r) => this.evidence.get(r)!);
+  }
+
+  private async load(panel: AskPanelKey, subjectId: string | null): Promise<Omit<Looked, "panel" | "subjectId"> | null> {
+    const { db, at, world } = this;
+    const deal = world.deals.find((d) => d.id === subjectId);
+    if (panel === "evidence") {
+      if (!deal) return null;
+      const ev = await this.dealEvidence(deal.id);
+      const truth = (await truthForDeals(db, [deal.id], await loadWeights(db), at)).get(deal.id)!;
+      const n = (s: string) => truth.questions.filter((q) => q.status === s).length;
+      const gaps = openGaps(truth.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status, value: q.value })) as TruthQuestion[]);
+      const rest = [[n("at_risk"), "at risk"], [n("claimed"), "to confirm"], [n("missing"), "missing"]].filter(([c]) => c).map(([c, t]) => `${c} ${t}`).join(", ");
+      return {
+        name: deal.name,
+        headline: `${deal.name}: the buyer has confirmed ${n("verified")} of ${truth.questions.length} questions${rest ? `, with ${rest}` : ""}. Proof score ${truth.score}.`,
+        facts: [
+          `${deal.name}, ${money(deal.amount)}, ${deal.stage.replace("_", " ")}, closes ${deal.closes ?? "no date"}, owner ${deal.owner}`,
+          ...truth.questions.map((q) => {
+            const items = ev.filter((e) => e.question_key === q.key).slice(0, 5).map((e) =>
+              `  ${e.ref} (${e.source_type === "rep_entry" ? "entered by the seller, to confirm" : e.status === "contradicted" ? "the buyer contradicts the seller" : e.status === "verified" ? "confirmed by the buyer" : "to confirm"}; ${e.speaker ?? "no speaker"}; ${day(e.occurred_at)}): ${e.summary}${e.quote ? ` Quote: "${e.quote}"` : ""}`);
+            return `${questionLabel(q.key)} Status: ${{ verified: "confirmed", claimed: "to confirm", missing: "missing, no evidence", at_risk: "at risk" }[q.status]}.${q.status === "verified" ? "" : ` Suggested question: "${DEFAULT_ASKS[q.key as QuestionKey]}"`}${items.length ? `\n${items.join("\n")}` : ""}`;
+          }),
+        ].join("\n"),
+        lines: evidenceLines(ev, truth.questions, gaps, this.question),
+      };
+    }
+    if (panel === "journey") {
+      if (!deal) return null;
+      const g = await dealGates(db, deal.id, at);
+      if (!g) return null;
+      const now = g.gates[g.current - 1];
+      return {
+        name: deal.name,
+        headline: now ? `${deal.name} is at gate ${g.current} of ${g.gates.length}: ${now.label}.` : `${deal.name} has cleared every gate.`,
+        facts: [...g.gates.map((x, i) => `Gate ${i + 1} ${x.label}: ${x.cleared ? "cleared" : `not cleared. Missing: ${x.missing.join("; ")}`}`), ...(g.stageGap ? [g.stageGap] : [])].join("\n"),
+        lines: [...(now?.missing ?? []).slice(0, 3).map((m) => line(`To clear it: ${m}`, "gap")), ...(g.stageGap ? [line(g.stageGap, "note")] : [])],
+      };
+    }
+    if (panel === "account") {
+      const c = subjectId ? await buildCockpit(db, subjectId, at) : null;
+      if (!c) return null;
+      const people = c.cockpit.levels.flatMap((l) => l.people.map((p) => `${p.name}${p.title ? `, ${p.title}` : ""} (${l.level}${p.contacted ? "" : ", not contacted yet"})`));
+      return {
+        name: c.account.name,
+        headline: `${c.account.name}: ${plural(c.openDeals, "open deal")} worth ${money(c.openAmount)}. Account evidence ${c.cockpit.truth}.`,
+        facts: [
+          `Story so far: ${c.cockpit.chapters.map((x) => `${x.title} ${x.pct}: ${x.line}`).join(" | ")}`,
+          `Biggest gaps: ${c.cockpit.gaps.map((g) => `${g.title} (${g.stake})`).join(" | ") || "none"}`,
+          `People: ${people.join(" | ") || "none on record"}`,
+          `Room to grow: ${c.whiteSpace.cells.filter((x) => x.status === "open").map((x) => `${x.product} in ${x.unit}, ${money(x.amount)}`).join(" | ") || "none on record"}`,
+          `Their initiatives: ${c.initiatives.map((x) => `${x.title} (${x.status})`).join(" | ") || "none on record"}`,
+        ].join("\n"),
+        lines: c.cockpit.gaps.slice(0, 3).map((g) => line(`Gap: ${g.title}`, "gap")),
+      };
+    }
+    if (panel === "meeting") {
+      const m = world.meetings.find((x) => x.id === subjectId);
+      if (!m) return null;
+      const b = m.dealId ? await briefFor(db, m.dealId, at) : null;
+      if (m.dealId) await this.dealEvidence(m.dealId);
+      return {
+        name: m.name,
+        headline: b ? `Goal for ${m.name}: ${b.goal}` : `${m.name} isn't linked to a deal, so there's no brief yet.`,
+        facts: b ? [
+          `Deal: ${b.deal.name}, ${money(b.deal.amount)}. Next step on record: ${b.deal.nextStep ?? "none"}`,
+          `Questions to ask: ${b.questions.map((q) => `${q.label} "${q.ask}"`).join(" | ") || "none open"}`,
+          `Risks: ${b.risks.join(" | ") || "none flagged"}`,
+          `Buying team: ${b.people.map((p) => `${p.name}${p.title ? `, ${p.title}` : ""}`).join(" | ") || "none on record"}`,
+          `What the buyer said last:\n${(await this.dealEvidence(m.dealId!)).filter((e) => e.quote).slice(0, 4).map((e) => `  ${e.ref} (${e.speaker ?? "no speaker"}, ${day(e.occurred_at)}): "${e.quote}"`).join("\n") || "  nothing yet"}`,
+        ].join("\n") : "This meeting isn't linked to a deal.",
+        lines: (b?.questions ?? []).slice(0, 3).map((q) => line(`Ask: "${q.ask}"`, "gap")),
+      };
+    }
+    if (panel === "forecast") {
+      const f = await currentForecast(db, at);
+      const c = await forecastContext(db, this.userId, f, at);
+      const call = f.deals.filter((d) => d.repCategory === "commit" || (d.isClosed && d.isWon)).reduce((a, d) => a + d.amount, 0);
+      const thin = f.deals.filter((d) => d.repCategory === "commit" && !d.isClosed && d.evidenceCategory !== "commit").sort((a, b) => b.amount - a.amount);
+      return {
+        name: null,
+        headline: `Your Commit adds up to ${money(call)}, and buyer evidence backs ${money(f.evidence.commit)}.${c.quota ? ` Quota is ${money(c.quota)}, with ${money(c.closedWon)} closed.` : ""}`,
+        facts: [`Quarter: Q${f.quarter.quarter} ${f.quarter.fiscalYear}, checkpoint week ${f.checkpoint}`,
+          `CRM view: worst ${money(f.crm.worst)}, commit ${money(f.crm.commit)}, best ${money(f.crm.best)}`,
+          `Evidence view: worst ${money(f.evidence.worst)}, commit ${money(f.evidence.commit)}, best ${money(f.evidence.best)}`,
+          ...f.deals.filter((d) => !d.isClosed).map((d) => `${d.name}: ${money(d.amount)}, rep call ${CATEGORY[d.repCategory ?? ""] ?? "not set"}, evidence supports ${CATEGORY[d.evidenceCategory]}, proof score ${d.truthScore}`)].join("\n"),
+        lines: thin.slice(0, 4).map((d) => line(`${d.name} (${money(d.amount)}) is in your Commit. The evidence supports ${CATEGORY[d.evidenceCategory]} so far.`, "gap")),
+      };
+    }
+    if (panel === "team_forecast") {
+      try {
+        const t = await teamForecast(db, this.userId, undefined, at);
+        return {
+          name: null,
+          headline: `The team's latest calls add up to ${money(t.totals.teamCommitTotal)}, and buyer evidence backs ${money(t.totals.evidence.commit)}.${t.totals.quota ? ` Quota is ${money(t.totals.quota)}, with ${money(t.totals.closedWon)} closed.` : ""}`,
+          facts: [...t.reports.map((r) => `${r.user.name}: ${r.call ? `called ${money(r.call.commit)}` : r.latestCall ? `last called ${money(r.latestCall.commit)}, not in yet for this checkpoint` : "no call yet"}, evidence backs ${money(r.evidence.commit)}, closed ${money(r.closedWon)}, quota ${r.quota === null ? "not set" : money(r.quota)}`),
+            ...t.atRisk.slice(0, 15).map((d) => `In Commit without enough evidence: ${d.name}, ${money(d.amount)}, owner ${d.ownerName}, evidence supports ${CATEGORY[d.evidenceCategory]}, proof score ${d.truthScore}`)].join("\n"),
+          lines: t.atRisk.slice(0, 4).map((d) => line(`${d.name} (${money(d.amount)}, ${d.ownerName}) is in Commit. The evidence supports ${CATEGORY[d.evidenceCategory]} so far.`, "gap")),
+        };
+      } catch (e) { if (e instanceof TeamForecastError) return null; throw e; }
+    }
+    if (panel === "today") {
+      const t = await todayFor(db, this.userId, at, this.tz);
+      const open = t.actions.filter((a) => !a.done);
+      return {
+        name: null,
+        headline: `${open.length ? `You have ${plural(open.length, "move")} to make` : "Your moves are done"}${t.meetings.length ? ` and ${plural(t.meetings.length, "meeting")}` : ""} today.`,
+        facts: [...open.map((a, i) => `Move ${i + 1}: ${a.title} (${a.context}). ${a.detail}`),
+          ...t.meetings.map((m) => `Meeting: ${m.title}. Goal: ${m.goal ?? "none"}`),
+          `${plural(t.crmUpdates.length, "CRM update")} to approve, ${plural(t.followUps.length, "recap draft")} to send`].join("\n"),
+        lines: open.map((a) => line(`${a.title} (${a.context})`, "note")),
+      };
+    }
+    const open = world.deals.filter((d) => !d.closed);
+    const weak = [...open].sort((a, b) => a.score - b.score || b.amount - a.amount);
+    return {
+      name: null,
+      headline: `You can see ${plural(open.length, "open deal")} worth ${money(open.reduce((a, d) => a + d.amount, 0))}.`,
+      facts: open.slice(0, 60).map((d) => `${d.name}: ${money(d.amount)}, ${d.stage.replace("_", " ")}, closes ${d.closes ?? "no date"}, owner ${d.owner}, proof score ${d.score}`).join("\n"),
+      lines: weak.slice(0, 3).map((d) => line(`${d.name} (${money(d.amount)}) has a proof score of ${d.score}.`, "gap")),
+    };
+  }
+}
+
+const line = (text: string, kind: AskLine["kind"], cites: string[] = []): AskLine => ({ text, kind, cites });
+
+/** The answer from evidence alone, written by rules: contradictions, then what's confirmed, then the gap to close first. */
+function evidenceLines(ev: (EvidenceRow & { ref: string })[], questions: { key: string; status: string }[], gaps: TruthQuestion[], about: QuestionKey | null): AskLine[] {
+  const quoted = (e: EvidenceRow) => (e.quote ? `"${e.quote}"` : e.summary);
+  const out: AskLine[] = [];
+  const buyer = ev.filter((e) => e.source_type !== "rep_entry" && (!about || e.question_key === about));
+  for (const q of questions.filter((x) => (about ? x.key === about : x.status === "at_risk"))) {
+    const says = buyer.find((e) => e.question_key === q.key && e.status === "contradicted");
+    if (says) out.push(line(`${questionLabel(q.key)} (at risk) ${says.speaker ?? "The buyer"}: ${quoted(says)}`, "buyer", [says.ref]));
+  }
+  const seen = new Set<string>();
+  for (const e of buyer.filter((x) => x.status === "verified")) {
+    if (seen.has(e.question_key) || out.length >= (about ? 3 : 4)) continue;
+    if (!about) seen.add(e.question_key);
+    out.push(line(`${questionLabel(e.question_key)} ${e.speaker ?? "The buyer"}: ${quoted(e)}`, "buyer", [e.ref]));
+  }
+  const typed = about && !out.length ? ev.find((e) => e.question_key === about && e.source_type === "rep_entry") : undefined;
+  if (typed) out.push(line(`${questionLabel(typed.question_key)} ${typed.summary} The buyer hasn't confirmed this yet.`, "to_confirm", [typed.ref]));
+  const gap = about ? gaps.find((g) => g.key === about) : gaps.find((g) => g.status === "missing") ?? gaps[0];
+  if (gap) out.push(line(`${gap.status === "missing" ? "No evidence yet" : "Still open"}: ${questionLabel(gap.key)} Ask: "${DEFAULT_ASKS[gap.key]}"`, "gap"));
+  return out;
+}
+
+type Pick = { panel: AskPanelKey; subjectId: string | null };
+/** A record to choose when a name fits several. Its id goes back as the subject, so two records with one name still resolve. */
+type Choice = { label: string; prompt: string; dealId: string | null; accountId: string | null; meetingId: string | null };
+const choice = (message: string, kind: "deal" | "account" | "meeting", r: { id: string; name: string }): Choice => ({ label: r.name, prompt: `${message.slice(0, 200)} (${r.name})`,
+  dealId: kind === "deal" ? r.id : null, accountId: kind === "account" ? r.id : null, meetingId: kind === "meeting" ? r.id : null });
+
+/** What a prompt asks for, read from its words alone: used to look facts up before asking Claude, and to answer without it. */
+function readPrompt(message: string, world: World, context: z.infer<typeof turn>["context"]): { picks: Pick[]; choices: Choice[]; missing: string | null } {
+  const has = (k: string | null | undefined): k is AskPanelKey => world.panels.some((p) => p.key === k);
+  const asked = panelsInWords(message).map((k) => (k === "forecast" && !has("forecast") ? "team_forecast" as const : k === "today" && !has("today") ? "deals" as const : k)).filter(has);
+  const question = questionInWords(message);
+  const deals = matchNamed(message, world.deals), accounts = matchNamed(message, world.accounts), meetings = matchNamed(message, world.meetings);
+  const wantsAccount = asked[0] === "account";
+  const named = deals.length || accounts.length || meetings.length;
+  // Several records fit equally well: ask which one.
+  const tied = wantsAccount ? accounts : deals;
+  const chosen = tied.find((d) => d.id === (wantsAccount ? context.accountId : context.dealId));
+  if (tied.length > 1 && !chosen) return { picks: [], choices: tied.map((d) => choice(message, wantsAccount ? "account" : "deal", d)), missing: null };
+
+  const deal = deals.find((d) => d.id === chosen?.id) ?? deals[0] ?? (named ? undefined : world.deals.find((d) => d.id === context.dealId));
+  const account = accounts.find((a) => a.id === chosen?.id) ?? accounts[0] ?? world.accounts.find((a) => a.id === (deal ? deal.accountId : named ? null : context.accountId));
+  const wanted = asked.length ? asked : question ? ["evidence" as const] : named && has(context.panel) ? [context.panel] : [];
+  // With a record in hand the panels about one record come first; without one, the panels that don't need it.
+  const needsRecord = (k: AskPanelKey) => ["evidence", "journey", "account"].includes(k);
+  const about = (named ? wanted.find((k) => needsRecord(k) || k === "meeting") : wanted.find((k) => !needsRecord(k) || (!asked.length && !!(deal || account)))) ?? (named ? "evidence" : wanted[0]);
+  if (!about) return { picks: [], choices: [], missing: null };
+  if (about === "meeting") {
+    const m = (deal && world.meetings.find((x) => x.dealId === deal.id)) ?? (deal ? undefined : meetings[0] ?? world.meetings.find((x) => !!x.dealId));
+    if (m) return { picks: [{ panel: "meeting", subjectId: m.id }], choices: [], missing: null };
+    return { picks: deal ? [{ panel: "evidence", subjectId: deal.id }] : [], choices: [], missing: deal ? `I don't see an upcoming meeting of yours on ${deal.name}, so here is its evidence.` : "I don't see an upcoming meeting of yours in the next three weeks." };
+  }
+  if (about === "account" || (!deal && account && ["evidence", "journey"].includes(about))) {
+    if (account) return { picks: [{ panel: "account", subjectId: account.id }], choices: [], missing: null };
+    if (deal) return { picks: [{ panel: "evidence", subjectId: deal.id }], choices: [], missing: `${deal.name} isn't linked to an account yet, so here is the deal's evidence.` };
+    return { picks: [], choices: [], missing: "I can't match that to an account you can see. Try the account's name." };
+  }
+  if (about === "evidence" || about === "journey") {
+    if (deal) return { picks: [{ panel: about, subjectId: deal.id }], choices: [], missing: null };
+    return { picks: [], choices: [], missing: "I can't match that to a deal you can see. Try the deal's name." };
+  }
+  return { picks: [{ panel: about, subjectId: null }], choices: [], missing: null };
+}
+
+/**
+ * Ask: the prompt home page. Selverity finds the records a prompt is about, looks up the facts, and has Claude choose
+ * panels and write a short cited answer. Every line is checked against its evidence; what fails is never shown.
+ * Without Claude (or when it doesn't answer) the same panels open with an answer written by rules.
+ */
+export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway; now: () => Date }> = async (app, { inContext, gateway, now }) => {
+  app.post("/ask", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = turn.safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "Type what you'd like to know" });
+      const { message, history, context } = b.data;
+      const at = now();
+      const world = await loadWorld(db, at);
+      const look = new Lookup(db, req.ctx.userId, at, validZone(b.data.tz), world, questionInWords(message));
+      const read = readPrompt(message, world, context);
+      const open = async (picks: Pick[]) => {
+        const out: Looked[] = [];
+        for (const p of picks) { const l = await look.open(p.panel, p.subjectId); if (l) out.push(l); }
+        return out;
+      };
+      let panels = await open(read.picks);
+      let choices = read.choices;
+      let lines: AskLine[] = [];
+      let by: "claude" | "app" = "app";
+      let notice: string | null = null;
+
+      if (gateway && !choices.length) {
+        try {
+          const a = await askClaude(db, req.ctx, gateway, world, look, { message, history, context, at });
+          const checked = checkAskLines(a.out.lines, look.sources(), look.facts(), message);
+          if (checked.dropped.length) req.log.info({ dropped: checked.dropped.map((d) => d.why) }, "ask: lines dropped");
+          // Claude's answer stands when something it wrote survived the check, or when it needs to know which record.
+          if (a.choices.length) { choices = a.choices; panels = []; by = "claude"; }
+          else if (checked.kept.length) { lines = checked.kept.slice(0, 5); panels = a.panels; by = "claude"; }
+          else if (a.panels.length) panels = a.panels;
+        } catch (e) {
+          if (!(e instanceof OutputError || e instanceof Anthropic.APIError)) throw e;
+          req.log.warn(e);
+          notice = "Claude didn't answer this time, so this comes straight from your records.";
+        }
+      }
+      if (by === "app" && !choices.length) {
+        lines = panels[0]?.lines ?? [];
+        if (asksToChange(message)) lines = [line("I can't record or change things from here yet. Open the panel to do it yourself.", "note"), ...lines];
+        if (read.missing && !(panels.length && !read.picks.length)) lines = [line(read.missing, "note"), ...lines];
+        if (!panels.length && !lines.length) lines = [line("I can help with your deals, accounts, meetings and forecast. Try naming a deal, or ask about your day.", "note")];
+      }
+
+      const cited = [...new Set(lines.flatMap((l) => l.cites))].map((r) => look.evidence.get(r)!);
+      const first = panels[0];
+      const dealId = panels.map((p) => (["evidence", "journey"].includes(p.panel) ? p.subjectId : p.panel === "meeting" ? world.meetings.find((m) => m.id === p.subjectId)?.dealId : null)).find(Boolean) ?? null;
+      return {
+        by, notice, headline: first?.headline ?? null, lines,
+        sources: cited.map((e) => ({ ref: e.ref, id: e.id, dealId: e.dealId, question: questionLabel(e.question_key), status: e.source_type === "rep_entry" ? "claimed" : e.status, speaker: e.speaker,
+          quote: e.quote, summary: e.summary, sourceType: e.source_type, at: e.occurred_at })),
+        panels: panels.map((p) => ({ panel: p.panel, id: p.subjectId, name: p.name, label: world.panels.find((x) => x.key === p.panel)!.label, headline: p.headline })),
+        choices,
+        next: nextPrompts(panels, world, dealId),
+        context: first ? { panel: first.panel, dealId, accountId: first.panel === "account" ? first.subjectId : world.deals.find((d) => d.id === dealId)?.accountId ?? null, meetingId: first.panel === "meeting" ? first.subjectId : null } : context,
+      };
+    }),
+  );
+
+  /** Prompts to start from, made from the person's own records. */
+  app.get("/ask/starters", (req) =>
+    inContext(req, async (db) => {
+      const world = await loadWorld(db, now());
+      const has = (k: AskPanelKey) => world.panels.some((p) => p.key === k);
+      const top = world.deals.find((d) => !d.closed && d.accountId) ?? world.deals.find((d) => !d.closed);
+      const meeting = world.meetings.find((m) => m.dealId && new Date(m.at) > now());
+      return {
+        name: world.me.name, claude: !!gateway,
+        starters: [
+          ...(top ? [`Tell me about the evidence for ${top.name}`] : []),
+          ...(has("today") ? ["What should I do first today?"] : []),
+          ...(has("team_forecast") ? ["Where is the team forecast ahead of the evidence?"] : has("forecast") ? ["Where is my forecast ahead of the evidence?"] : []),
+          ...(meeting ? [`Prepare me for ${meeting.name}`] : top ? [`Where does ${top.name} stand in the buyer journey?`] : []),
+          "Which deals have the least proof?",
+        ].slice(0, 5),
+      };
+    }));
+};
+
+function nextPrompts(panels: Looked[], world: World, dealId: string | null): string[] {
+  const shown = new Set(panels.map((p) => p.panel));
+  const deal = world.deals.find((d) => d.id === dealId);
+  if (deal) {
+    return [
+      ...(shown.has("evidence") ? [] : [`Tell me about the evidence for ${deal.name}`]),
+      ...(shown.has("journey") || deal.closed ? [] : [`Where does ${deal.name} stand in the buyer journey?`]),
+      ...(shown.has("meeting") || !world.meetings.some((m) => m.dealId === deal.id) ? [] : [`Prepare me for the next ${deal.name} meeting`]),
+      ...(deal.accountId && !shown.has("account") ? [`Show me the ${deal.name} account`] : []),
+    ].slice(0, 3);
+  }
+  const top = world.deals.find((d) => !d.closed && d.accountId) ?? world.deals.find((d) => !d.closed);
+  return top && panels.length ? [`Tell me about the evidence for ${top.name}`] : [];
+}
+
+/** Asks Claude, looking up whatever panels it chose that weren't looked up yet and asking once more with those facts. */
+async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: AiGateway, world: World, look: Lookup,
+  t: { message: string; history: { role: "user" | "assistant"; text: string }[]; context: z.infer<typeof turn>["context"]; at: Date }) {
+  const byRef = new Map<string, { kind: "deal" | "account" | "meeting"; id: string; name: string }>([
+    ...world.deals.map((d) => [d.ref, { kind: "deal" as const, id: d.id, name: d.name }] as const),
+    ...world.accounts.map((a) => [a.ref, { kind: "account" as const, id: a.id, name: a.name }] as const),
+    ...world.meetings.map((m) => [m.ref, { kind: "meeting" as const, id: m.id, name: m.name }] as const)]);
+  const current = world.deals.find((d) => d.id === t.context.dealId) ?? world.accounts.find((a) => a.id === t.context.accountId) ?? world.meetings.find((m) => m.id === t.context.meetingId);
+  // Open deals first, then a few closed ones; a closed deal the prompt names is always in the list.
+  const named = new Set(matchNamed(t.message, world.deals).map((d) => d.id));
+  const open = world.deals.filter((d) => !d.closed).slice(0, 150);
+  const closed = world.deals.filter((d) => d.closed);
+  const deals = [...open, ...closed.filter((d) => named.has(d.id) || d.id === current?.id), ...closed.filter((d) => d.accountId && !named.has(d.id) && d.id !== current?.id).slice(0, 30)];
+  const ask = async () => (await gateway.run(db, ctx, askV1, {
+    request: t.message, conversation: t.history, user: { name: world.me.name, role: world.me.role }, today: day(t.at)!,
+    panels: world.panels, deals: deals.map((d) => ({ ...d })), accounts: world.accounts.slice(0, 200),
+    meetings: world.meetings.map((m) => ({ ref: m.ref, title: m.name, at: m.at.toISOString().slice(0, 16), deal: world.deals.find((d) => d.id === m.dealId)?.ref ?? null })),
+    current: current ? `${current.ref} (${current.name})` : null, facts: look.facts(),
+  }, look.refs())).output;
+
+  /** Claude's panels as real ones: a known key, and a subject of the right kind that the person can see. */
+  const picksOf = (o: AskOutput): Pick[] => {
+    const out: Pick[] = [];
+    for (const p of o.panels) {
+      const def = world.panels.find((x) => x.key === p.panel);
+      if (!def) continue;
+      let subject = p.subject ? byRef.get(p.subject) : undefined;
+      // A deal given for an account panel means that deal's account.
+      if (def.subject === "account" && subject?.kind === "deal") {
+        const accountId = world.deals.find((d) => d.id === subject!.id)?.accountId;
+        subject = accountId ? { kind: "account", id: accountId, name: "" } : undefined;
+      }
+      if (def.subject && subject?.kind !== def.subject) continue;
+      const pick = { panel: def.key, subjectId: def.subject ? subject!.id : null };
+      if (!out.some((x) => x.panel === pick.panel && x.subjectId === pick.subjectId)) out.push(pick);
+    }
+    return out.slice(0, 3);
+  };
+  let out = await ask();
+  let picks = picksOf(out);
+  if (picks.some((p) => !look.done.has(Lookup.key(p.panel, p.subjectId)))) {
+    for (const p of picks) await look.open(p.panel, p.subjectId);
+    out = await ask();
+    picks = picksOf(out);
+  }
+  const panels: Looked[] = [];
+  for (const p of picks) { const l = await look.open(p.panel, p.subjectId); if (l) panels.push(l); }
+  const choices = out.choices.map((r) => byRef.get(r)).filter((x) => !!x).map((x) => choice(t.message, x.kind, x));
+  return { out, panels, choices };
+}

@@ -20,6 +20,7 @@ import { auditRoutes } from "./routes/audit.js";
 import { callRoutes } from "./routes/calls.js";
 import { adminRoutes } from "./routes/admin.js";
 import { journeyRoutes } from "./routes/journey.js";
+import { askRoutes } from "./routes/ask.js";
 import { builderRoutes } from "./routes/builder.js";
 import { fieldRoutes } from "./routes/fields.js";
 import { momentRoutes } from "./routes/moments.js";
@@ -186,6 +187,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(adminRoutes, { inContext });
       secured.register(journeyRoutes, { inContext });
       secured.register(builderRoutes, { inContext, gateway: deps.gateway });
+      secured.register(askRoutes, { inContext, gateway: deps.gateway, now });
       secured.register(fieldRoutes, { inContext });
       secured.register(momentRoutes, { inContext, notify: deps.notify, now });
       secured.register(teamMomentumRoutes, { inContext, now });

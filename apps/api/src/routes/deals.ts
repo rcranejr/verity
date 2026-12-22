@@ -10,6 +10,31 @@ import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney } from "../ontology.js";
 import { checkGates, loadDealRdf } from "../shacl.js";
 
+/** The deal as RDF data with its provenance. */
+async function dealRdf(db: Db, raw: string, at: Date) {
+  const id = z.string().uuid().safeParse(raw);
+  if (!id.success) return null;
+  const truth = (await truthForDeals(db, [id.data], await loadWeights(db), at)).get(id.data)!;
+  return loadDealRdf(db, id.data, Object.fromEntries(truth.questions.map((q) => [q.key, q.status])));
+}
+
+/** The journey gates checked by SHACL: which rules hold, which don't, and what's missing. */
+export async function dealGates(db: Db, dealId: string, at: Date) {
+  const deal = await dealRdf(db, dealId, at);
+  if (!deal) return null;
+  const { doc, stageGates, stages } = await loadOntologyWithJourney(db);
+  const check = await checkGates(doc, deal);
+  // A sales stage never clears a gate; when it expects one the evidence hasn't cleared, say so.
+  const stage = (await db.query<{ stage: string; is_closed: boolean }>("SELECT stage, is_closed FROM deals WHERE id = $1", [dealId])).rows[0]!;
+  const expects = stage.is_closed ? undefined : stageGates[stage.stage];
+  const need = expects ? doc.gates.findIndex((g) => g.key === expects) + 1 : 0;
+  const stageGap = need && check.current <= need
+    ? stageGapText({ stage: stages.find((s) => s.key === stage.stage)?.label ?? stage.stage, expects: doc.gates[need - 1]!.label,
+        at: check.current > doc.gates.length ? "Won" : doc.gates[check.current - 1]!.label })
+    : null;
+  return { ontologyVersion: doc.version, ...check, stageGap };
+}
+
 export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   /** Deals the user may see, each with its proof score. */
   app.get("/deals", (req) =>
@@ -89,33 +114,12 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
     }),
   );
 
-  /** The deal as RDF data with its provenance, and the journey gates checked by SHACL: which rules hold and which don't. */
-  const dealRdf = async (db: Db, raw: string) => {
-    const id = z.string().uuid().safeParse(raw);
-    if (!id.success) return null;
-    const truth = (await truthForDeals(db, [id.data], await loadWeights(db), now())).get(id.data)!;
-    return loadDealRdf(db, id.data, Object.fromEntries(truth.questions.map((q) => [q.key, q.status])));
-  };
   app.get<{ Params: { id: string } }>("/deals/:id/gates", (req, reply) =>
-    inContext(req, async (db) => {
-      const deal = await dealRdf(db, req.params.id);
-      if (!deal) return reply.code(404).send({ error: "Deal not found" });
-      const { doc, stageGates, stages } = await loadOntologyWithJourney(db);
-      const check = await checkGates(doc, deal);
-      // A sales stage never clears a gate; when it expects one the evidence hasn't cleared, say so.
-      const stage = (await db.query<{ stage: string; is_closed: boolean }>("SELECT stage, is_closed FROM deals WHERE id = $1", [req.params.id])).rows[0]!;
-      const expects = stage.is_closed ? undefined : stageGates[stage.stage];
-      const need = expects ? doc.gates.findIndex((g) => g.key === expects) + 1 : 0;
-      const stageGap = need && check.current <= need
-        ? stageGapText({ stage: stages.find((s) => s.key === stage.stage)?.label ?? stage.stage, expects: doc.gates[need - 1]!.label,
-            at: check.current > doc.gates.length ? "Won" : doc.gates[check.current - 1]!.label })
-        : null;
-      return { ontologyVersion: doc.version, ...check, stageGap };
-    }),
+    inContext(req, async (db) => (await dealGates(db, req.params.id, now())) ?? reply.code(404).send({ error: "Deal not found" })),
   );
   app.get<{ Params: { id: string } }>("/deals/:id/graph", (req, reply) =>
     inContext(req, async (db) => {
-      const deal = await dealRdf(db, req.params.id);
+      const deal = await dealRdf(db, req.params.id, now());
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
       await audit(db, req.ctx, { actorType: "user", action: "deal.export_rdf", entityType: "deal", entityId: deal.id });
       return reply.type("text/turtle; charset=utf-8").send(dealTurtle(deal));
