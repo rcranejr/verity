@@ -61,6 +61,60 @@ const TELL: Case[] = [
   ["Set the next step on Ridgeline to send the redlines to Dana", "update", "Ridgeline Logistics", { nextStep: "Send the redlines to Dana" }],
   ["Submit my forecast: worst 310k, commit 437k, best 560k", "forecast_call", undefined, { worst: 310000, commit: 437000, best: 560000 }],
 ];
+/** One prompt for every change a card can make. The panel's id is the change; nothing saves here either. */
+const DO: Record<string, Case[]> = {
+  "jordan@demo.verity": [
+    ["Approve the CRM updates", "change:approve_crm"],
+    ["Reject the Ridgeline CRM update", "change:reject_crm"],
+    ["Mark my first move done", "change:move_outcome", undefined, { outcome: "answered" }],
+    ["Mark the recap for Kestrel as sent", "change:recap", undefined, { status: "sent" }],
+    ["Mark all my alerts as read", "change:alerts_read"],
+    ["Turn off my morning digest", "change:alerts", undefined, { digest: "no" }],
+    ["Log their reply: \"Yes, legal signs last\" from Dana Ortiz", "change:ask_answer", undefined, { text: "Yes, legal signs last", from: "Dana Ortiz" }],
+    ["Record a question for Ridgeline by email", "change:ask_send", undefined, { channel: "email" }],
+    ["Start a play for Halcyon", "change:play_start"],
+    ["Log outreach on Halcyon", "change:outreach", undefined, { outcome: "sent" }],
+    ["Add the account Northwind Tools, northwind.com", "change:account_add", undefined, { name: "Northwind Tools", website: "northwind.com" }],
+    ["Confirm Dana as the champion at Ridgeline", "change:person_role", undefined, { confirmedRole: "champion" }],
+    ["Add Priya Shah, CFO, to the Ridgeline plan as a stakeholder", "change:person_add", undefined, { name: "Priya Shah", title: "CFO" }],
+    ["Add a saving of $120k a year for less overtime to Ridgeline", "change:value_add", undefined, { amount: 120000, kind: "annual", label: "Less overtime" }],
+    ["Change the overtime saving at Ridgeline to $90k", "change:value_edit", undefined, { amount: 90000 }],
+    ["Set the coverage on the Ridgeline capability to partial", "change:capability_edit", undefined, { coverage: "partial" }],
+    ["Add a requirement to Ridgeline: single sign-on", "change:capability_add", undefined, { capability: "Single sign-on" }],
+    ["Add a step to the mutual plan with Ridgeline: security review by 2027-01-15", "change:mutual_add", undefined, { text: "Security review", dueDate: "2027-01-15" }],
+    ["Mark the legal step at Ridgeline as done", "change:mutual_edit", undefined, { status: "done" }],
+    ["Add a next action to the Ridgeline account plan: call the CFO", "change:step_add", undefined, { text: "Call the CFO" }],
+    ["Remove a person from the Ridgeline plan", "change:plan_remove"],
+    ["Set the priority at Ridgeline to cut overtime by a third", "change:plan_edit", undefined, { priorityText: "Cut overtime by a third" }],
+    ["Set the vertical for Ridgeline", "change:vertical"],
+    ["Start a proposal for Halcyon", "change:proposal_start"],
+    ["Create a proposal link for Ridgeline to Dana Ortiz", "change:proposal_send", undefined, { name: "Dana Ortiz", format: "full" }],
+    ["Set the discount on the Ridgeline quote to 10%", "change:quote_line", undefined, { discountPct: 10 }],
+    ["Add \"Premium support\" to the Ridgeline quote at $20,000 a year", "change:quote_add", undefined, { product: "Premium support", listPrice: 20000, recurring: "yes" }],
+    ["Remove a line from the Ridgeline quote", "change:quote_remove"],
+    ["Use the quote for my Ridgeline forecast", "change:proposal_basis", undefined, { basis: "actual" }],
+    ["Change the Ridgeline proposal title to A faster dock", "change:proposal_edit", undefined, { title: "A faster dock" }],
+    ["Request a demo for Halcyon: show the dock app", "change:se_request", undefined, { kind: "demo", ask: "Show the dock app" }],
+    ["Mark the success criteria on the Ridgeline tech win as confirmed: Dana agreed them on the call", "change:tech_item", undefined, { status: "verified" }],
+    ["Confirm the evidence on Ridgeline", "confirm", "Ridgeline Logistics"],
+    ["Give Lena Park Vibe access", null], ["Submit the team forecast at 2m", null], ["Add a gate for legal review", null], ["Upload a call recording", null], ["Confirm", null], ["Cancel", null],
+  ],
+  "alex@demo.verity": [
+    ["Submit the team forecast: worst 1.1m, commit 1.4m, best 1.9m", "change:team_call", undefined, { worst: 1100000, commit: 1400000, best: 1900000 }],
+    ["Mark Ridgeline as reviewed, the evidence holds", "change:review_deal", undefined, { outcome: "holds" }],
+    ["Approve the Ridgeline proposal", "change:send_ok"],
+    ["Set Ridgeline's close date to 2027-01-20", "evidence", "Ridgeline Logistics"],
+  ],
+  "morgan@demo.verity": [["Take a request", "change:se_take"], ["Finish the request", "change:se_done"], ["Log how the demo went: it landed", "change:demo_debrief", undefined, { outcome: "landed" }]],
+  "avery@demo.verity": [["Move a renewal to terms agreed", "change:renewal_stage", undefined, { stage: "terms_agreed" }], ["Give expansion to the AE", "change:expansion_owner", undefined, { owner: "ae" }], ["Dismiss an expansion signal", "change:expansion_act", undefined, { action: "dismiss" }]],
+  "admin@demo.verity": [
+    ["Give Lena Park Vibe access", "change:user_edit", undefined, { vibeAccess: "yes" }],
+    ["Make Sam Okafor a manager", "change:user_edit", undefined, { role: "manager" }],
+    ["Add Robin Vale, robin@example.com, as a rep", "change:user_add", undefined, { name: "Robin Vale", email: "robin@example.com", role: "rep" }],
+    ["Turn off MEDDIC", "change:module", undefined, { enabled: "no" }],
+    ["Connect HubSpot", null], ["Change our logo", null],
+  ],
+};
 const LEAD: Case[] = [
   ["Where is the team forecast ahead of the evidence?", "team_forecast"],
   ["How is the team tracking to quota?", "team_forecast"],
@@ -71,27 +125,28 @@ const LEAD: Case[] = [
 ];
 const NONE: Case[] = [["What's the weather in Boston?", null], ["Tell me about the evidence for Acme Rockets", null], ["Write me a poem", null], ["asdf", null]];
 
-type Answer = { by: string; headline: string | null; lines: { text: string; kind: string; cites: string[] }[]; panels: { panel: string; name: string | null; fill: Record<string, unknown> | null }[]; choices: unknown[] };
+type Answer = { by: string; headline: string | null; lines: { text: string; kind: string; cites: string[] }[]; panels: { panel: string; id: string | null; name: string | null; fill: Record<string, unknown> | null; change: { values: Record<string, unknown>; chosen: string[]; targets: { id: string; label: string }[] } | null }[]; choices: unknown[] };
 async function call<T>(path: string, body: unknown, token?: string): Promise<T> {
   const r = await fetch(URL_ + path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`${path} ${r.status}: ${await r.text()}`);
   return r.json() as Promise<T>;
 }
 let failed = 0, total = 0;
-for (const [email, cases] of [["jordan@demo.verity", [...REP, ...TELL, ...NONE]], ["alex@demo.verity", LEAD]] as const) {
+for (const [email, cases] of [["jordan@demo.verity", [...REP, ...TELL, ...NONE]], ["alex@demo.verity", LEAD], ...Object.entries(DO)] as [string, Case[]][]) {
   const { token } = await call<{ token: string }>("/dev/sign-in", { email, org: "demo", accessCode: process.env.ASK_ACCESS_CODE });
   for (const [message, panel, subject, fill] of cases) {
     const a = await call<Answer>("/ask", { message, tz: "America/New_York" }, token);
     const problems: string[] = [];
     const got = a.panels[0];
-    if ((got?.panel ?? null) !== panel) problems.push(`opened ${got?.panel ?? "nothing"}, expected ${panel ?? "nothing"}`);
+    const opened = got?.panel === "change" ? `change:${got.id}` : got?.panel ?? null;
+    if (opened !== panel) problems.push(`opened ${opened ?? "nothing"}, expected ${panel ?? "nothing"}`);
     if (subject && got && got.name !== subject) problems.push(`opened ${got.name}, expected ${subject}`);
-    for (const [k, v] of Object.entries(fill ?? {})) if (got?.fill?.[k] !== v) problems.push(`filled ${k} with ${JSON.stringify(got?.fill?.[k])}, expected ${JSON.stringify(v)}`);
+    for (const [k, v] of Object.entries(fill ?? {})) if ((got?.change?.values ?? got?.fill)?.[k] !== v) problems.push(`filled ${k} with ${JSON.stringify((got?.change?.values ?? got?.fill)?.[k])}, expected ${JSON.stringify(v)}`);
     if (!a.lines.length && !a.headline) problems.push("empty answer");
     if (a.lines.some((l) => l.kind === "buyer" && !l.cites.length)) problems.push("a buyer line without a citation");
     total++; if (problems.length) failed++;
     console.log(`${problems.length ? "FAIL" : "ok  "} [${a.by}] ${message}${problems.length ? `\n       ${problems.join("; ")}` : ""}`);
-    if (process.env.ASK_VERBOSE) console.log([a.headline, ...a.lines.map((l) => `- (${l.kind}) ${l.text} ${l.cites.join(",")}`)].filter(Boolean).map((x) => `       ${x}`).join("\n"));
+    if (process.env.ASK_VERBOSE) console.log([a.headline, ...(got?.change ? [`card: ${JSON.stringify(got.change.values)} chosen ${got.change.chosen.map((c) => got.change!.targets.find((t) => t.id === c)!.label).join(" | ") || "none"} of ${got.change.targets.length}`] : []), ...a.lines.map((l) => `- (${l.kind}) ${l.text} ${l.cites.join(",")}`)].filter(Boolean).map((x) => `       ${x}`).join("\n"));
   }
 }
 console.log(`${total - failed} of ${total} passed`);

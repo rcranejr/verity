@@ -1436,7 +1436,7 @@ describe("Ask", () => {
     const two = (await ask("rep1", { message: "What gate is it at?", context: one.context }, plain)).json() as Answer;
     expect(two.panels).toMatchObject([{ panel: "journey", id: s.deals.rep1 }]);
     const change = (await ask("rep1", { message: "Delete the Rep1 amount" }, plain)).json() as Answer;
-    expect(change.lines[0]!.text).toContain("Anything else, change in the CRM");
+    expect(change.lines[0]!.text).toContain("amount and stage come from your CRM");
     const lead = (await ask("mgr1", { message: "How is the team forecast?" }, plain)).json() as Answer;
     expect(lead.panels).toMatchObject([{ panel: "team_forecast" }]);
     expect((await ask("rep1", { message: " " }, plain)).statusCode).toBe(400);
@@ -1471,6 +1471,50 @@ describe("Ask", () => {
     const sent = (await ask("rep2", { message: "Submit my forecast at 80k" }, plain)).json();
     expect(sent.panels).toMatchObject([{ panel: "forecast" }]);
     expect(sent.lines[0].text).toContain("already in and locked");
+    await plain.close();
+  });
+
+  it("opens a card for any change in the app, saves it only when told to, and through that route's own checks", async () => {
+    const plain = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-10T12:00:00Z") });
+    const doIt = async (who: Parameters<typeof as>[0], payload: object) => plain.inject({ method: "POST", url: "/ask/do", headers: await as(who), payload });
+    const q = (sql: string, args: unknown[] = []) => withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query(sql, args)).rows);
+    const [crm] = await q("INSERT INTO crm_update_proposals (tenant_id, deal_id, field, current_value, proposed_value, reason, source_ref, quote) VALUES ($1, $2, 'next_step', NULL, 'Send the order form', 'Heard on a call', 'call:x', 'Send it over') RETURNING id", [s.tenantA, s.deals.rep1]);
+
+    // Asking opens the card. Nothing changes until it's confirmed.
+    const a = (await ask("rep1", { message: "Approve the CRM updates" }, plain)).json();
+    expect(a.panels).toMatchObject([{ panel: "change", id: "approve_crm", change: { chosen: expect.arrayContaining([crm.id]) } }]);
+    expect((await q("SELECT status FROM crm_update_proposals WHERE id = $1", [crm.id]))[0].status).toBe("pending");
+    // Someone else's update can't be approved by knowing its id, and a second save finds it already decided.
+    expect((await doIt("rep2", { action: "approve_crm", targetIds: [crm.id] })).statusCode).toBe(409);
+    const ok = await doIt("rep1", { action: "approve_crm", targetIds: [crm.id] });
+    expect(ok.json().saved).toContain("Send the order form");
+    expect((await q("SELECT next_step FROM deals WHERE id = $1", [s.deals.rep1]))[0].next_step).toBe("Send the order form");
+    expect((await doIt("rep1", { action: "approve_crm", targetIds: [crm.id] })).statusCode).toBe(409);
+
+    // Admin changes stay with admins, whether asked for or sent straight to the route.
+    const rep = (await ask("rep1", { message: "Give rep2 Vibe access" }, plain)).json();
+    expect(rep.panels).toEqual([]);
+    expect(rep.lines[0].text).toBe("Only an admin can do that.");
+    expect((await doIt("rep1", { action: "user_edit", targetIds: [s.users.rep1], values: { vibeAccess: "yes" } })).statusCode).toBe(403);
+    const admin = (await ask("admin", { message: "Give rep2 Vibe access" }, plain)).json();
+    expect(admin.panels[0].change).toMatchObject({ action: "user_edit", chosen: [s.users.rep2], values: { vibeAccess: "yes" } });
+    expect((await doIt("admin", { action: "user_edit", targetIds: [s.users.rep2], values: { vibeAccess: "yes" } })).statusCode).toBe(200);
+    expect((await doIt("admin", { action: "user_edit", targetIds: [s.users.rep2], values: { vibeAccess: "yes" } })).json().error).toContain("nothing to save");
+    expect((await doIt("admin", { action: "user_edit", targetIds: [s.users.rep2], values: { vibeAccess: "no" } })).statusCode).toBe(200);
+    expect((await doIt("admin", { action: "user_edit", targetIds: [s.users.rep2], values: { role: "owner" } })).statusCode).toBe(400);
+    expect((await doIt("rep2", { action: "vibe_decide", targetIds: ["x"], values: { act: "publish" } })).statusCode).toBe(403);
+    expect((await doIt("admin", { action: "drop_tables" })).statusCode).toBe(404);
+    await plain.close();
+  });
+
+  it("treats a typed \"confirm\" on evidence as a question for the buyer, and confirms only their own words", async () => {
+    const plain = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-10T12:00:00Z") });
+    const none = (await ask("rep1", { message: "confirm", context: { dealId: s.deals.rep1 } }, plain)).json();
+    expect(none.panels).toMatchObject([{ panel: "confirm", id: s.deals.rep1 }]);
+    expect(none.lines[0].text).toContain("Only the buyer's own words can confirm evidence");
+    const lost = (await ask("rep1", { message: "yes" }, plain)).json();
+    expect(lost.panels).toEqual([]);
+    expect(lost.lines[0].text).toContain("Nothing is waiting to be saved");
     await plain.close();
   });
 

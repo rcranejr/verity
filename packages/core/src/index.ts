@@ -24,4 +24,5 @@ export * from "./capture.js";
 export * from "./review.js";
 export * from "./plays.js";
 export * from "./ask.js";
+export * from "./askActions.js";
 export * from "./vibe.js";

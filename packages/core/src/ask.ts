@@ -5,7 +5,7 @@ import { QUESTION_KEYS, QUESTIONS, type QuestionKey } from "./dealTruth.js";
  * This file holds the parts that never depend on Claude: which panels exist, how a prompt is matched to a
  * record when Claude isn't connected, and the check every sentence must pass before anyone sees it.
  */
-export type AskPanelKey = "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | AskFormKey;
+export type AskPanelKey = "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | "change" | AskFormKey;
 /** Panels that take input. They open filled in from the prompt; nothing saves until the person clicks. */
 export type AskFormKey = "log" | "confirm" | "update" | "forecast_call";
 export type AskSubject = "deal" | "account" | "meeting" | null;
@@ -34,9 +34,9 @@ export const askPanelsFor = (role: string, features: string[]) =>
 
 // ---------- Matching a prompt without Claude ----------
 
-const words = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/['’]s\b/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+export const wordsOf = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/['’]s\b/g, "").split(/[^a-z0-9]+/).filter(Boolean);
 /** Words too common to identify a record on their own. */
-const COMMON = new Set(["the", "a", "an", "and", "of", "for", "new", "past", "deal", "deals", "account", "year", "win", "loss", "call", "intro", "group", "company", "inc", "llc", "ltd", "corp", "co",
+export const COMMON = new Set(["the", "a", "an", "and", "of", "for", "new", "past", "deal", "deals", "account", "year", "win", "loss", "call", "intro", "group", "company", "inc", "llc", "ltd", "corp", "co",
   "today", "forecast", "evidence", "buyer", "meeting", "next", "first", "my", "our", "team", "open", "best", "commit", "proof"]);
 
 const oneEditApart = (a: string, b: string) => {
@@ -59,13 +59,13 @@ export interface Named { id: string; name: string; closed?: boolean }
  * means the prompt is ambiguous and the person should choose; a word shared by many records identifies none of them.
  */
 export function matchNamed<T extends Named>(prompt: string, items: T[]): T[] {
-  const said = words(prompt);
+  const said = wordsOf(prompt);
   const set = new Set(said);
   const line = ` ${said.join(" ")} `;
   let best = 0;
   let found: T[] = [];
   for (const it of items) {
-    const w = words(it.name);
+    const w = wordsOf(it.name);
     const first = w.find((x) => x.length > 2 && !COMMON.has(x));
     if (!first) continue;
     let score = 0;
@@ -124,7 +124,7 @@ export function matchPeople<T extends { name: string }>(prompt: string, people: 
 /** What a form opens with. Every value is a suggestion the person sees and can change before saving. */
 export interface AskFill { questionKey?: QuestionKey; summary?: string; buyerName?: string; nextStep?: string; closeDate?: string; category?: "commit" | "best_case" | "pipeline" | "omit"; worst?: number; commit?: number; best?: number; note?: string }
 
-const QUESTION_START = /^\s*(who|what|when|where|why|how|which|is|are|was|were|does|do|did|has|have|can|could|should|will|show|tell|give|list|summari[sz]e)\b/i;
+export const QUESTION_START = /^\s*(who|what|when|where|why|how|which|is|are|was|were|does|do|did|has|have|can|could|should|will|show|tell|give|list|summari[sz]e)\b/i;
 const LOG_START = /^\s*(please\s+)?(log|record|note|jot down|write down|remember|add)\s*(this|a note)?\s*(that|:)?\s*/i;
 
 /** The form a prompt asks for, read from its words alone. */

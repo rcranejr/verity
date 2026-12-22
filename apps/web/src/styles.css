@@ -438,6 +438,14 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .askform .btn { align-self: flex-start; min-height: 44px; }
 .askform .field input, .askform .field select, .askform .field textarea { width: 100%; min-width: 0; box-sizing: border-box; font-size: 16px; }
 .askform .field .note { font-weight: 400; }
+.askpicks { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.askpicks legend { padding: 0; margin-bottom: 6px; font-size: 14px; font-weight: 500; }
+.askpicks label { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; min-height: 44px; box-sizing: border-box; cursor: pointer; }
+.askpicks input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; }
+.askpicks .note { display: block; }
+.askhint { margin: 0; align-self: center; position: sticky; bottom: 92px; z-index: 5; background: var(--accent); color: #fff; border-radius: 12px; padding: 10px 16px; font-size: 15px; }
+.linkout { display: flex; gap: 8px; align-items: center; }
+.linkout input { flex: 1; min-width: 0; }
 
 /* Selverity Vibe: describe a change, see what it does, publish it */
 .navcount { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--lime); color: #0f2a4a; font-size: 12px; font-weight: 700; text-align: center; }

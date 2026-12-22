@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QUESTIONS } from "@verity/core";
 import { api, QUESTION_LABELS } from "../api";
+import { useTyped } from "./AskForms";
 import { shortDate } from "./ui";
 
 type Req = {
@@ -39,11 +40,12 @@ export function BuyerConfirmCard({ dealId, onAnswered, startWith, onSent }: { de
   // Opened from Ask: the form is open from the start, once.
   const started = useRef(false);
   useEffect(() => { if (startWith && q.data?.canSend && !started.current) { started.current = true; start(startWith.name); } });
+  const ready = form?.lines.filter((l) => l.on && l.statement.trim().length >= 3).length ?? 0;
+  useTyped(form ? { button: "Create link", missing: !form.name.trim() ? "Add the buyer's name first" : !ready ? "Keep at least one thing to confirm" : null, busy: send.isPending, submit: () => send.mutate() } : null);
   if (!q.data) return null;
   const { canSend, draft, requests } = q.data;
   if (!canSend && !requests.length) return null;
   const setLine = (i: number, l: Partial<Line>) => setForm((f) => f && { ...f, lines: f.lines.map((x, j) => (j === i ? { ...x, ...l } : x)) });
-  const chosen = form?.lines.filter((l) => l.on && l.statement.trim().length >= 3).length ?? 0;
   const copy = (text: string) => { void navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); };
 
   return (
@@ -88,7 +90,7 @@ export function BuyerConfirmCard({ dealId, onAnswered, startWith, onSent }: { de
           {form.lines.length < 10 && <button className="btn" onClick={() => setForm({ ...form, lines: [...form.lines, { questionKey: "why_now", statement: "", on: true }] })}>Add a line</button>}
           {send.error && <div className="error">{(send.error as Error).message}</div>}
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn primary" disabled={!form.name.trim() || !chosen || send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Creating…" : `Create link (${chosen})`}</button>
+            <button className="btn primary" disabled={!form.name.trim() || !ready || send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Creating…" : `Create link (${ready})`}</button>
             <button className="btn" onClick={() => setForm(null)}>Cancel</button>
           </div>
         </div>
