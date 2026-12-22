@@ -10,3 +10,4 @@ export * from "./prompts/rewriteProposalSection.js";
 export * from "./prompts/draftVertical.js";
 export * from "./prompts/buildJourney.js";
 export * from "./prompts/draftPlay.js";
+export * from "./prompts/ask.js";

@@ -5,6 +5,7 @@ import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
+import { EvidenceItems } from "../components/EvidenceItems";
 import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
@@ -20,10 +21,6 @@ function lensLabels(m: MethodologyScore | undefined): Record<string, string> {
   for (const e of m.elements) for (const sig of e.signals) if (!sig.startsWith("plan.")) (out[sig] ??= []).push(e.element);
   return Object.fromEntries(QUESTIONS.map((q) => [q.key, out[q.key]?.join(" · ") ?? `Not in ${m.name}`]));
 }
-
-const sourceLine = (e: Evidence) =>
-  [e.speaker, e.source_type === "rep_entry" ? "rep entry" : e.source_type === "buyer_action" && e.source_ref.startsWith("confirm:") ? "Buyer Confirm" : e.source_type, e.source_ref.includes("@") ? e.source_ref.split("@").pop() : null, shortDate(e.occurred_at)]
-    .filter(Boolean).join(" · ");
 
 export function DealRoom({ me }: { me: Me }) {
   const { id } = useParams();
@@ -153,15 +150,7 @@ export function DealRoom({ me }: { me: Me }) {
                     {lens !== "Deal Proof" && <div className="note">{QUESTION_LABELS[q.key]}</div>}
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {items.length === 0 && <div className="note">No evidence yet.</div>}
-                    {items.slice(0, 3).map((e) => (
-                      <div key={e.id} className={`quote ${e.status === "contradicted" ? "bad" : e.source_type === "rep_entry" ? "rep" : ""}`}>
-                        <div>{e.quote ? <>&ldquo;{e.quote}&rdquo;</> : e.summary}</div>
-                        <div className="note" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 2 }}>
-                          {sourceLine(e)}{e.status !== "verified" && <Pill kind={e.status}>{STATUS_LABELS[e.status]}</Pill>}
-                        </div>
-                      </div>
-                    ))}
+                    <EvidenceItems items={items} />
                   </div>
                   <div><Pill kind={q.status}>{STATUS_LABELS[q.status]}</Pill></div>
                 </div>

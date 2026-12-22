@@ -44,9 +44,29 @@ function fakeBuilder(content: string) {
   return { content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 50, output_tokens: 20 } };
 }
 
+/** A stand-in for Claude in Ask: names a panel first, then answers from the facts, mixing in lines the check must drop. */
+let askCalls: string[] = [];
+function fakeAsk(content: string) {
+  askCalls.push(content);
+  const request = content.split("The prompt:\n")[1]!;
+  const ref = content.match(/^(D\d+): Rep1 deal/m)?.[1] ?? "D1";
+  const cite = content.match(/(E\d+) \([^)]*Marcus Lee[^)]*\)/)?.[1];
+  if (request.includes("garbled")) return { content: [{ type: "text", text: "Sorry, no JSON today" }], usage: { input_tokens: 5, output_tokens: 5 } };
+  const out = request.includes("someone else") ? { panels: [{ panel: "evidence", subject: "D99" }, { panel: "secrets", subject: null }], lines: [], choices: ["D98"] }
+    : { panels: [{ panel: "evidence", subject: ref }], choices: [], lines: cite ? [
+      { text: 'Marcus Lee said "If the numbers hold, I sign it."', kind: "buyer", cites: [cite] },
+      { text: "Marcus Lee confirmed the budget.", kind: "buyer", cites: [] },
+      { text: 'Marcus said "We sign on Friday."', kind: "buyer", cites: [cite] },
+      { text: "They will save $900,000 a year.", kind: "note", cites: [] },
+      { text: "Priya approved it.", kind: "buyer", cites: ["E77"] },
+      { text: "No buyer has said why now yet.", kind: "gap", cites: [] },
+    ] : [] };
+  return { content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 50, output_tokens: 20 } };
+}
+
 const fakeModel = {
   messages: {
-    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
+    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
       content: [{ type: "text", text: JSON.stringify({
         recap: { subject: "Recap: business case", body: "Marcus, thanks for the time today.", nextSteps: [{ text: "Send the order form", owner: "rep1", due: null }] },
         crmUpdates: [
@@ -1365,6 +1385,64 @@ describe("the customer's own buyer journey", () => {
 
     // Back to the standard journey for the tests that follow.
     expect((await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: j.templates[0].gates, basedOn: "default" } })).json().version).toBe(2);
+  });
+});
+
+describe("Ask", () => {
+  type Answer = { by: string; headline: string | null; notice: string | null; lines: { text: string; kind: string; cites: string[] }[]; sources: { id: string; ref: string; quote: string }[];
+    panels: { panel: string; id: string; name: string }[]; choices: unknown[]; context: { dealId: string | null; panel: string } };
+  const ask = async (who: Parameters<typeof as>[0], payload: object, on = app) => (await on.inject({ method: "POST", url: "/ask", headers: await as(who), payload }));
+
+  it("opens the panel Claude picks and shows only the lines the evidence supports", async () => {
+    askCalls = [];
+    const a = (await ask("rep1", { message: "Who signs, and are they ready?" })).json() as Answer;
+    // The prompt named no deal, so Claude chose one first and answered once Selverity had looked it up.
+    expect(askCalls.length).toBe(2);
+    expect(askCalls[0]).toContain("none looked up yet");
+    expect(askCalls[1]).toContain("If the numbers hold, I sign it.");
+    expect(a.by).toBe("claude");
+    expect(a.panels).toMatchObject([{ panel: "evidence", id: s.deals.rep1, name: "Rep1 deal" }]);
+    expect(a.lines.map((l) => l.text)).toEqual(['Marcus Lee said "If the numbers hold, I sign it."', "No buyer has said why now yet."]);
+    expect(a.sources).toHaveLength(1);
+    expect(a.sources[0]!.quote).toContain("I sign it");
+    expect(a.headline).toMatch(/^Rep1 deal: the buyer has confirmed \d of 8 questions/);
+    expect(a.context).toMatchObject({ dealId: s.deals.rep1, panel: "evidence" });
+  });
+
+  it("never tells Claude about, or opens, a deal the person can't see", async () => {
+    askCalls = [];
+    const a = (await ask("rep1", { message: "Tell me about someone else", context: { dealId: s.deals.rep2 } })).json() as Answer;
+    expect(askCalls.join()).not.toContain("Rep2 deal");
+    expect(askCalls.join()).not.toContain("Other customer deal");
+    expect(a.panels).toEqual([]);
+    expect(a.choices).toEqual([]);
+    const b = (await ask("rep1", { message: "Tell me about the evidence for Rep2" })).json() as Answer;
+    expect(JSON.stringify(b)).not.toContain("Rep2 deal");
+  });
+
+  it("answers from the records when Claude's reply can't be read, and says so", async () => {
+    const a = (await ask("rep1", { message: "garbled evidence for Rep1" })).json() as Answer;
+    expect(a).toMatchObject({ by: "app", panels: [{ panel: "evidence", id: s.deals.rep1 }] });
+    expect(a.notice).toContain("Claude didn't answer");
+    expect(a.lines.some((l) => l.kind === "buyer" && l.cites.length === 1)).toBe(true);
+  });
+
+  it("works without Claude, keeps the subject of a follow-up, and saves nothing", async () => {
+    const plain = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-10T12:00:00Z") });
+    const one = (await ask("rep1", { message: "Tell me about the evidence for Rep1" }, plain)).json() as Answer;
+    expect(one).toMatchObject({ by: "app", notice: null, panels: [{ panel: "evidence", id: s.deals.rep1 }] });
+    const two = (await ask("rep1", { message: "What gate is it at?", context: one.context }, plain)).json() as Answer;
+    expect(two.panels).toMatchObject([{ panel: "journey", id: s.deals.rep1 }]);
+    const change = (await ask("rep1", { message: "Log that legal starts Monday on Rep1" }, plain)).json() as Answer;
+    expect(change.lines[0]!.text).toContain("can't record");
+    const lead = (await ask("mgr1", { message: "How is the team forecast?" }, plain)).json() as Answer;
+    expect(lead.panels).toMatchObject([{ panel: "team_forecast" }]);
+    expect((await ask("rep1", { message: " " }, plain)).statusCode).toBe(400);
+    const st = (await plain.inject({ url: "/ask/starters", headers: await as("rep1") })).json();
+    expect(st).toMatchObject({ claude: false });
+    expect(st.starters[0]).toMatch(/^Tell me about the evidence for /);
+    expect(JSON.stringify(st)).not.toContain("Rep2 deal");
+    await plain.close();
   });
 });
 
