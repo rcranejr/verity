@@ -2,56 +2,65 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QUESTIONS } from "@verity/core";
 import { api, QUESTION_LABELS } from "../api";
+import { useTyped } from "./AskForms";
 import { shortDate } from "./ui";
 
 type Req = {
   id: string; buyerName: string; buyerTitle: string | null; createdAt: string; openedAt: string | null; completedAt: string | null;
-  expired: boolean; note: string | null; link: string | null;
-  items: { questionKey: string; statement: string; answer: "confirmed" | "corrected" | null; correction: string | null }[];
+  expired: boolean; email: string | null; emailedAt: string | null; checked: boolean; note: string | null; link: string | null;
+  items: { questionKey: string | null; statement: string; answer: "confirmed" | "corrected" | null; correction: string | null }[];
 };
-type Data = { canSend: boolean; draft: { questionKey: string; statement: string }[]; requests: Req[] };
-type Line = { questionKey: string; statement: string; on: boolean };
+type Person = { name: string; title: string | null; email: string | null };
+type Data = { canSend: boolean; canCheck: boolean; people: Person[]; draft: { questionKey: string | null; askId: string | null; statement: string }[]; requests: Req[] };
+type Line = { questionKey: string | null; askId: string | null; statement: string; on: boolean };
 
 /**
  * Buyer Confirm on the Deal Room: send the buyer "here's what we heard", see what they confirmed or corrected.
  * Each answer lands as buyer evidence, so a claim turns verified in the buyer's own words.
  */
-export function BuyerConfirmCard({ dealId, onAnswered, startWith, onSent }: { dealId: string; onAnswered: () => void; startWith?: { name: string }; onSent?: () => void }) {
+export function BuyerConfirmCard({ dealId, onAnswered, startWith, recap, onSent, onCancel }: { /** Straight after a note: only the recap to send, not what was sent before. */ recap?: boolean; onCancel?: () => void; dealId: string; onAnswered: () => void; startWith?: { name: string }; onSent?: () => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["confirm", dealId], queryFn: () => api<Data>(`/deals/${dealId}/confirm`) });
-  const [form, setForm] = useState<{ name: string; title: string; email: string; lines: Line[] } | null>(null);
-  const [sent, setSent] = useState<string | null>(null);
+  const [form, setForm] = useState<{ name: string; title: string; email: string; emailIt: boolean; lines: Line[] } | null>(null);
+  const [sent, setSent] = useState<{ link: string; to: string | null; problem: string | null } | null>(null);
   const [copied, setCopied] = useState(false);
   const refresh = () => { qc.invalidateQueries({ queryKey: ["confirm", dealId] }); onAnswered(); };
   const send = useMutation({
-    mutationFn: () => api<{ link: string }>(`/deals/${dealId}/confirm`, { method: "POST", body: JSON.stringify({
-      buyerName: form!.name, buyerTitle: form!.title || null, buyerEmail: form!.email || null,
-      items: form!.lines.filter((l) => l.on && l.statement.trim().length >= 3).map(({ questionKey, statement }) => ({ questionKey, statement: statement.trim() })),
+    mutationFn: () => api<{ link: string; emailed: boolean; emailProblem: string | null }>(`/deals/${dealId}/confirm`, { method: "POST", body: JSON.stringify({
+      buyerName: form!.name, buyerTitle: form!.title || null, buyerEmail: form!.email.trim() || null, emailIt: form!.emailIt && !!q.data?.canCheck,
+      items: form!.lines.filter((l) => l.on && l.statement.trim().length >= 3).map(({ questionKey, askId, statement }) => ({ questionKey, askId, statement: statement.trim() })),
     }) }),
-    onSuccess: (r) => { setSent(`${window.location.origin}${r.link}`); setForm(null); refresh(); onSent?.(); },
+    onSuccess: (r) => { setSent({ link: `${window.location.origin}${r.link}`, to: r.emailed ? form!.email.trim() : null, problem: r.emailProblem }); setForm(null); refresh(); onSent?.(); },
   });
   const withdraw = useMutation({ mutationFn: (id: string) => api(`/confirm/${id}/withdraw`, { method: "POST", body: "{}" }), onSuccess: refresh });
+  /** Someone already on the account: their title and address fill in. */
+  const known = (name: string) => { const n = name.trim().toLowerCase(); return n ? q.data?.people.find((p) => p.name.toLowerCase() === n) ?? q.data?.people.find((p) => p.name.toLowerCase().split(" ")[0] === n) : undefined; };
   const start = (name = "") => {
     const draft = q.data?.draft ?? [];
     setSent(null);
-    setForm({ name, title: "", email: "", lines: (draft.length ? draft : [{ questionKey: "why_change", statement: "" }]).map((d) => ({ ...d, on: true })) });
+    const p = known(name);
+    setForm({ name: p?.name ?? name, title: p?.title ?? "", email: p?.email ?? "", emailIt: true, lines: (draft.length ? draft : [{ questionKey: "why_change", askId: null, statement: "" }]).map((d) => ({ ...d, on: true })) });
   };
   // Opened from Ask: the form is open from the start, once.
   const started = useRef(false);
   useEffect(() => { if (startWith && q.data?.canSend && !started.current) { started.current = true; start(startWith.name); } });
+  const ready = form?.lines.filter((l) => l.on && l.statement.trim().length >= 3).length ?? 0;
+  const needsEmail = !!form && !!q.data?.canCheck && !form.email.trim();
+  const button = form?.emailIt && q.data?.canCheck ? "Email it to them" : "Create link";
+  useTyped(form ? { button, say: button === "Create link" ? null : "send", missing: !form.name.trim() ? "Add the buyer's name first" : needsEmail ? "Add the buyer's work email first" : !ready ? "Keep at least one thing to confirm" : null, busy: send.isPending, submit: () => send.mutate(), ...(recap ? { cancel: () => { setForm(null); onCancel?.(); return "The recap wasn't sent. Your note is saved."; } } : {}) } : null);
   if (!q.data) return null;
-  const { canSend, draft, requests } = q.data;
-  if (!canSend && !requests.length) return null;
+  const { canSend, canCheck, people, draft, requests } = q.data;
+  if (!canSend && (recap || !requests.length)) return null;
   const setLine = (i: number, l: Partial<Line>) => setForm((f) => f && { ...f, lines: f.lines.map((x, j) => (j === i ? { ...x, ...l } : x)) });
-  const chosen = form?.lines.filter((l) => l.on && l.statement.trim().length >= 3).length ?? 0;
   const copy = (text: string) => { void navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); };
 
   return (
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} aria-label="Buyer Confirm">
-      <h2>Buyer Confirm</h2>
+      <h2>{recap ? "Send them a recap to confirm" : "Buyer Confirm"}</h2>
       <div className="note">Send the buyer what you heard. Each line they confirm, or correct in their own words, becomes buyer-confirmed evidence.</div>
+      {canSend && !canCheck && <div className="note" style={{ color: "#92400e" }}>Email isn't set up yet, so Selverity can't check who answered. Answers are saved &ldquo;To confirm&rdquo; until it is.</div>}
 
-      {canSend && !form && (
+      {canSend && !form && !recap && (
         <button className="btn primary" onClick={() => start()}>
           {draft.length ? `Ask the buyer to confirm ${draft.length} thing${draft.length === 1 ? "" : "s"}` : "Ask the buyer to confirm"}
         </button>
@@ -59,53 +68,64 @@ export function BuyerConfirmCard({ dealId, onAnswered, startWith, onSent }: { de
 
       {sent && (
         <div className="tile" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>Link ready. Send it from your own email.</div>
-          <input readOnly value={sent} aria-label="Buyer Confirm link" onFocus={(e) => e.target.select()} />
-          <button className="btn" onClick={() => copy(sent)}>{copied ? "Copied" : "Copy link"}</button>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>{sent.to ? `Sent to ${sent.to}. Replies come to you.` : "Link ready. Send it from your own email."}</div>
+          {sent.problem && <div className="error">Selverity couldn't email it ({sent.problem}). You can send the link yourself.</div>}
+          {canCheck && <div className="note">{sent.to ? "This link works too. If they open it from you, they" : "They"}'ll get a code at their work address before they answer.</div>}
+          <input readOnly value={sent.link} aria-label="Buyer Confirm link" onFocus={(e) => e.target.select()} />
+          <button className="btn" onClick={() => copy(sent.link)}>{copied ? "Copied" : "Copy link"}</button>
         </div>
       )}
 
       {form && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <input placeholder="Buyer's name" aria-label="Buyer's name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <input placeholder="Buyer's name" aria-label="Buyer's name" value={form.name} list={`people-${dealId}`}
+            onChange={(e) => { const p = people.find((x) => x.name === e.target.value); setForm({ ...form, name: e.target.value, ...(p ? { title: p.title ?? form.title, email: p.email ?? form.email } : {}) }); }} />
+          <datalist id={`people-${dealId}`}>{people.map((p) => <option key={p.name} value={p.name} />)}</datalist>
           <div style={{ display: "flex", gap: 8 }}>
             <input placeholder="Title (optional)" aria-label="Buyer's title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
-            <input placeholder="Email (optional)" aria-label="Buyer's email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
+            <input type="email" placeholder={canCheck ? "Work email" : "Work email (optional)"} aria-label="Buyer's email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
           </div>
+          {canCheck && (
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}>
+              <input type="checkbox" checked={form.emailIt} onChange={(e) => setForm({ ...form, emailIt: e.target.checked })} /> Email it to them for me
+            </label>
+          )}
           <div className="lbl" style={{ marginTop: 4 }}>What we heard</div>
           {form.lines.map((l, i) => (
             <div key={i} className="tile" style={{ display: "flex", flexDirection: "column", gap: 6, opacity: l.on ? 1 : 0.55 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input type="checkbox" checked={l.on} onChange={(e) => setLine(i, { on: e.target.checked })} aria-label="Include" />
-                <select value={l.questionKey} onChange={(e) => setLine(i, { questionKey: e.target.value })} aria-label="Question" style={{ flex: 1, minWidth: 0 }}>
+                {l.questionKey === null ? <span className="note">About the account</span> : <select value={l.questionKey} onChange={(e) => setLine(i, { questionKey: e.target.value })} aria-label="Question" style={{ flex: 1, minWidth: 0 }}>
                   {QUESTIONS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-                </select>
+                </select>}
               </div>
               <textarea rows={2} value={l.statement} maxLength={500} onChange={(e) => setLine(i, { statement: e.target.value })} aria-label="Statement"
                 placeholder="Write it the way the buyer would say it" />
             </div>
           ))}
-          {form.lines.length < 10 && <button className="btn" onClick={() => setForm({ ...form, lines: [...form.lines, { questionKey: "why_now", statement: "", on: true }] })}>Add a line</button>}
+          {form.lines.length < 10 && <button className="btn" onClick={() => setForm({ ...form, lines: [...form.lines, { questionKey: "why_now", askId: null, statement: "", on: true }] })}>Add a line</button>}
           {send.error && <div className="error">{(send.error as Error).message}</div>}
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn primary" disabled={!form.name.trim() || !chosen || send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Creating…" : `Create link (${chosen})`}</button>
-            <button className="btn" onClick={() => setForm(null)}>Cancel</button>
+            <button className="btn primary" disabled={!form.name.trim() || needsEmail || !ready || send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : `${button} (${ready})`}</button>
+            <button className="btn" onClick={() => { setForm(null); onCancel?.(); }}>{recap ? "Not now" : "Cancel"}</button>
           </div>
         </div>
       )}
 
-      {requests.map((r) => {
+      {!recap && requests.map((r) => {
         const answered = r.items.filter((i) => i.answer).length;
-        const status = r.completedAt ? `answered ${shortDate(r.completedAt)}` : r.expired ? "withdrawn or expired" : r.openedAt ? `opened ${shortDate(r.openedAt)}, ${answered} of ${r.items.length} answered` : "not opened yet";
+        const status = r.completedAt ? `answered ${shortDate(r.completedAt)}${r.checked ? "" : ", not checked"}` : r.expired ? "withdrawn or expired" : r.openedAt ? `opened ${shortDate(r.openedAt)}, ${answered} of ${r.items.length} answered` : r.emailedAt ? `emailed ${shortDate(r.emailedAt)}, not opened yet` : "not opened yet";
         return (
           <div key={r.id} className="confirm-req">
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
               <b>{r.buyerName}{r.buyerTitle ? `, ${r.buyerTitle}` : ""}</b><span className="note">{status}</span>
             </div>
+            {r.email && <div className="note">{r.email}</div>}
+            {answered > 0 && !r.checked && <div className="note" style={{ color: "#92400e" }}>These answers didn't come from their mailbox, so they're saved &ldquo;To confirm&rdquo;.</div>}
             {r.items.map((i, n) => (
               <div key={n} className="ans">
-                <span className="note">{(QUESTION_LABELS[i.questionKey] ?? i.questionKey).replace(/([^?])$/, "$1:")} </span>
-                {i.answer === "confirmed" && <><span style={{ color: "#0f766e", fontWeight: 600 }}>Confirmed</span> &ldquo;{i.statement}&rdquo;</>}
+                <span className="note">{(i.questionKey ? QUESTION_LABELS[i.questionKey] ?? i.questionKey : "About the account").replace(/([^?])$/, "$1:")} </span>
+                {i.answer === "confirmed" && <><span style={{ color: r.checked ? "#0f766e" : "#92400e", fontWeight: 600 }}>{r.checked ? "Confirmed" : "To confirm"}</span> &ldquo;{i.statement}&rdquo;</>}
                 {i.answer === "corrected" && <><span style={{ color: "#92400e", fontWeight: 600 }}>Corrected</span> &ldquo;{i.correction}&rdquo; <span className="note">(we had: {i.statement})</span></>}
                 {!i.answer && <>&ldquo;{i.statement}&rdquo; <span className="note">waiting</span></>}
               </div>

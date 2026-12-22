@@ -10,7 +10,7 @@ const ago = (iso: string) => {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
-const ICON: Record<string, string> = { opened: "proposals", reading_value: "proposals", question: "coaching", forwarded: "users", contradiction: "alert", confirmed: "check", corrected: "alert", evidence_won: "spark" };
+const ICON: Record<string, string> = { opened: "proposals", reading_value: "proposals", question: "coaching", forwarded: "users", contradiction: "alert", confirmed: "check", corrected: "alert", answered: "coaching", evidence_won: "spark" };
 
 /** Buyer moments as they happen: who opened, read, asked, forwarded, or contradicted what we had. */
 export function Bell() {

@@ -3,12 +3,12 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type Category, type CockpitData, type CurrentForecast, type DealRoom, type DealSummary, type MeetingBriefData, type TeamForecast, type TodayData } from "../api";
-import { CallForm, ConfirmForm, LogForm, UpdateForm } from "./AskForms";
+import { CallForm, ChangeForm, type Change, ConfirmForm, LogForm, UpdateForm } from "./AskForms";
 import { BuyerJourney } from "./BuyerJourney";
 import { EvidenceItems } from "./EvidenceItems";
 import { Bar, Pill, shortDate, Skeleton } from "./ui";
 
-export interface OpenPanel { panel: "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | "log" | "confirm" | "update" | "forecast_call"; id: string | null; name: string | null; label: string; headline: string; fill: AskFill | null }
+export interface OpenPanel { panel: "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | "log" | "confirm" | "update" | "forecast_call" | "change"; id: string | null; name: string | null; label: string; headline: string; fill: AskFill | null; change: Change | null }
 
 /** The live part of the app an answer opened. Each reads the same data as its full page and links to it. */
 export function AskPanel({ p, cited, done, onDone }: { p: OpenPanel; cited: string[]; done?: string; onDone: (message: string) => void }) {
@@ -25,6 +25,7 @@ export function AskPanel({ p, cited, done, onDone }: { p: OpenPanel; cited: stri
     case "log": return <LogForm {...form} />;
     case "confirm": return <ConfirmForm {...form} />;
     case "update": return <UpdateForm {...form} />;
+    case "change": return <ChangeForm c={p.change!} done={done} onDone={onDone} />;
     case "forecast_call": return <CallForm {...form} />;
   }
 }
@@ -85,6 +86,7 @@ function MeetingPanel({ id }: { id: string }) {
       {(d) => !d.brief ? <div className="note">This meeting isn't linked to a deal, so there's no brief.</div> : (
         <div className="askcols">
           <div>
+            {d.brief.toConfirm.length > 0 && <><div className="lbl">Check these with them</div><ul className="plain">{d.brief.toConfirm.map((x, i) => <li key={i}>&ldquo;{x.statement}&rdquo;<div className="note">{x.sentAt ? "Sent to them, no answer yet" : "Not confirmed yet"}</div></li>)}</ul></>}
             <div className="lbl">Questions to ask</div>
             {d.brief.questions.length ? <ul className="plain">{d.brief.questions.map((x) => <li key={x.key}>&ldquo;{x.ask}&rdquo;<div className="note">{x.label}</div></li>)}</ul> : <div className="note">Every question is confirmed. Agree the close plan and the date.</div>}
           </div>

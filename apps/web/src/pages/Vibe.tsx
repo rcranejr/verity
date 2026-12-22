@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CustomFieldDef, GateDef, StageGates } from "@verity/core";
 import { api, ApiError, money } from "../api";
@@ -95,7 +95,9 @@ export function Vibe() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["vibe"], queryFn: () => api<State>("/vibe") });
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [text, setText] = useState("");
+  const [params] = useSearchParams();
+  /** Words carried over from Ask wait in the box: nothing is sent until the person does. */
+  const [text, setText] = useState((params.get("ask") ?? "").slice(0, 2000));
   const [reason, setReason] = useState("");
   const [done, setDone] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);

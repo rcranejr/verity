@@ -1,3 +1,4 @@
+import { notePoints, startsAsCall, topicOf, type NotePoint } from "./callNote.js";
 import { QUESTION_KEYS, QUESTIONS, type QuestionKey } from "./dealTruth.js";
 
 /**
@@ -5,7 +6,7 @@ import { QUESTION_KEYS, QUESTIONS, type QuestionKey } from "./dealTruth.js";
  * This file holds the parts that never depend on Claude: which panels exist, how a prompt is matched to a
  * record when Claude isn't connected, and the check every sentence must pass before anyone sees it.
  */
-export type AskPanelKey = "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | AskFormKey;
+export type AskPanelKey = "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | "change" | AskFormKey;
 /** Panels that take input. They open filled in from the prompt; nothing saves until the person clicks. */
 export type AskFormKey = "log" | "confirm" | "update" | "forecast_call";
 export type AskSubject = "deal" | "account" | "meeting" | null;
@@ -21,8 +22,8 @@ export const ASK_PANELS: AskPanelDef[] = [
   { key: "team_forecast", label: "Team forecast", subject: null, about: "the team's forecast by person, and commit deals the evidence doesn't back yet", roles: LEADERS, feature: "forecast" },
   { key: "today", label: "Today's moves", subject: null, about: "the user's most valuable moves today and today's meetings", roles: ["rep"] },
   { key: "deals", label: "Deals", subject: null, about: "the open deals the user can see, with proof scores" },
-  { key: "log", label: "Log what you heard", subject: "deal", about: "record something the person heard or knows about a deal; it saves as to confirm",
-    fills: "questionKey (one of: why_change, worth, decider, champion, process, criteria, competition, why_now), summary (what was said, in the person's own words)" },
+  { key: "log", label: "Log what you heard", subject: "deal", about: "record what the person heard or knows about a deal, such as after a phone call; it saves as to confirm",
+    fills: "questionKey (one of: why_change, worth, decider, champion, process, criteria, competition, why_now), summary (what was said, in the person's own words), points (only when they said more than one separate thing: a list of {questionKey, summary}, one per thing), buyerName (who they heard it from), closeDate (YYYY-MM-DD, only if they said when the buyer will sign)" },
   { key: "confirm", label: "Buyer Confirm", subject: "deal", about: "prepare a link that asks a buyer to confirm what was heard", fills: "buyerName" },
   { key: "update", label: "Change the deal", subject: "deal", about: "change a deal's next step, close date or forecast category", fills: "nextStep, closeDate (YYYY-MM-DD), category (commit, best_case, pipeline or omit)" },
   { key: "forecast_call", label: "Submit your forecast", subject: null, about: "submit the person's own forecast call for this checkpoint", roles: ["rep"], feature: "forecast", fills: "worst, commit, best (plain dollar numbers the person gave), note" },
@@ -34,9 +35,9 @@ export const askPanelsFor = (role: string, features: string[]) =>
 
 // ---------- Matching a prompt without Claude ----------
 
-const words = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/['’]s\b/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+export const wordsOf = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/['’]s\b/g, "").split(/[^a-z0-9]+/).filter(Boolean);
 /** Words too common to identify a record on their own. */
-const COMMON = new Set(["the", "a", "an", "and", "of", "for", "new", "past", "deal", "deals", "account", "year", "win", "loss", "call", "intro", "group", "company", "inc", "llc", "ltd", "corp", "co",
+export const COMMON = new Set(["the", "a", "an", "and", "of", "for", "new", "past", "deal", "deals", "account", "year", "win", "loss", "call", "intro", "group", "company", "inc", "llc", "ltd", "corp", "co",
   "today", "forecast", "evidence", "buyer", "meeting", "next", "first", "my", "our", "team", "open", "best", "commit", "proof"]);
 
 const oneEditApart = (a: string, b: string) => {
@@ -59,13 +60,13 @@ export interface Named { id: string; name: string; closed?: boolean }
  * means the prompt is ambiguous and the person should choose; a word shared by many records identifies none of them.
  */
 export function matchNamed<T extends Named>(prompt: string, items: T[]): T[] {
-  const said = words(prompt);
+  const said = wordsOf(prompt);
   const set = new Set(said);
   const line = ` ${said.join(" ")} `;
   let best = 0;
   let found: T[] = [];
   for (const it of items) {
-    const w = words(it.name);
+    const w = wordsOf(it.name);
     const first = w.find((x) => x.length > 2 && !COMMON.has(x));
     if (!first) continue;
     let score = 0;
@@ -122,9 +123,9 @@ export function matchPeople<T extends { name: string }>(prompt: string, people: 
 // ---------- Input: which form a prompt asks for, and what to fill in ----------
 
 /** What a form opens with. Every value is a suggestion the person sees and can change before saving. */
-export interface AskFill { questionKey?: QuestionKey; summary?: string; buyerName?: string; nextStep?: string; closeDate?: string; category?: "commit" | "best_case" | "pipeline" | "omit"; worst?: number; commit?: number; best?: number; note?: string }
+export interface AskFill { questionKey?: QuestionKey; summary?: string; /** More than one thing heard in the same conversation. */ points?: NotePoint[]; buyerName?: string; nextStep?: string; closeDate?: string; category?: "commit" | "best_case" | "pipeline" | "omit"; worst?: number; commit?: number; best?: number; note?: string }
 
-const QUESTION_START = /^\s*(who|what|when|where|why|how|which|is|are|was|were|does|do|did|has|have|can|could|should|will|show|tell|give|list|summari[sz]e)\b/i;
+export const QUESTION_START = /^\s*(who|what|when|where|why|how|which|is|are|was|were|does|do|did|has|have|can|could|should|will|show|tell|give|list|summari[sz]e)\b/i;
 const LOG_START = /^\s*(please\s+)?(log|record|note|jot down|write down|remember|add)\s*(this|a note)?\s*(that|:)?\s*/i;
 
 /** The form a prompt asks for, read from its words alone. */
@@ -136,7 +137,7 @@ export function formInWords(prompt: string): AskFormKey | null {
   if (isQuestion) return null;
   if (/^\s*(please\s+)?(change|set|update|move|push|pull|put|mark|make|add)\b/i.test(p) && /\b(next step|clos(e|es|ing)|close date|best case|commit|pipeline|omit)\b/i.test(p)) return "update";
   if (/^\s*(please\s+)?(move|push|pull)\b/i.test(p) && dateInWords(p, "2000-01-01")) return "update";
-  if (/^\s*(please\s+)?(log|record|note|jot down|write down|remember|add (that|a note))\b/i.test(p) || new RegExp(`\\b(${VERBS}|told (me|us))\\b`, "i").test(p)) return "log";
+  if (/^\s*(please\s+)?(log|record|note|jot down|write down|remember|add (that|a note))\b/i.test(p) || new RegExp(`\\b(${VERBS}|told (me|us))\\b`, "i").test(p) || startsAsCall(p)) return "log";
   return null;
 }
 
@@ -172,7 +173,11 @@ export function fillFromWords(form: AskFormKey, prompt: string, today: string, p
   if (form === "log") {
     const q = questionInWords(prompt);
     const said = prompt.trim().replace(LOG_START, "").trim();
-    return { ...(q ? { questionKey: q } : {}), summary: said.charAt(0).toUpperCase() + said.slice(1) };
+    const points = notePoints(said);
+    // A signing date is the deal's close date. Any other date in a note isn't.
+    const signing = points.find((x) => /\b(sign(s|ing)?|clos(e|es|ing))\b.*\b(by|on|before|in)\b/i.test(x.summary) && dateInWords(x.summary, today));
+    return { ...(q ? { questionKey: q } : {}), summary: said.charAt(0).toUpperCase() + said.slice(1), ...(points.length > 1 ? { points } : points[0] && startsAsCall(said) ? { summary: points[0].summary, ...(points[0].questionKey ? { questionKey: points[0].questionKey } : {}) } : {}),
+      ...(people.length === 1 ? { buyerName: people[0]! } : {}), ...(signing ? { closeDate: dateInWords(signing.summary, today)! } : {}) };
   }
   if (form === "confirm") return people.length === 1 ? { buyerName: people[0]! } : {};
   if (form === "update") {
@@ -199,7 +204,13 @@ export function checkFill(form: AskFormKey, raw: Record<string, unknown>, prompt
   const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.trim().length <= max && numbersIn(v).every((n) => typed.includes(n)) ? v.trim() : undefined);
   const amount = (v: unknown) => { const n = typeof v === "number" ? v : typeof v === "string" ? numbersIn(v)[0] : undefined; return n !== undefined && typed.includes(n) ? n : undefined; };
   const only = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as AskFill;
-  if (form === "log") return only({ questionKey: QUESTION_KEYS.includes(raw.questionKey as QuestionKey) ? raw.questionKey as QuestionKey : words.questionKey, summary: text(raw.summary, 2000) ?? words.summary });
+  if (form === "log") {
+    const given = (Array.isArray(raw.points) ? raw.points : []).slice(0, 8).map((x: { questionKey?: unknown; summary?: unknown }): NotePoint | null => {
+      const summary = text(x?.summary, 2000), q = QUESTION_KEYS.includes(x?.questionKey as QuestionKey) ? x.questionKey as QuestionKey : summary ? topicOf(summary) : undefined;
+      return summary ? { ...(q ? { questionKey: q } : {}), summary } : null;
+    }).filter((x): x is NotePoint => !!x);
+    return only({ points: given.length > 1 ? given : words.points, buyerName: people.find((p) => p.toLowerCase() === String(raw.buyerName ?? "").toLowerCase()) ?? words.buyerName, closeDate: words.closeDate, questionKey: QUESTION_KEYS.includes(raw.questionKey as QuestionKey) ? raw.questionKey as QuestionKey : words.questionKey, summary: text(raw.summary, 2000) ?? words.summary });
+  }
   if (form === "confirm") return only({ buyerName: people.find((p) => p.toLowerCase() === String(raw.buyerName ?? "").toLowerCase()) ?? words.buyerName });
   if (form === "update") {
     const d = typeof raw.closeDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.closeDate) && !Number.isNaN(Date.parse(raw.closeDate)) && raw.closeDate >= today ? raw.closeDate : undefined;

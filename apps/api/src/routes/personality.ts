@@ -216,7 +216,7 @@ export async function movesFor(db: Db, accountId: string, at: Date) {
 
 function askView(a: any) {
   return { id: a.id, moveKey: a.move_key, person: a.person_name, channel: a.channel, text: a.ask_text, status: a.status, askedAt: a.asked_at,
-    askedBy: a.asked_by ?? null, answer: a.answer_text, answerFrom: a.answer_from, answeredAt: a.answered_at, crmTaskId: a.crm_task_id };
+    askedBy: a.asked_by ?? null, answer: a.answer_text, answerFrom: a.answer_from, answeredAt: a.answered_at, toConfirm: a.status === "answered" && !!a.evidence_id, dealId: a.deal_id, crmTaskId: a.crm_task_id };
 }
 
 // ------------------------------------------------------------------------------------------- routes
@@ -306,6 +306,19 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
+  /** Whether a call, meeting or email we hold has someone at this account saying these words. */
+  const saidByBuyer = async (db: Db, accountId: string, text: string) => {
+    const flat = (s: string) => ` ${s.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    const words = flat(text);
+    if (words.trim().split(" ").length < 3) return false;
+    const held = (await db.query<{ t: string }>(
+      `SELECT string_agg(t.text, ' ' ORDER BY t.seq) AS t FROM transcript_lines t JOIN calls c ON c.id = t.call_id JOIN deals d ON d.id = c.deal_id
+         WHERE d.account_id = $1 AND t.side = 'buyer' GROUP BY t.call_id
+       UNION ALL SELECT e.quote FROM evidence e JOIN deals d ON d.id = e.deal_id
+         WHERE d.account_id = $1 AND e.status = 'verified' AND e.created_by <> 'user' AND e.source_type <> 'rep_entry' AND e.quote IS NOT NULL`, [accountId])).rows;
+    return held.some((h) => flat(h.t).includes(words));
+  };
+
   const loadAsk = async (db: Db, id: string) => uuid.safeParse(id).success ? (await db.query("SELECT * FROM account_asks WHERE id = $1", [id])).rows[0] : undefined;
 
   /** Their reply, pasted or picked from a call. It doesn't count until someone confirms it is the buyer's own words. */
@@ -315,7 +328,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
       if (!b.success) return reply.code(400).send({ error: "Paste their reply and say who it\u2019s from" });
       const a = await loadAsk(db, req.params.id);
       if (!a || !(await canEdit(db, a.account_id))) return reply.code(404).send({ error: "Ask not found" });
-      await db.query("UPDATE account_asks SET status = 'answered', answer_text = $2, answer_from = $3, answered_at = $4 WHERE id = $1", [a.id, b.data.text.trim(), b.data.from.trim(), now()]);
+      await db.query("UPDATE account_asks SET status = 'answered', answer_text = $2, answer_from = $3, answered_at = $4, evidence_id = NULL WHERE id = $1", [a.id, b.data.text.trim(), b.data.from.trim(), now()]);
       return movesFor(db, a.account_id, now());
     }),
   );
@@ -328,6 +341,19 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
       if (a.status !== "answered" || !a.answer_text) return reply.code(409).send({ error: "Log their answer first" });
       let evidenceId: string | null = null;
       const spec = GAP_ASK[a.move_key];
+      // A reply someone typed is their word for what the buyer said. It counts only when Selverity has the buyer
+      // saying it: in a call, a meeting or an email. Otherwise it's saved "To confirm", and the buyer can confirm it.
+      if (!(await saidByBuyer(db, a.account_id, a.answer_text))) {
+        if (spec?.question && a.deal_id && !a.evidence_id) {
+          evidenceId = (await db.query(
+            `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, summary, occurred_at, created_by)
+             VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,$7,'user') RETURNING id`,
+            [req.ctx.tenantId, a.deal_id, spec.question, `ask:${a.id}`, a.answer_from, a.answer_text.slice(0, 1000), a.answered_at ?? now()])).rows[0]!.id;
+          await db.query("UPDATE account_asks SET evidence_id = $2 WHERE id = $1", [a.id, evidenceId]);
+          await audit(db, req.ctx, { actorType: "user", action: "ask.to_confirm", entityType: "account", entityId: a.account_id, details: { moveKey: a.move_key } });
+        }
+        return { ...(await movesFor(db, a.account_id, now())), toConfirm: { dealId: a.deal_id, from: a.answer_from } };
+      }
       if (spec) {
         if (!a.deal_id) return reply.code(409).send({ error: "There\u2019s no open deal to add this to" });
         evidenceId = (await db.query(

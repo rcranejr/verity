@@ -169,6 +169,8 @@ export interface MeetingBriefData {
     people: { name: string; title: string | null; role: PlanRole | null; visionConfirmed: boolean }[];
     steps: { text: string; owner_name: string | null; committed: boolean }[];
     lastHeard: { quote: string; speaker: string | null; at: string }[];
+    /** Heard, but the buyer hasn't confirmed it. sentAt: when they were asked. */
+    toConfirm: { label: string; statement: string; sentAt: string | null }[];
   };
 }
 export interface FollowUpData { id: string; deal_id: string; deal_name: string; mine: boolean; meeting_title: string; subject: string; body: string; next_steps: { text: string; owner: string; due: string | null }[]; status: "draft" | "sent" | "dismissed"; created_at: string }
@@ -300,7 +302,9 @@ export interface DealsHome {
 // Account personality and the account plan's moves.
 export type MoveState = "not" | "asked" | "answered" | "verified";
 export type Channel = "email" | "meeting" | "call" | "task";
-export interface AskView { id: string; moveKey: string; person: string | null; channel: Channel; text: string; status: "asked" | "answered" | "verified" | "reopened"; askedAt: string; askedBy: string | null; answer: string | null; answerFrom: string | null; answeredAt: string | null; crmTaskId: string | null }
+export interface AskView { id: string; moveKey: string; person: string | null; channel: Channel; text: string; status: "asked" | "answered" | "verified" | "reopened"; askedAt: string; askedBy: string | null; answer: string | null; answerFrom: string | null; answeredAt: string | null; crmTaskId: string | null;
+  /** Logged and saved on the deal, but nothing from the buyer backs it yet. */
+  toConfirm: boolean; dealId: string | null }
 export interface MoveItem {
   key: string; source: "gap" | "trait" | "signal"; chapter: string; title: string; gain: number | null; stake: string; atRisk: boolean; sprint: boolean;
   usual: string | null; why: string | null; person: string | null; channel: "email" | "meeting" | "call" | null; subject: string | null; ask: string | null;

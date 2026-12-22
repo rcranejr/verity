@@ -1,14 +1,16 @@
 import type { FastifyPluginAsync } from "fastify";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { askPanelsFor, asksToChange, checkAskLines, checkFill, dayKey, DEFAULT_ASKS, fillFromWords, formInWords, isAskForm, matchPeople, effectiveFeatures, matchNamed, openGaps, panelsInWords, questionInWords, questionLabel,
-  type AskFill, type AskLine, type AskPanelKey, type AskSource, type QuestionKey, type TruthQuestion } from "@verity/core";
-import { askV2, OutputError, type AiGateway, type AskOutput, type SourceRef } from "@verity/ai";
+import { actionInWords, askActionsFor, askAction, askPanelsFor, asksToChange, pageInWords, replyInWords, whoMay, checkAskLines, checkFill, dayKey, DEFAULT_ASKS, fillFromWords, formInWords, isAskForm, matchPeople, effectiveFeatures, matchNamed, openGaps, panelsInWords, questionInWords, questionLabel,
+  type ActionAccess, type AskActionKey, type AskFill, type AskLine, type AskPanelKey, type AskSource, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { askV4, OutputError, type AiGateway, type AskOutput, type SourceRef } from "@verity/ai";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
+import { prepareChange, requestFor, type AskChange, type Env, type Scope } from "../askActions.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { buildCockpit } from "./cockpit.js";
 import { dealGates } from "./deals.js";
+import { hasVibeAccess } from "./journey.js";
 import { currentForecast, forecastContext } from "./forecast.js";
 import { teamForecast, TeamForecastError } from "./teamForecast.js";
 import { briefFor, todayFor, validZone } from "./today.js";
@@ -22,6 +24,11 @@ const turn = z.object({
   tz: z.string().max(60).optional(),
 });
 
+const doBody = z.object({
+  action: z.string().max(40), targetIds: z.array(z.string().max(300)).max(100).default([]), values: z.record(z.string().max(40), z.union([z.string().max(20_000), z.number(), z.null()])).default({}),
+  scope: z.object({ dealId: id, accountId: id }).default({}), tz: z.string().max(60).optional(),
+});
+
 const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 const day = (d: Date | string | null) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -31,13 +38,20 @@ interface Deal { id: string; ref: string; name: string; accountId: string | null
 interface Meeting { id: string; ref: string; name: string; at: Date; dealId: string | null }
 interface EvidenceRow { id: string; question_key: QuestionKey; status: AskSource["status"]; source_type: string; source_ref: string; speaker: string | null; quote: string | null; summary: string; occurred_at: Date }
 /** One panel, looked up: the headline the app writes, facts for Claude, and the answer the app gives on its own. */
-interface Looked { panel: AskPanelKey; subjectId: string | null; name: string | null; headline: string; facts: string; lines: AskLine[]; fill?: AskFill; instead?: boolean }
+interface Looked { panel: AskPanelKey; subjectId: string | null; name: string | null; headline: string; facts: string; lines: AskLine[]; fill?: AskFill; change?: AskChange; instead?: boolean }
 
-/** Everything the person may see that a prompt could be about. Row-level security decides what's in it. */
-async function loadWorld(db: Db, at: Date) {
+/** Who's asking, and which changes are theirs to make. */
+async function loadAccess(db: Db, claude: boolean) {
   const me = (await db.query<{ name: string; role: string }>("SELECT name, role FROM users WHERE id = app_user_id()")).rows[0]!;
   const plan = (await db.query<{ plan: string }>("SELECT plan FROM tenants WHERE id = app_tenant_id()")).rows[0]?.plan ?? "starter";
   const overrides = Object.fromEntries((await db.query<{ feature: string; enabled: boolean }>("SELECT feature, enabled FROM tenant_feature_overrides")).rows.map((r) => [r.feature, r.enabled]));
+  const access: ActionAccess = { role: me.role, features: effectiveFeatures(plan, overrides), vibe: await hasVibeAccess(db), claude };
+  return { me, access, actions: askActionsFor(access) };
+}
+
+/** Everything the person may see that a prompt could be about. Row-level security decides what's in it. */
+async function loadWorld(db: Db, at: Date, claude: boolean) {
+  const { me, access, actions } = await loadAccess(db, claude);
   const rows = (await db.query<{ id: string; name: string; account_id: string | null; account: string | null; owner: string; mine: boolean; amount: string; stage: string; close_date: Date | null; is_closed: boolean }>(
     `SELECT d.id, d.name, d.account_id, a.name AS account, u.name AS owner, d.owner_id = app_user_id() AS mine, d.amount, d.stage, d.close_date, d.is_closed
      FROM deals d JOIN users u ON u.id = d.owner_id LEFT JOIN accounts a ON a.id = d.account_id ORDER BY d.is_closed, d.amount DESC, d.name`)).rows;
@@ -55,7 +69,7 @@ async function loadWorld(db: Db, at: Date) {
     `SELECT id, subject, occurred_at, deal_id FROM activities WHERE kind = 'meeting' AND owner_id = app_user_id() AND occurred_at >= $1 AND occurred_at < $2 ORDER BY occurred_at LIMIT 40`,
     [new Date(at.getTime() - 12 * 3_600_000), new Date(at.getTime() + 21 * 86_400_000)])).rows
     .map((m, i) => ({ id: m.id, ref: `M${i + 1}`, name: m.subject ?? "Meeting", at: m.occurred_at, dealId: m.deal_id }));
-  return { me, panels: askPanelsFor(me.role, effectiveFeatures(plan, overrides)), deals, accounts, meetings };
+  return { me, panels: askPanelsFor(me.role, access.features), access, actions, deals, accounts, meetings };
 }
 type World = Awaited<ReturnType<typeof loadWorld>>;
 
@@ -133,7 +147,7 @@ class Lookup {
     }
     if (panel === "confirm") {
       if (!deal?.mine || deal.closed) return null;
-      return { name: deal.name, headline: `Check what you'd like the buyer on ${deal.name} to confirm. You get a link to send yourself; Selverity emails no one.`,
+      return { name: deal.name, headline: `Check what you'd like the buyer on ${deal.name} to confirm. Selverity emails it to them when you say so, or gives you a link to send.`,
         facts: `Deal ${deal.name}, people ${deal.people.join(", ") || "none on record"}`, lines: [] };
     }
     if (panel === "update") {
@@ -186,12 +200,14 @@ class Lookup {
         headline: b ? `Goal for ${m.name}: ${b.goal}` : `${m.name} isn't linked to a deal, so there's no brief yet.`,
         facts: b ? [
           `Deal: ${b.deal.name}, ${money(b.deal.amount)}. Next step on record: ${b.deal.nextStep ?? "none"}`,
+          `Heard but not confirmed by the buyer yet, to check with them: ${b.toConfirm.map((c) => c.statement).join(" | ") || "nothing"}`,
           `Questions to ask: ${b.questions.map((q) => `${q.label} "${q.ask}"`).join(" | ") || "none open"}`,
           `Risks: ${b.risks.join(" | ") || "none flagged"}`,
           `Buying team: ${b.people.map((p) => `${p.name}${p.title ? `, ${p.title}` : ""}`).join(" | ") || "none on record"}`,
           `What the buyer said last:\n${(await this.dealEvidence(m.dealId!)).filter((e) => e.quote).slice(0, 4).map((e) => `  ${e.ref} (${e.speaker ?? "no speaker"}, ${day(e.occurred_at)}): "${e.quote}"`).join("\n") || "  nothing yet"}`,
         ].join("\n") : "This meeting isn't linked to a deal.",
-        lines: (b?.questions ?? []).slice(0, 3).map((q) => line(`Ask: "${q.ask}"`, "gap")),
+        lines: [...(b?.toConfirm ?? []).slice(0, 2).map((c) => line(`Check with them: "${c.statement}"`, "gap")), ...(b?.questions ?? [])
+          .slice(0, 3).map((q) => line(`Ask: "${q.ask}"`, "gap"))],
       };
     }
     if (panel === "forecast") {
@@ -268,11 +284,28 @@ function evidenceLines(ev: (EvidenceRow & { ref: string })[], questions: { key: 
   return out;
 }
 
-type Pick = { panel: AskPanelKey; subjectId: string | null; fill?: AskFill };
+type Pick = { panel: AskPanelKey; subjectId: string | null; fill?: AskFill; action?: { key: AskActionKey; scope: Scope; raw?: Record<string, unknown> } };
 /** A record to choose when a name fits several. Its id goes back as the subject, so two records with one name still resolve. */
 type Choice = { label: string; prompt: string; dealId: string | null; accountId: string | null; meetingId: string | null };
 const choice = (message: string, kind: "deal" | "account" | "meeting", r: { id: string; name: string }): Choice => ({ label: r.name, prompt: `${message.slice(0, 200)} (${r.name})`,
   dealId: kind === "deal" ? r.id : null, accountId: kind === "account" ? r.id : null, meetingId: kind === "meeting" ? r.id : null });
+
+/** The deal or account a change is about: the one it names, or the one being discussed. Several that fit are for the person to choose. */
+function scopeInWords(message: string, world: World, context: z.infer<typeof turn>["context"]): Scope | Choice[] {
+  const deals = matchNamed(message, world.deals), accounts = matchNamed(message, world.accounts);
+  const chosen = deals.find((d) => d.id === context.dealId);
+  const sameAccount = deals.length > 1 && deals.every((d) => d.accountId && d.accountId === deals[0]!.accountId);
+  if (deals.length > 1 && !chosen && !sameAccount) return deals.map((d) => choice(message, "deal", d));
+  const deal = chosen ?? (deals.length === 1 ? deals[0] : undefined);
+  const account = accounts.find((a) => a.id === (deal?.accountId ?? context.accountId)) ?? (accounts.length === 1 ? accounts[0] : undefined);
+  if (deal || sameAccount || account) return { dealId: deal?.id ?? null, accountId: deal ? deal.accountId : sameAccount ? deals[0]!.accountId : account!.id, named: true, name: deal?.name ?? account?.name ?? deals[0]!.account };
+  if (accounts.length > 1) return accounts.map((a) => choice(message, "account", a));
+  const last = world.deals.find((d) => d.id === context.dealId);
+  return { dealId: last?.id ?? null, accountId: last?.accountId ?? world.accounts.find((a) => a.id === context.accountId)?.id ?? null, named: false, name: null };
+}
+
+/** Pages for what a card can't do: files, another company's sign-in, layouts. */
+const PAGE_ROLES: Record<string, string[]> = { "/admin/integrations": ["admin", "revops"], "/admin/branding": ["admin"], "/admin/verticals": ["admin", "revops"] };
 
 /** What a prompt asks for, read from its words alone: used to look facts up before asking Claude, and to answer without it. */
 function readPrompt(message: string, world: World, context: z.infer<typeof turn>["context"], today: string): { picks: Pick[]; choices: Choice[]; missing: string | null } {
@@ -335,30 +368,71 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
       if (!b.success) return reply.code(400).send({ error: "Type what you'd like to know" });
       const { message, history, context } = b.data;
       const at = now();
-      const world = await loadWorld(db, at);
+      const world = await loadWorld(db, at, !!gateway);
       const tz = validZone(b.data.tz), today = dayKey(at, tz);
       const look = new Lookup(db, req.ctx.userId, at, tz, world, questionInWords(message));
-      const read = readPrompt(message, world, context, today);
+      const env = (scope: Scope): Env => ({ db, userId: req.ctx.userId, role: world.me.role, at, tz, scope });
+      const change = async (a: NonNullable<Pick["action"]>): Promise<Looked[] | string> => {
+        const c = await prepareChange(env(a.scope), a.key, message, today, a.raw);
+        if ("line" in c) return c.line;
+        const { label, say, sayFor } = c.change;
+        return [{ panel: "change", subjectId: a.key, name: label, headline: `${label}: check this, then type "${say && !sayFor ? say : "confirm"}" or use the button.`, facts: `Card open: ${label}. Nothing is saved yet.`, lines: [], change: c.change }];
+      };
       const open = async (picks: Pick[]) => {
         const out: Looked[] = [];
-        for (const p of picks) { const l = await look.open(p.panel, p.subjectId); out.push(...await orInstead(look, world, p, l)); }
+        for (const p of picks) {
+          if (p.action) { const c = await change(p.action); if (typeof c === "string") cant ??= c; else out.push(...c); continue; }
+          const l = await look.open(p.panel, p.subjectId); out.push(...await orInstead(look, world, p, l));
+        }
         return out;
       };
+      let cant: string | null = null, go: { to: string; label: string } | null = null;
+
+      // The change the words themselves ask for, if any.
+      const typed = replyInWords(message);
+      const confirming = /^\s*(please\s+)?confirm\b/i.test(message);
+      const scope = scopeInWords(message, world, context);
+      let named = actionInWords(message, world.actions);
+      // "Submit my forecast" is a rep's own call, though the same words from a manager mean the team's.
+      if (named && !world.actions.includes(named) && !/\bteam\b/i.test(message) && formInWords(message)) named = null;
+      const key = named ?? (typed && confirming && !Array.isArray(scope) && scope.dealId ? "count_answer" as const : null);
+      let read: ReturnType<typeof readPrompt> = { picks: [], choices: [], missing: null };
+      if (key && !world.actions.includes(key)) cant = whoMay(askAction(key)!, world.access);
+      else if (key && Array.isArray(scope) && !askAction(key)!.apart) read.choices = scope;
+      else if (key) {
+        const on: Scope = Array.isArray(scope) ? { dealId: null, accountId: null, named: false, name: null } : scope;
+        // "Confirm" with one deal in view means that deal's evidence.
+        const deal = world.deals.find((d) => d.id === on.dealId);
+        const none = key === "count_answer" && deal && "line" in await prepareChange(env({ ...on, named: true, name: deal.name }), key, message, today);
+        if (none) { read.picks = [{ panel: "confirm", subjectId: deal.id, fill: {} }]; read.missing = `Only the buyer's own words can confirm evidence, and no reply is waiting on ${deal.name}. This link asks them to confirm it.`; }
+        else if (key === "count_answer" && deal) read.picks = [{ panel: "change", subjectId: key, action: { key, scope: { ...on, named: true, name: deal.name } } }];
+        else read.picks = [{ panel: "change", subjectId: key, action: { key, scope: on } }];
+      } else if (typed) cant = "Nothing is waiting to be saved. Tell me what to change, such as \"approve the CRM updates\" or \"move the close date to Friday\".";
+      else {
+        const page = formInWords(message) ? null : pageInWords(message, (to) => !PAGE_ROLES[to] || PAGE_ROLES[to]!.includes(world.me.role));
+        if (page?.to === "/vibe" && !world.access.vibe) cant = "Changing how Selverity works needs Vibe access. An admin can give it to you on the Users page.";
+        else if (page) { go = page.to === "/vibe" ? { ...page, to: `/vibe?ask=${encodeURIComponent(message)}` } : page; cant = page.to === "/vibe" ? "That changes Selverity for your whole company, so it's worked out in Vibe. Your words are carried over, and nothing changes until it's published." : `That's done on the ${page.label} page.`; }
+        else read = readPrompt(message, world, context, today);
+      }
       let panels = await open(read.picks);
       let choices = read.choices;
       let lines: AskLine[] = [];
       let by: "claude" | "app" = "app";
       let notice: string | null = null;
 
-      if (gateway && !choices.length) {
+      if (gateway && !choices.length && !cant) {
         try {
-          const a = await askClaude(db, req.ctx, gateway, world, look, { message, history, context, today });
+          const a = await askClaude(db, req.ctx, gateway, world, look, { message, history, context, today }, change);
+          const input = (l: Looked) => isAskForm(l.panel) || l.panel === "change";
           const checked = checkAskLines(a.out.lines, look.sources(), look.facts(), message);
           if (checked.dropped.length) req.log.info({ dropped: checked.dropped.map((d) => d.why) }, "ask: lines dropped");
           // Claude's answer stands when something it wrote survived the check, or when it needs to know which record.
-          if (a.choices.length) { choices = a.choices; panels = []; by = "claude"; }
+          // Words that plainly ask for a change always get its card, even if Claude only wrote an answer.
+          if (panels.some(input) && !a.panels.some(input) && !a.choices.length) by = "app";
+          else if (a.cant && !a.panels.length) { cant = a.cant; panels = []; }
+          else if (a.choices.length) { choices = a.choices; panels = []; by = "claude"; }
           // An input panel speaks for itself: the headline says what to check, and a buyer's own words show beside it.
-          else if (a.panels.some((p) => isAskForm(p.panel))) { panels = a.panels; lines = panels[0]!.lines; by = "claude"; }
+          else if (a.panels.some(input)) { panels = a.panels; lines = panels[0]!.lines; by = "claude"; }
           else if (checked.kept.length) { lines = checked.kept.slice(0, 5); panels = a.panels; if (panels[0]?.instead) lines = panels[0].lines; by = "claude"; }
           else if (a.panels.length) panels = a.panels;
         } catch (e) {
@@ -367,32 +441,57 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
           notice = "Claude didn't answer this time, so this comes straight from your records.";
         }
       }
-      if (by === "app" && !choices.length) {
+      if (cant && !panels.length) lines = [line(cant, "note")];
+      else if (by === "app" && !choices.length) {
         lines = panels[0]?.lines ?? [];
-        if (asksToChange(message) && !read.missing && !panels.some((p) => isAskForm(p.panel) || p.instead)) lines = [line("I can log what you heard, prepare a Buyer Confirm link, change a next step, close date or forecast category, and submit your forecast. Anything else, change in the CRM.", "note"), ...lines];
+        if (asksToChange(message) && !read.missing && !panels.some((p) => isAskForm(p.panel) || p.panel === "change" || p.instead)) lines = [line("I couldn't match that to something you can change here. Say what to change and on which deal or account. A deal's amount and stage come from your CRM.", "note"), ...lines];
         if (read.missing && !(panels.length && !read.picks.length)) lines = [line(read.missing, "note"), ...lines];
         if (!panels.length && !lines.length) lines = [line("I can help with your deals, accounts, meetings and forecast. Try naming a deal, or ask about your day.", "note")];
       }
 
       const cited = [...new Set(lines.flatMap((l) => l.cites))].map((r) => look.evidence.get(r)!);
       const first = panels[0];
-      const dealId = panels.map((p) => (["evidence", "journey", "log", "confirm", "update"].includes(p.panel) ? p.subjectId : p.panel === "meeting" ? world.meetings.find((m) => m.id === p.subjectId)?.dealId : null)).find(Boolean) ?? null;
+      const dealId = panels.map((p) => (["evidence", "journey", "log", "confirm", "update"].includes(p.panel) ? p.subjectId : p.panel === "meeting" ? world.meetings.find((m) => m.id === p.subjectId)?.dealId : null)).find(Boolean) ?? panels.find((p) => p.change)?.change!.scope.dealId ?? null;
+      const accountId = panels.find((p) => p.change)?.change!.scope.accountId ?? null;
       return {
         by, notice, headline: first?.headline ?? null, lines,
         sources: cited.map((e) => ({ ref: e.ref, id: e.id, dealId: e.dealId, question: questionLabel(e.question_key), status: e.source_type === "rep_entry" ? "claimed" : e.status, speaker: e.speaker,
           quote: e.quote, summary: e.summary, sourceType: e.source_type, at: e.occurred_at })),
-        panels: panels.map((p) => ({ panel: p.panel, id: p.subjectId, name: p.name, label: world.panels.find((x) => x.key === p.panel)!.label, headline: p.headline, fill: p.fill ?? null })),
+        panels: panels.map((p) => ({ panel: p.panel, id: p.subjectId, name: p.name, label: p.change?.label ?? world.panels.find((x) => x.key === p.panel)!.label, headline: p.headline, fill: p.panel === "log" && p.fill && !world.deals.some((d) => d.id === p.subjectId && d.mine && !d.closed) ? { ...p.fill, closeDate: undefined } : p.fill ?? null, change: p.change ?? null })),
+        go,
         choices,
         next: nextPrompts(panels, world, dealId),
-        context: first ? { panel: isAskForm(first.panel) ? (first.panel === "forecast_call" ? "forecast" : "evidence") : first.panel, dealId, accountId: first.panel === "account" ? first.subjectId : world.deals.find((d) => d.id === dealId)?.accountId ?? null, meetingId: first.panel === "meeting" ? first.subjectId : null } : context,
+        context: first?.panel === "change" ? { panel: dealId ? "evidence" : accountId ? "account" : null, dealId, accountId, meetingId: null } : first ? { panel: isAskForm(first.panel) ? (first.panel === "forecast_call" ? "forecast" : "evidence") : first.panel, dealId, accountId: first.panel === "account" ? first.subjectId : world.deals.find((d) => d.id === dealId)?.accountId ?? null, meetingId: first.panel === "meeting" ? first.subjectId : null } : context,
       };
     }),
   );
 
+  /**
+   * Saves a card the person confirmed, by typing or clicking. It makes the same request the app's own button makes, as
+   * the same person, so that route's checks, its audit entry and any CRM write-back are the ones that always apply.
+   */
+  app.post("/ask/do", async (req, reply) => {
+    const b = doBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "That change can't be read. Ask for it again." });
+    const at = now();
+    // The inner transaction ends before the request below starts, so the two never wait on each other.
+    const made = await inContext(req, async (db) => {
+      const world = await loadAccess(db, !!gateway);
+      const def = askAction(b.data.action);
+      if (def && !world.actions.includes(b.data.action as AskActionKey)) return { status: 403, error: whoMay(def, world.access) };
+      return requestFor({ db, userId: req.ctx.userId, role: world.me.role, at, tz: validZone(b.data.tz), scope: { dealId: b.data.scope.dealId ?? null, accountId: b.data.scope.accountId ?? null, named: false, name: null } }, b.data.action, b.data.targetIds, b.data.values);
+    });
+    if ("error" in made) return reply.code(made.status).send({ error: made.error });
+    const r = await app.inject({ method: made.req.method, url: `${app.prefix}${made.req.url}`, headers: { authorization: req.headers.authorization! }, ...(made.req.body === undefined ? {} : { payload: made.req.body as object }) });
+    const body = r.body ? r.json() : null;
+    if (r.statusCode >= 400) return reply.code(r.statusCode).send({ error: body?.error ?? "That couldn't be saved", ...(body?.problems ? { problems: body.problems } : {}) });
+    return { saved: made.saved(body), link: made.link(body) };
+  });
+
   /** Prompts to start from, made from the person's own records. */
   app.get("/ask/starters", (req) =>
     inContext(req, async (db) => {
-      const world = await loadWorld(db, now());
+      const world = await loadWorld(db, now(), !!gateway);
       const has = (k: AskPanelKey) => world.panels.some((p) => p.key === k);
       const top = world.deals.find((d) => !d.closed && d.accountId) ?? world.deals.find((d) => !d.closed);
       const meeting = world.meetings.find((m) => m.dealId && new Date(m.at) > now());
@@ -440,7 +539,7 @@ function nextPrompts(panels: Looked[], world: World, dealId: string | null): str
 
 /** Asks Claude, looking up whatever panels it chose that weren't looked up yet and asking once more with those facts. */
 async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: AiGateway, world: World, look: Lookup,
-  t: { message: string; history: { role: "user" | "assistant"; text: string }[]; context: z.infer<typeof turn>["context"]; today: string }) {
+  t: { message: string; history: { role: "user" | "assistant"; text: string }[]; context: z.infer<typeof turn>["context"]; today: string }, change: (a: NonNullable<Pick["action"]>) => Promise<Looked[] | string>) {
   const byRef = new Map<string, { kind: "deal" | "account" | "meeting"; id: string; name: string }>([
     ...world.deals.map((d) => [d.ref, { kind: "deal" as const, id: d.id, name: d.name }] as const),
     ...world.accounts.map((a) => [a.ref, { kind: "account" as const, id: a.id, name: a.name }] as const),
@@ -451,9 +550,10 @@ async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: 
   const open = world.deals.filter((d) => !d.closed).slice(0, 150);
   const closed = world.deals.filter((d) => d.closed);
   const deals = [...open, ...closed.filter((d) => named.has(d.id) || d.id === current?.id), ...closed.filter((d) => d.accountId && !named.has(d.id) && d.id !== current?.id).slice(0, 30)];
-  const ask = async () => (await gateway.run(db, ctx, askV2, {
+  const ask = async () => (await gateway.run(db, ctx, askV4, {
     request: t.message, conversation: t.history, user: { name: world.me.name, role: world.me.role }, today: `${t.today} (${new Date(`${t.today}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })})`,
-    panels: world.panels, deals: deals.map((d) => ({ ...d })), accounts: world.accounts.slice(0, 200),
+    panels: world.panels, changes: world.actions.map((k) => { const d = askAction(k)!; return { key: k, about: d.about, fills: [...(d.pick ? [`target (${d.pick.toLowerCase()}: the words that say which)`] : []), ...d.fields.map((f) => `${f.key}${f.options?.length && f.options.length <= 10 ? ` (${f.options.map(([v]) => v).join(", ")})` : f.type === "date" ? " (YYYY-MM-DD)" : f.type === "number" ? " (number)" : ""}`)].join(", ") }; }),
+    deals: deals.map((d) => ({ ...d })), accounts: world.accounts.slice(0, 200),
     meetings: world.meetings.map((m) => ({ ref: m.ref, title: m.name, at: m.at.toISOString().slice(0, 16), deal: world.deals.find((d) => d.id === m.dealId)?.ref ?? null })),
     current: current ? `${current.ref} (${current.name})` : null, facts: look.facts(),
   }, look.refs())).output;
@@ -462,6 +562,14 @@ async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: 
   const picksOf = (o: AskOutput): Pick[] => {
     const out: Pick[] = [];
     for (const p of o.panels) {
+      if (world.actions.includes(p.panel as AskActionKey)) {
+        const on = p.subject ? byRef.get(p.subject) : undefined;
+        const deal = on?.kind === "deal" ? world.deals.find((d) => d.id === on.id) : undefined;
+        const scope: Scope = deal ? { dealId: deal.id, accountId: deal.accountId, named: true, name: deal.name } : on?.kind === "account" ? { dealId: null, accountId: on.id, named: true, name: on.name }
+          : { dealId: t.context.dealId && world.deals.some((d) => d.id === t.context.dealId) ? t.context.dealId : null, accountId: world.accounts.find((a) => a.id === t.context.accountId)?.id ?? null, named: false, name: null };
+        out.push({ panel: "change", subjectId: p.panel, action: { key: p.panel as AskActionKey, scope, raw: p.fill } });
+        continue;
+      }
       const def = world.panels.find((x) => x.key === p.panel);
       if (!def) continue;
       let subject = p.subject ? byRef.get(p.subject) : undefined;
@@ -483,13 +591,17 @@ async function askClaude(db: Db, ctx: Parameters<AiGateway["run"]>[1], gateway: 
   let out = await ask();
   let picks = picksOf(out);
   // Input panels need no second look: what they open with comes from the prompt.
-  if (picks.some((p) => !isAskForm(p.panel) && !look.done.has(Lookup.key(p.panel, p.subjectId)))) {
-    for (const p of picks) await look.open(p.panel, p.subjectId);
+  if (picks.some((p) => !isAskForm(p.panel) && !p.action && !look.done.has(Lookup.key(p.panel, p.subjectId)))) {
+    for (const p of picks) if (!p.action) await look.open(p.panel, p.subjectId);
     out = await ask();
     picks = picksOf(out);
   }
   const panels: Looked[] = [];
-  for (const p of picks) { panels.push(...await orInstead(look, world, p, await look.open(p.panel, p.subjectId))); }
+  let cant: string | null = null;
+  for (const p of picks) {
+    if (p.action) { const c = await change(p.action); if (typeof c === "string") cant ??= c; else panels.push(...c); continue; }
+    panels.push(...await orInstead(look, world, p, await look.open(p.panel, p.subjectId)));
+  }
   const choices = out.choices.map((r) => byRef.get(r)).filter((x) => !!x).map((x) => choice(t.message, x.kind, x));
-  return { out, panels, choices };
+  return { out, panels, choices, cant };
 }
