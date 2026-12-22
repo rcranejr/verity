@@ -1170,6 +1170,12 @@ describe("capture: calendar, email and recorder", () => {
     expect((await app.inject({ method: "POST", url: "/capture/google/connect", headers: await as("rep1") })).statusCode).toBe(409);
   });
 
+  it("says whose evidence can be acted on: the owner of an open deal", async () => {
+    const of = async (who: string) => (await app.inject({ url: `/deals/${ridgeDeal}`, headers: await as(who) })).json().canAct;
+    expect(await of("rep1")).toBe(true);
+    expect(await of("mgr1")).toBe(false);
+  });
+
   it("saves an after-call note as points to confirm, and counts the buyer's emailed yes", async () => {
     const rep = await as("rep1"), url = `/deals/${ridgeDeal}`;
     const points = [{ questionKey: "process", summary: "Dana said legal starts Monday" }, { questionKey: "process", summary: "They need a PO first" }, { questionKey: "why_now", summary: "They must be live by April" }];

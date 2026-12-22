@@ -7,7 +7,7 @@ import { BuyerConfirmCard } from "./BuyerConfirm";
 import { shortDate, Skeleton } from "./ui";
 
 /** An input panel: open with what the prompt gave, saved only by its button. `done` is what was saved, so it can't save twice. */
-interface FormProps { id: string; name: string; fill: AskFill; done?: string; onDone: (message: string) => void }
+interface FormProps { id: string; name: string; fill: AskFill; done?: string; onDone: (message: string) => void; /** Closes a card opened by hand, so "cancel" closes only it. */ onCancel?: () => void }
 
 /** What a card on screen offers to a typed "confirm": how to save it, or what's still missing. */
 export interface Typed { button: string; say?: string | null; missing: string | null; busy: boolean; submit: () => void; /** When part of the card is already saved: closes the rest, and says what didn't happen. */ cancel?: () => string }
@@ -30,7 +30,7 @@ export function LogForm(p: FormProps) {
   return p.done ? <AfterNote {...p} done={p.done} /> : <NoteForm {...p} />;
 }
 
-function NoteForm({ id, name, fill, onDone }: FormProps) {
+function NoteForm({ id, name, fill, onDone, onCancel }: FormProps) {
   const refresh = useRefresh();
   const [points, setPoints] = useState<Point[]>(() => (fill.points?.length ? fill.points : [{ summary: fill.summary ?? "", questionKey: fill.questionKey }])
     .map((x) => ({ summary: x.summary, question: x.questionKey ?? "", on: true })));
@@ -51,7 +51,7 @@ function NoteForm({ id, name, fill, onDone }: FormProps) {
     onSuccess: (also) => { onDone(`Saved ${kept.length > 1 ? `${kept.length} points ` : ""}on ${name} as "To confirm"${kept.length === 1 ? `, under "${QUESTION_LABELS[kept[0]!.question]}"` : ""}${also}`); void refresh(); },
   });
   const missing = !kept.length ? "Keep at least one point" : kept.some((x) => x.summary.trim().length < 3) ? "Write what you heard first" : kept.some((x) => !x.question) ? (many ? "Choose what each point answers first" : "Choose what it answers first") : null;
-  useTyped({ button: "Save to the deal", missing, busy: save.isPending, submit: () => save.mutate() });
+  useTyped({ button: "Save to the deal", missing, busy: save.isPending, submit: () => save.mutate(), ...(onCancel ? { cancel: () => { onCancel(); return "Cancelled. Nothing was saved."; } } : {}) });
   return (
     <form className="card askform" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
       {points.map((x, i) => (
@@ -68,7 +68,7 @@ function NoteForm({ id, name, fill, onDone }: FormProps) {
       ))}
       {newDate && <label className="notecheck"><input type="checkbox" checked={moveDate} onChange={(e) => setMoveDate(e.target.checked)} /> Also move the close date from {shortDate(was)} to {shortDate(newDate)}, here and in your CRM</label>}
       {save.error && <div className="error">{(save.error as Error).message}</div>}
-      <button className="btn primary" disabled={!!missing || save.isPending}>{save.isPending ? "Saving…" : "Save to the deal"}</button>
+      <div className="evbtns"><button className="btn primary" disabled={!!missing || save.isPending}>{save.isPending ? "Saving…" : "Save to the deal"}</button>{onCancel && <button type="button" className="btn" onClick={onCancel}>Cancel</button>}</div>
     </form>
   );
 }

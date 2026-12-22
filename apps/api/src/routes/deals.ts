@@ -110,7 +110,7 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
           [deal.id, new Date(at.getTime() - 14 * 86_400_000), at])).rows[0]!.n,
       };
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
-      return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected };
+      return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
     }),
   );
 

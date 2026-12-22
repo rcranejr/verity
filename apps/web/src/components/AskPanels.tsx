@@ -2,10 +2,11 @@ import type { AskFill } from "@verity/core";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type Category, type CockpitData, type CurrentForecast, type DealRoom, type DealSummary, type MeetingBriefData, type TeamForecast, type TodayData } from "../api";
+import { api, CATEGORY_LABELS, money, QUESTION_LABELS, type Category, type CockpitData, type CurrentForecast, type DealRoom, type DealSummary, type MeetingBriefData, type TeamForecast, type TodayData } from "../api";
 import { CallForm, ChangeForm, type Change, ConfirmForm, LogForm, UpdateForm } from "./AskForms";
 import { BuyerJourney } from "./BuyerJourney";
-import { EvidenceItems } from "./EvidenceItems";
+import { EvidenceActions, EvidenceMenu, StatusLabel } from "./EvidenceActions";
+import { aboutQuestion, EvidenceItems } from "./EvidenceItems";
 import { Bar, Pill, shortDate, Skeleton } from "./ui";
 
 export interface OpenPanel { panel: "evidence" | "journey" | "account" | "meeting" | "forecast" | "team_forecast" | "today" | "deals" | "log" | "confirm" | "update" | "forecast_call" | "change"; id: string | null; name: string | null; label: string; headline: string; fill: AskFill | null; change: Change | null }
@@ -46,13 +47,13 @@ function EvidencePanel({ id, cited }: { id: string; cited: string[] }) {
   const q = useQuery({ queryKey: ["deal", id], queryFn: () => api<DealRoom>(`/deals/${id}`) });
   return (
     <Panel title="What we know, and how we know it" to={`/deals/${id}`} link="Open the deal" q={q}>
-      {(d) => d.truth.questions.map((x) => (
+      {(d) => <EvidenceActions deal={d.canAct ? { id, name: d.deal.name } : null}>{d.truth.questions.map((x) => (
         <div key={x.key} className="proofrow">
           <b>{QUESTION_LABELS[x.key]}</b>
-          <div className="items"><EvidenceItems items={d.evidence.filter((e) => e.question_key === x.key)} cited={cited} /></div>
-          <div><Pill kind={x.status}>{STATUS_LABELS[x.status]}</Pill></div>
+          <div className="items"><EvidenceItems items={d.evidence.filter((e) => e.question_key === x.key)} cited={cited} /><EvidenceMenu id={`q:${x.key}`} about={aboutQuestion(d, x)} /></div>
+          <div><StatusLabel id={`q:${x.key}`} status={x.status} /></div>
         </div>
-      ))}
+      ))}</EvidenceActions>}
     </Panel>
   );
 }
