@@ -68,6 +68,22 @@ export async function send(deps: NotifyDeps, to: Channels, m: Message): Promise<
   return failed;
 }
 
+/** An email to a buyer, on a rep's behalf: replies go to the rep. Returns why it failed, or null. */
+export async function emailBuyer(deps: NotifyDeps, m: { to: string; fromName: string; replyTo?: string | null; subject: string; lines: string[]; button?: { label: string; url: string } }): Promise<string | null> {
+  if (!deps.email) return "Email isn't set up on this server";
+  const address = /<([^>]+)>/.exec(deps.email.from)?.[1] ?? deps.email.from;
+  const name = m.fromName.replace(/["\\<>\r\n]/g, "").slice(0, 80);
+  const html = m.lines.map((l) => `<p>${esc(l)}</p>`).join("") + (m.button ? `<p><a href="${m.button.url}">${esc(m.button.label)}</a></p>` : "");
+  try {
+    const r = await (deps.fetch ?? fetch)("https://api.resend.com/emails", {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${deps.email.apiKey}` }, signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({ from: `"${name}" <${address}>`, to: [m.to], ...(m.replyTo ? { reply_to: m.replyTo } : {}), subject: m.subject.replace(/[\r\n]+/g, " "), html,
+        text: [...m.lines, ...(m.button ? [`${m.button.label}: ${m.button.url}`] : [])].join("\n\n") }),
+    });
+    return r.ok ? null : `The email service answered ${r.status}`;
+  } catch (e) { return (e as Error).message; }
+}
+
 // ------------------------------------------------------------------------------------------------ background sender
 
 /** How long a moment stays worth sending. Older ones show in the bell only. */

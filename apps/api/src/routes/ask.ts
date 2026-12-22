@@ -147,7 +147,7 @@ class Lookup {
     }
     if (panel === "confirm") {
       if (!deal?.mine || deal.closed) return null;
-      return { name: deal.name, headline: `Check what you'd like the buyer on ${deal.name} to confirm. You get a link to send yourself; Selverity emails no one.`,
+      return { name: deal.name, headline: `Check what you'd like the buyer on ${deal.name} to confirm. Selverity emails it to them when you say so, or gives you a link to send.`,
         facts: `Deal ${deal.name}, people ${deal.people.join(", ") || "none on record"}`, lines: [] };
     }
     if (panel === "update") {
@@ -483,7 +483,7 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
     const r = await app.inject({ method: made.req.method, url: `${app.prefix}${made.req.url}`, headers: { authorization: req.headers.authorization! }, ...(made.req.body === undefined ? {} : { payload: made.req.body as object }) });
     const body = r.body ? r.json() : null;
     if (r.statusCode >= 400) return reply.code(r.statusCode).send({ error: body?.error ?? "That couldn't be saved", ...(body?.problems ? { problems: body.problems } : {}) });
-    return { saved: made.saved, link: made.link(body) };
+    return { saved: made.saved(body), link: made.link(body) };
   });
 
   /** Prompts to start from, made from the person's own records. */

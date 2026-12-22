@@ -160,7 +160,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     ] as const).entries()) await ins("plan_steps", ["position", "text", "owner_name", "committed"], [i, text, owner, committed]);
 
     await db.query("UPDATE account_plans SET current_state_source = 'call' WHERE id = $1", [planId]);
-    await db.query("UPDATE accounts SET website = 'ridgeline-logistics.example' WHERE id = $1", [accountOf.get("Ridgeline Logistics")]);
+    await db.query("UPDATE accounts SET website = 'ridgeline.example' WHERE id = $1", [accountOf.get("Ridgeline Logistics")]);
 
     // Two licensed methodologies switched on for the demo only, to show how licensed modules appear.
     for (const key of ["gap_selling", "spiced"]) {

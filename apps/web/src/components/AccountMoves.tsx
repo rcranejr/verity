@@ -103,7 +103,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
     onSuccess: (r) => set(r.moves),
   });
   const answer = useMutation({ mutationFn: (b: { id: string; text: string; from: string }) => api<MovesData>(`/asks/${b.id}/answer`, { method: "POST", body: JSON.stringify({ text: b.text, from: b.from }) }), onSuccess: (d) => { set(d); setReply(""); } });
-  const verify = useMutation({ mutationFn: (id: string) => api<MovesData>(`/asks/${id}/verify`, { method: "POST" }), onSuccess: set });
+  const verify = useMutation({ mutationFn: (id: string) => api<MovesData & { toConfirm?: { dealId: string | null; from: string } }>(`/asks/${id}/verify`, { method: "POST" }), onSuccess: set });
   const reopen = useMutation({ mutationFn: (id: string) => api<MovesData>(`/asks/${id}/reopen`, { method: "POST" }), onSuccess: set });
   const times = useMemo(slots, []);
   // Other parts of the page (Signals check, the chapters) open a move here with ?move=<key>.
@@ -271,9 +271,11 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                         </div>
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                           <button className="btn" style={{ background: "var(--green)", borderColor: "var(--green)", color: "#fff" }} disabled={verify.isPending}
-                            onClick={() => verify.mutate(cur.lastAsk!.id, { onSuccess: () => setToast(`${cur.title}: counted, in ${cur.lastAsk!.answerFrom}’s words.`) })}>Count it: they said it</button>
+                            onClick={() => verify.mutate(cur.lastAsk!.id, { onSuccess: (r) => setToast(r.toConfirm ? `Saved as “To confirm”. Selverity has no email or call from ${r.toConfirm.from} with these words yet.` : `${cur.title}: counted, in ${cur.lastAsk!.answerFrom}’s words.`) })}>{cur.lastAsk.toConfirm ? "Check again" : "Count their reply"}</button>
+                          {(cur.lastAsk.dealId ?? d.deal?.id) && <Link className="btn" to={`/deals/${cur.lastAsk.dealId ?? d.deal!.id}`}>Ask {first(cur.lastAsk.answerFrom) || "them"} to confirm it</Link>}
                           <button className="btn" disabled={reopen.isPending} onClick={() => reopen.mutate(cur.lastAsk!.id)}>Not quite, ask again</button>
                         </div>
+                        <div className="note">It counts once these words are in one of their emails or calls, or they confirm them on a Buyer Confirm link.</div>
                         {verify.error && <div className="error">{(verify.error as Error).message}</div>}
                       </>
                     ) : cur.state === "asked" && cur.lastAsk ? (
@@ -290,7 +292,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                         </div>
                         {answer.error && <div className="error">{(answer.error as Error).message}</div>}
                       </>
-                    ) : <div className="note">Once you’ve asked, paste their reply here. Only their own words add proof.</div>}
+                    ) : <div className="note">Once you’ve asked, paste their reply here. It adds proof once it’s in one of their emails or calls, or they confirm it on a link.</div>}
                   </Step>
                 </>
               )}
@@ -348,7 +350,7 @@ function MoveCard({ m, on, pick }: { m: MoveItem; on: boolean; pick: () => void 
       <span className="note" style={{ fontSize: 13, color: m.state === "asked" ? "#92400e" : undefined }}>
         {m.sprint ? "Start a Signal Sprint on this account" : m.state === "not" ? `Suggested: ${m.channel === "meeting" ? "a short meeting" : m.channel === "call" ? "your next call" : "an email"}${m.person ? ` with ${first(m.person)}` : ""}`
           : m.state === "asked" && m.lastAsk ? `Asked ${first(m.lastAsk.person) || "them"} ${ago(m.lastAsk.askedAt)}. Waiting for a reply.`
-          : m.state === "answered" && m.lastAsk ? `${first(m.lastAsk.answerFrom)} answered. Confirm it to count it.` : ""}
+          : m.state === "answered" && m.lastAsk ? `${first(m.lastAsk.answerFrom)} answered. Still to confirm.` : ""}
       </span>
     </button>
   );
@@ -368,7 +370,7 @@ function InFlight({ a, title, email, pick }: { a: AskView; title: string; email:
       </div>
       {a.status === "asked" && days >= 3
         ? <a className="btn" style={{ padding: "5px 10px", fontSize: 13 }} target="_blank" rel="noopener" href={`https://mail.google.com/mail/?view=cm&fs=1&to=${enc(email ?? "")}&su=${enc("Following up")}&body=${enc(nudge)}`}>Send the nudge</a>
-        : <button className="btn" style={{ padding: "5px 10px", fontSize: 13 }} onClick={pick}>{a.status === "answered" ? "Confirm" : "Log their answer"}</button>}
+        : <button className="btn" style={{ padding: "5px 10px", fontSize: 13 }} onClick={pick}>{a.status === "answered" ? "Check it" : "Log their answer"}</button>}
     </div>
   );
 }

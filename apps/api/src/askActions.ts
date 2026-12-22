@@ -17,7 +17,8 @@ interface Handler {
   targets?: (e: Env) => Promise<ActionTarget[]>;
   fields?: (e: Env) => Promise<ActionField[]>;
   request: (s: Save) => Req | Promise<Req>;
-  saved: (s: Save) => string;
+  /** What to say once it's saved, given the route's reply. */
+  saved: (s: Save, body?: any) => string;
   /** Links to show after saving, from the route's reply. */
   link?: (body: any, s: Save) => { label: string; url: string; copy?: boolean } | null;
 }
@@ -125,8 +126,9 @@ const HANDLERS: Record<AskActionKey, Handler> = {
     saved: ({ v }) => `Saved: ${Object.keys(v).map((k) => `${ASK_ACTIONS.alerts.fields.find((f) => f.key === k)!.label.toLowerCase()} ${label("alerts", k, v[k]).toLowerCase()}`).join(", ")}`,
   },
 
-  count_answer: { targets: asks(["answered"]), request: ({ t }) => post(`/asks/${t.id}/verify`), saved: ({ t }) => `Confirmed, in the buyer's own words. ${t.label}` },
-  ask_answer: { targets: asks(["asked", "reopened"]), request: ({ t, v }) => post(`/asks/${t.id}/answer`, v), saved: ({ v }) => `Saved ${v.from}'s reply. Type "confirm the answer" when you've checked it's their own words.` },
+  count_answer: { targets: asks(["answered"]), request: ({ t }) => post(`/asks/${t.id}/verify`), saved: ({ t }, body) => body?.toConfirm ? `Saved as "To confirm": ${t.label}. Selverity has no email or call with these words, so ask ${body.toConfirm.from} to confirm them.` : `Confirmed, in the buyer's own words. ${t.label}`,
+    link: (body) => body?.toConfirm?.dealId ? { label: "Ask them to confirm it", url: `/deals/${body.toConfirm.dealId}` } : null },
+  ask_answer: { targets: asks(["asked", "reopened"]), request: ({ t, v }) => post(`/asks/${t.id}/answer`, v), saved: ({ v }) => `Saved ${v.from}'s reply. Type "confirm the answer" to check it against their emails and calls.` },
   ask_reopen: { targets: asks(["answered", "verified"]), request: ({ t }) => post(`/asks/${t.id}/reopen`), saved: ({ t }) => `Reopened: ${t.label}` },
   ask_send: {
     targets: async (e) => ((await movesFor(e.db, e.scope.accountId!, e.at))?.moves ?? []).filter((m: any) => m.state === "not").map((m: any): ActionTarget => ({ id: m.key, label: m.title, detail: m.ask, accountId: e.scope.accountId, was: { channel: m.channel, personName: m.person, askText: m.ask } })),
@@ -300,7 +302,7 @@ export async function prepareChange(e: Env, action: AskActionKey, prompt: string
  * Turns a card the person confirmed into the request the app's own button would make. Records are looked up again
  * under the person's own access, so something that changed or was decided since the card opened is caught here.
  */
-export async function requestFor(e: Env, action: string, targetIds: string[], given: Record<string, unknown>): Promise<{ req: Req; saved: string; link: (body: unknown) => ReturnType<NonNullable<Handler["link"]>> } | { status: number; error: string }> {
+export async function requestFor(e: Env, action: string, targetIds: string[], given: Record<string, unknown>): Promise<{ req: Req; saved: (body: unknown) => string; link: (body: unknown) => ReturnType<NonNullable<Handler["link"]>> } | { status: number; error: string }> {
   const def = askAction(action);
   if (!def) return { status: 404, error: "Selverity doesn't know that change" };
   const h = HANDLERS[action as AskActionKey];
@@ -329,5 +331,5 @@ export async function requestFor(e: Env, action: string, targetIds: string[], gi
   if (missing) return { status: 400, error: `Fill in: ${missing.label.toLowerCase()}` };
   if (fields.length && !Object.keys(v).length && Object.keys(was).length && action !== "ask_send") return { status: 400, error: "That's already how it is, so there's nothing to save" };
   const s: Save = { env: e, targets, t, v, all };
-  return { req: await h.request(s), saved: h.saved(s), link: (body) => h.link?.(body, s) ?? null };
+  return { req: await h.request(s), saved: (body) => h.saved(s, body), link: (body) => h.link?.(body, s) ?? null };
 }
