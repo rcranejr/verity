@@ -498,3 +498,13 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 /* Deal Room: a question, its evidence and its status, stacked on a phone. */
 .knowrow { display: grid; grid-template-columns: 200px minmax(0, 1fr) 112px; gap: 18px; }
 @media (max-width: 640px) { .knowrow { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+
+/* A status label that opens what a rep can do about it. */
+.pillbtn { padding: 0; border: 0; background: none; border-radius: 999px; cursor: pointer; vertical-align: baseline; }
+.pillbtn:hover .pill, .pillbtn[aria-expanded="true"] .pill { box-shadow: inset 0 0 0 1px currentColor; }
+.pillbtn[aria-expanded="true"] .pill svg:last-child { transform: rotate(180deg); }
+.evact { margin: 10px 0 4px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.evact > .note { margin: 0; }
+.evbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Stacked, a question's label comes before its evidence, so its choices open below it. */
+@media (max-width: 640px) { .knowrow > :nth-child(2), .proofrow > :nth-child(2) { order: 1; } }

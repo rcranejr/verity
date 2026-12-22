@@ -455,7 +455,7 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
       const accountId = panels.find((p) => p.change)?.change!.scope.accountId ?? null;
       return {
         by, notice, headline: first?.headline ?? null, lines,
-        sources: cited.map((e) => ({ ref: e.ref, id: e.id, dealId: e.dealId, question: questionLabel(e.question_key), status: e.source_type === "rep_entry" ? "claimed" : e.status, speaker: e.speaker,
+        sources: cited.map((e) => ({ ref: e.ref, id: e.id, dealId: e.dealId, questionKey: e.question_key, canAct: world.deals.some((d) => d.id === e.dealId && d.mine && !d.closed), question: questionLabel(e.question_key), status: e.source_type === "rep_entry" ? "claimed" : e.status, speaker: e.speaker,
           quote: e.quote, summary: e.summary, sourceType: e.source_type, at: e.occurred_at })),
         panels: panels.map((p) => ({ panel: p.panel, id: p.subjectId, name: p.name, label: p.change?.label ?? world.panels.find((x) => x.key === p.panel)!.label, headline: p.headline, fill: p.panel === "log" && p.fill && !world.deals.some((d) => d.id === p.subjectId && d.mine && !d.closed) ? { ...p.fill, closeDate: undefined } : p.fill ?? null, change: p.change ?? null })),
         go,

@@ -5,9 +5,10 @@ import { replyFits, replyInWords } from "@verity/core";
 import { api, STATUS_LABELS } from "../api";
 import { AskPanel, type OpenPanel } from "../components/AskPanels";
 import { TypedContext, type Typed } from "../components/AskForms";
+import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/EvidenceActions";
 import { Icon, Pill, shortDate } from "../components/ui";
 
-interface Source { ref: string; id: string; dealId: string; question: string; status: string; speaker: string | null; quote: string | null; summary: string; sourceType: string; at: string }
+interface Source { ref: string; id: string; dealId: string; questionKey: string; canAct: boolean; question: string; status: string; speaker: string | null; quote: string | null; summary: string; sourceType: string; at: string }
 interface Subject { panel?: string | null; dealId?: string | null; accountId?: string | null; meetingId?: string | null }
 interface Choice { label: string; prompt: string; dealId: string | null; accountId: string | null; meetingId: string | null }
 interface Answer {
@@ -149,8 +150,9 @@ function AnswerView({ a, newest, send, saved, dropped, register, onSaved }: { dr
           <ul>{a.lines.map((l, i) => (
             <li key={i} className={`line-${l.kind}`}>
               {l.text}
-              {l.kind === "to_confirm" && <> <Pill kind="claimed">To confirm</Pill></>}
-              {l.cites.map((c) => { const s = a.sources.find((x) => x.ref === c); return s && <Cite key={c} s={s} />; })}
+              <Typeable id={`line${i}`} on={newest} register={register}>
+                <LineProof id={`line${i}`} toConfirm={l.kind === "to_confirm"} sources={l.cites.flatMap((c) => a.sources.find((x) => x.ref === c) ?? [])} dealName={a.panels.find((p) => p.name && p.id === a.context.dealId)?.name ?? "the deal"} />
+              </Typeable>
             </li>
           ))}</ul>
         )}
@@ -176,6 +178,19 @@ function AnswerView({ a, newest, send, saved, dropped, register, onSaved }: { dr
 function Typeable({ id, on, register, children }: { id: string; on: boolean; register: (key: string, t: Typed | null) => void; children: ReactNode }) {
   const mine = useMemo(() => (on ? (t: Typed | null) => register(id, t) : null), [id, on, register]);
   return <TypedContext.Provider value={mine}>{children}</TypedContext.Provider>;
+}
+
+/** What a line rests on. Its label opens what the rep can do about the first piece that isn't confirmed. */
+function LineProof({ id, toConfirm, sources, dealName }: { id: string; toConfirm: boolean; sources: Source[]; dealName: string }) {
+  const s = sources.find((x) => x.status !== "verified");
+  const label = toConfirm ? "claimed" : s?.status;
+  return (
+    <EvidenceActions deal={s?.canAct ? { id: s.dealId, name: dealName } : null}>
+      {label && <> <StatusLabel id={id} status={label} /></>}
+      {sources.map((x) => <Cite key={x.ref} s={x} />)}
+      {s && <EvidenceMenu id={id} about={{ questionKey: s.questionKey, status: s.status, summary: s.summary, fromRep: s.sourceType === "rep_entry", speaker: s.speaker }} />}
+    </EvidenceActions>
+  );
 }
 
 /** A citation: who and when, opening to the exact words. */

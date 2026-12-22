@@ -5,7 +5,8 @@ import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
-import { EvidenceItems } from "../components/EvidenceItems";
+import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/EvidenceActions";
+import { aboutQuestion, EvidenceItems } from "../components/EvidenceItems";
 import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
@@ -141,7 +142,7 @@ export function DealRoom({ me }: { me: Me }) {
                 From the account plan: {planOnly.map((e) => `${e.element} ${e.score}`).join(" · ")}
               </div>
             )}
-            {truth.questions.map((q) => {
+            <EvidenceActions deal={room.data.canAct ? { id: deal.id, name: deal.name } : null}>{truth.questions.map((q) => {
               const items = evidence.filter((e) => e.question_key === q.key);
               // Evidence is newest first. A rep's update never outranks the buyer, so show that it's in and what it waits for.
               const waiting = q.status === "at_risk" && items[0]?.source_type === "rep_entry";
@@ -153,11 +154,12 @@ export function DealRoom({ me }: { me: Me }) {
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                     <EvidenceItems items={items} />
+                    <EvidenceMenu id={`q:${q.key}`} about={aboutQuestion(room.data, q)} />
                   </div>
-                  <div><Pill kind={q.status}>{STATUS_LABELS[q.status]}</Pill>{waiting && <div className="note" style={{ marginTop: 6 }}>Newer note saved. Waiting for the buyer to confirm it.</div>}</div>
+                  <div><StatusLabel id={`q:${q.key}`} status={q.status} />{waiting && <div className="note" style={{ marginTop: 6 }}>Newer note saved. Waiting for the buyer to confirm it.</div>}</div>
                 </div>
               );
-            })}
+            })}</EvidenceActions>
           </section>
 
           {checks.length > 0 && (
