@@ -79,11 +79,11 @@ export const ASK_ACTIONS = define({
       num("digestHour", "Digest hour (0 to 23)", /\b(?:at|to)\s+(\d{1,2})\b/i, { max: 23 }), pickOne("email", "Send by email", [["no", "Off", /\bemails? off\b|\boff\b.*\bemail\b/i], ["yes", "On", /\bemails? on\b|\bby email\b/i]])] },
 
   // ---------- The buyer's words ----------
-  count_answer: { label: "Confirm the buyer's answer", about: "count a buyer's logged reply as confirmed evidence, in their own words", words: /^(confirm|verify|count|approve|accept)\b.*\b(answer|reply|response|evidence|proof|said|words)\b/i,
-    pick: "What the buyer said", none: "buyer replies waiting to be confirmed", fields: [], button: "Confirm it's their words", note: "This counts as confirmed because these are the buyer's own words. Check that they are." },
+  count_answer: { label: "Confirm the buyer's answer", about: "check a buyer's logged reply against their emails and calls, and count it if it's there", words: /^(confirm|verify|count|approve|accept)\b.*\b(answer|reply|response|evidence|proof|said|words)\b/i,
+    pick: "What the buyer said", none: "buyer replies waiting to be confirmed", fields: [], button: "Count their reply", note: "It counts as confirmed when Selverity finds these words in the buyer's emails or calls. Otherwise it stays \"To confirm\", and you can send them a link." },
   ask_answer: { label: "Log a buyer's reply", about: "save the reply to something the person asked a buyer", words: /^(log|record|add|save|paste)\b.*\b(reply|answer|response)\b/i,
     pick: "What you asked", none: "questions waiting for a buyer's reply", button: "Save the reply",
-    fields: [long("text", "Their exact words", /["“](.{2,}?)["”]|:\s+([^"“].+)$/i, { max: 4000 }), text("from", "Who said it", /\b(?:from|by)\s+([A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)?)/)], note: "It counts once you confirm it's their own words." },
+    fields: [long("text", "Their exact words", /["“](.{2,}?)["”]|:\s+([^"“].+)$/i, { max: 4000 }), text("from", "Who said it", /\b(?:from|by)\s+([A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)?)/)], note: "It stays \"To confirm\" until it's in one of their emails or calls, or they confirm it on a link." },
   ask_reopen: { label: "Reopen a question", about: "reopen a question to a buyer that was answered", words: /^re-?open\b.*\b(ask|question|answer)\b/i, pick: "Question", none: "answered questions to reopen", fields: [], button: "Reopen it" },
   ask_send: { label: "Record an ask", about: "record a question the person is taking to someone at an account, by email, meeting, call or as a CRM task", needs: "account", words: /^(record|log|add|create)\b.*\b(ask|question|task)\b(?!.*\b(reply|answer)\b)/i,
     pick: "What it's for", none: "open gaps to ask about", button: "Record the ask",

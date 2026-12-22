@@ -95,7 +95,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     api.register(integrationCallbackRoutes, { pool: deps.pool, crm: deps.crm });
     api.register(publicProposalRoutes, { pool: deps.pool });
     api.register(capturePublicRoutes, { pool: deps.pool, capture: deps.capture, gateway: deps.gateway });
-    api.register(publicConfirmRoutes, { pool: deps.pool });
+    api.register(publicConfirmRoutes, { pool: deps.pool, notify: deps.notify });
     if (deps.console) api.register(consoleRoutes, deps.console);
 
     if (deps.devSignIn) {
@@ -196,7 +196,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(captureRoutes, { inContext, pool: deps.pool, capture: deps.capture, gateway: deps.gateway });
       secured.register(reviewRoutes, { inContext, now });
       secured.register(playRoutes, { inContext, gateway: deps.gateway, now });
-      secured.register(confirmRoutes, { inContext, now });
+      secured.register(confirmRoutes, { inContext, now, notify: deps.notify });
       secured.register(moduleRoutes, { inContext });
       secured.register(accountRoutes, { inContext, gateway: deps.gateway, research: deps.research });
       secured.register(integrationRoutes, { inContext, pool: deps.pool, crm: deps.crm });

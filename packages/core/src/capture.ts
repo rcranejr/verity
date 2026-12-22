@@ -25,6 +25,19 @@ export function domainOfWebsite(website: string | null | undefined): string | nu
 /** A domain matches an account when it is the account's domain or a subdomain of it (eu.ridgeline.com). */
 const covers = (accountDomain: string, d: string) => d === accountDomain || d.endsWith(`.${accountDomain}`);
 
+/**
+ * Whether an address can stand for the buyer: their work address, never one of ours or a personal mailbox, because
+ * an answer from it counts as the buyer's own words. Returns what's wrong, or null.
+ */
+export function buyerEmailProblem(email: string, ourDomains: string[], accountDomain: string | null): string | null {
+  const d = domainOfEmail(email);
+  if (!d) return "That isn't an email address.";
+  if (ourDomains.some((o) => covers(o.toLowerCase(), d))) return "That's an address at your own company. Use the buyer's.";
+  if (FREE_MAIL.has(d)) return "Use their work address. A personal mailbox can't show who answered.";
+  if (accountDomain && !covers(accountDomain, d)) return `This account's website is ${accountDomain}. Use an address there, or correct the website on the account.`;
+  return null;
+}
+
 export interface MatchAccount { id: string; domain: string | null }
 
 /**
