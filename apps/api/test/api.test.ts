@@ -3,7 +3,7 @@ import pg from "pg";
 import { Parser } from "n3";
 import { SignJWT } from "jose";
 import { createPool, withContext } from "@verity/db";
-import { AiGateway } from "@verity/ai";
+import { AiGateway, OutputError } from "@verity/ai";
 import { buildApp } from "../src/app.js";
 import { fiscalQuarterOf } from "@verity/core";
 import { createAuthenticator } from "../src/auth.js";
@@ -1594,6 +1594,99 @@ describe("custom fields and the stage map", () => {
 
     // Back to no fields and no stage map for the tests that follow.
     expect((await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: j.gates } })).statusCode).toBe(200);
+  });
+});
+
+describe("Selverity Vibe", () => {
+  const req = async (who: keyof Seed["users"], method: "GET" | "POST", url: string, payload?: object) => app.inject({ method, url, headers: await as(who), ...(payload ? { payload } : {}) });
+  const propose = async (who: keyof Seed["users"], message: string) => (await req(who, "POST", "/builder/journey", { message })).json();
+  const draft = (r: { baseVersion: number; proposal: { summary: string; gates: unknown; stageGates: unknown; fields: unknown } }, more: object = {}) =>
+    ({ title: r.proposal.summary, gates: r.proposal.gates, stageGates: r.proposal.stageGates, fields: r.proposal.fields, baseVersion: r.baseVersion, ...more });
+
+  it("lets a manager draft and only an admin publish, with what it does to real deals", async () => {
+    expect((await req("rep1", "GET", "/vibe")).statusCode).toBe(403);
+    const v0 = (await req("mgr1", "GET", "/vibe")).json();
+    expect(v0).toMatchObject({ canPublish: false, changes: [] });
+    const p = await propose("mgr1", "Please rename gate 2 to Discovery call");
+    expect(p.proposal.changes).toEqual([expect.stringMatching(/^Renames the gate ".+" to "Discovery call"\.$/)]);
+    expect((await req("rep1", "POST", "/vibe/changes", draft(p))).statusCode).toBe(403);
+    expect((await req("mgr1", "POST", "/vibe/changes", draft(p, { publish: true }))).statusCode).toBe(403);
+    const { id } = (await req("mgr1", "POST", "/vibe/changes", draft(p, { reason: "It's what we call it" }))).json();
+
+    // Waiting changes nothing. The manager can't publish it; the admin sees it counted, and publishes it.
+    expect((await req("mgr1", "GET", "/vibe")).json().version).toBe(v0.version);
+    expect((await req("mgr1", "GET", "/vibe/waiting")).json().count).toBe(0);
+    expect((await req("admin", "GET", "/vibe/waiting")).json().count).toBe(1);
+    expect((await req("mgr1", "POST", `/vibe/changes/${id}/publish`, {})).statusCode).toBe(403);
+    const c = (await req("admin", "GET", "/vibe")).json().changes[0];
+    expect(c).toMatchObject({ id, status: "waiting", author: "mgr1", mine: false, reason: "It's what we call it", problems: [] });
+    expect(c.impact.back + c.impact.forward).toBe(0);
+    const done = (await req("admin", "POST", `/vibe/changes/${id}/publish`, {})).json();
+    expect(done).toEqual({ id, status: "published", version: v0.version + 1 });
+    expect((await req("rep1", "GET", "/journey")).json().live[1].label).toBe("Discovery call");
+    expect((await req("admin", "POST", `/vibe/changes/${id}/decline`, { note: "late" })).statusCode).toBe(409);
+  });
+
+  it("keeps changes to different parts, and refuses to undo someone else's change to the same part", async () => {
+    const legal = await propose("mgr1", "add a legal review before close"), budget = await propose("mgr1", "Add a budget field the buyer has to confirm");
+    const a = (await req("mgr1", "POST", "/vibe/changes", draft(legal))).json().id, b = (await req("mgr1", "POST", "/vibe/changes", draft(budget))).json().id;
+    // An admin publishes a rename of their own in between.
+    const mine = await propose("admin", "Please rename gate 2 to Discovery call");
+    mine.proposal.gates[1].label = "First meeting"; mine.proposal.summary = "First meeting";
+    expect((await req("admin", "POST", "/vibe/changes", draft(mine, { publish: true }))).json().status).toBe("published");
+    expect((await req("mgr1", "POST", "/vibe/changes", draft(legal))).statusCode).toBe(409); // drafted from an old version
+
+    const blocked = await req("admin", "POST", `/vibe/changes/${a}/publish`, {});
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().problems[0]).toMatch(/^Someone changed the buyer journey after this was drafted/);
+    expect((await req("admin", "POST", `/vibe/changes/${b}/publish`, {})).statusCode).toBe(200);
+    const j = (await req("rep1", "GET", "/journey")).json();
+    expect([j.live[1].label, j.running.fields.map((f: { key: string }) => f.key)]).toEqual(["First meeting", ["budget"]]);
+    expect((await req("mgr2", "POST", `/vibe/changes/${a}/withdraw`, {})).statusCode).toBe(403);
+    expect((await req("mgr1", "POST", `/vibe/changes/${a}/withdraw`, {})).json().status).toBe("withdrawn");
+  });
+
+  it("checks the core rules on the server, whatever the browser sends, and offers earlier versions back", async () => {
+    const p = await propose("admin", "Please rename gate 2 to Discovery call");
+    const gates = structuredClone(p.proposal.gates); gates[2].requires = { kind: "fact", fact: "proposalSent" };
+    const bad = await req("admin", "POST", "/vibe/changes", draft(p, { gates, publish: true }));
+    expect(bad.statusCode).toBe(422);
+    expect(bad.json().problems[0]).toContain("A rep's claim alone can't clear it");
+
+    const now = (await req("admin", "GET", "/vibe")).json();
+    const old = (await req("admin", "GET", `/vibe/versions/${now.versions[1].version}`)).json();
+    expect(old.changes).toEqual(['Removes the deal field "Confirmed budget".']);
+    expect((await req("admin", "GET", "/vibe/versions/9999")).statusCode).toBe(404);
+    const declined = (await req("mgr1", "POST", "/vibe/changes", draft({ ...old, proposal: old }))).json().id;
+    expect((await req("admin", "POST", `/vibe/changes/${declined}/decline`, { note: "We need it" })).json().status).toBe("declined");
+    expect((await req("mgr1", "GET", "/vibe")).json().changes.find((c: { id: string }) => c.id === declined)).toMatchObject({ status: "declined", reviewNote: "We need it", reviewer: "admin" });
+  });
+
+  it("holds the same rules in the database: a manager can't publish, and a draft can't be edited", async () => {
+    const p = await propose("mgr1", "Please rename gate 2 to Discovery call");
+    const { id } = (await req("mgr1", "POST", "/vibe/changes", draft(p))).json();
+    const run = (who: "mgr1" | "mgr2" | "rep1" | "admin", sql: string) => withContext(pool, { tenantId: s.tenantA, userId: s.users[who] }, (db) => db.query(sql, [id]));
+    await expect(run("mgr1", "UPDATE vibe_changes SET status = 'published' WHERE id = $1")).rejects.toThrow(/row-level security/);
+    await expect(run("admin", "UPDATE vibe_changes SET layer = '{}' WHERE id = $1")).rejects.toThrow(/permission denied/);
+    expect((await run("mgr2", "UPDATE vibe_changes SET status = 'withdrawn' WHERE id = $1")).rowCount).toBe(0);
+    expect((await run("rep1", "SELECT 1 FROM vibe_changes WHERE id = $1")).rowCount).toBe(0);
+    expect((await withContext(pool, { tenantId: s.tenantB, userId: s.users.otherRep }, (db) => db.query("SELECT 1 FROM vibe_changes"))).rowCount).toBe(0);
+    await run("mgr1", "UPDATE vibe_changes SET status = 'withdrawn' WHERE id = $1");
+  });
+
+  it("reads common changes from the words when Claude can't answer, and is off without the plan feature", async () => {
+    const real = gw.run; gw.run = async () => { throw new OutputError("no"); };
+    try {
+      const r = await propose("mgr1", "add a segment field to accounts");
+      expect(r).toMatchObject({ by: "app", proposal: { problems: [], changes: ['Adds an account field "Segment" (text).'] } });
+      expect(r.notice).toContain("Claude couldn't answer");
+      expect((await propose("mgr1", "let reps clear a gate without the buyer"))).toMatchObject({ proposal: null, rule: expect.stringContaining("the buyer verified") });
+    } finally { gw.run = real; }
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    await db.query("INSERT INTO tenant_feature_overrides (tenant_id, feature, enabled) VALUES ($1, 'claude_builder', false) ON CONFLICT (tenant_id, feature) DO UPDATE SET enabled = false", [s.tenantA]);
+    try { expect((await req("admin", "GET", "/vibe")).statusCode).toBe(403); }
+    finally { await db.query("DELETE FROM tenant_feature_overrides WHERE tenant_id = $1 AND feature = 'claude_builder'", [s.tenantA]); await db.end(); }
   });
 });
 

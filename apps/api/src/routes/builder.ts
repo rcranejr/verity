@@ -1,16 +1,17 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { CORE_RULES, LAYER_RULES, QUESTIONS, effectiveFeatures, type CustomFieldDef, type CustomerLayer, type GateDef } from "@verity/core";
+import Anthropic from "@anthropic-ai/sdk";
+import { CORE_RULES, LAYER_RULES, QUESTIONS, changeFromWords, describeChange, effectiveFeatures, sameLayerPart, type CustomFieldDef, type CustomerLayer, type GateDef } from "@verity/core";
 import { buildJourneyV2, OutputError, type AiGateway, type BuildJourneyOutput } from "@verity/ai";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadOntologyWithJourney } from "../ontology.js";
-import { canEdit, fieldValueCounts, fieldsSchema, layerImpact, problemsWith, stageGatesSchema } from "./journey.js";
+import { canDraft, fieldValueCounts, fieldsSchema, layerImpact, problemsWith, stageGatesSchema } from "./journey.js";
 
 const turn = z.object({
   message: z.string().trim().min(1).max(2000),
   history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(4000) })).max(20).default([]),
-  /** What's being discussed: the last proposal the admin hasn't applied yet, or omitted for what's live. */
+  /** What's being discussed: the last proposal the person hasn't applied yet, or omitted for what's live. */
   working: z.object({ gates: z.array(z.any()).max(20), stageGates: stageGatesSchema, fields: fieldsSchema }).optional(),
 });
 
@@ -49,24 +50,24 @@ function apply(p: Proposal, current: CustomerLayer): CustomerLayer {
   };
 }
 
-async function hasBuilder(db: Db) {
+export async function hasBuilder(db: Db) {
   const plan = (await db.query<{ plan: string }>("SELECT plan FROM tenants WHERE id = app_tenant_id()")).rows[0]?.plan ?? "starter";
   const overrides = Object.fromEntries((await db.query<{ feature: string; enabled: boolean }>("SELECT feature, enabled FROM tenant_feature_overrides")).rows.map((r) => [r.feature, r.enabled]));
   return effectiveFeatures(plan, overrides).includes("claude_builder");
 }
 
 /**
- * The Claude builder (layer 3, by conversation). An admin says what they want; Claude proposes changes to their
+ * The Claude builder (layer 3, by conversation). A leader says what they want; Claude proposes changes to their
  * journey, stage map and custom fields; Selverity checks them against the core rules (in code and with SHACL), gives
  * Claude one chance to fix a broken proposal, and previews what it would do to open deals. Nothing is saved here:
- * the admin applies a proposal with the same PUT /journey a hand edit uses.
+ * an admin applies a proposal with the same PUT /journey a hand edit uses, or it goes through Vibe (routes/vibe.ts),
+ * where a manager's draft waits for an admin or RevOps to publish it.
  */
 export const builderRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway }> = async (app, { inContext, gateway }) => {
   app.post("/builder/journey", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
+      if (!(await canDraft(db))) return reply.code(403).send({ error: "Only managers, admins and RevOps can propose a change" });
       if (!(await hasBuilder(db))) return reply.code(403).send({ error: "The Claude builder isn't part of your plan" });
-      if (!gateway) return reply.code(503).send({ error: "Claude isn't connected on this server" });
       const b = turn.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "Say what you'd like to change" });
 
@@ -82,12 +83,26 @@ export const builderRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
         coreRules: [...CORE_RULES, ...LAYER_RULES], questions: QUESTIONS.map((q) => ({ key: q.key, label: q.label })),
       };
 
-      let out: BuildJourneyOutput;
-      try { out = (await gateway.run(db, req.ctx, buildJourneyV2, input, [])).output; }
-      catch (e) { if (e instanceof OutputError) return reply.code(502).send({ error: "Claude's answer didn't come back in a form Selverity could check. Try saying it another way." }); throw e; }
-
+      const baseVersion = live.journey.version ?? 0;
       const counts = await fieldValueCounts(db);
       const check = (l: CustomerLayer) => problemsWith(l, stages, counts, live.fields);
+      // What the change comes to against what's live, whoever worded it.
+      const against = (l: CustomerLayer) => describeChange({ gates: doc.gates, stageGates: live.stageGates, fields: live.fields }, l, stages);
+      /** The common changes, read from the words alone: used when Claude isn't connected or can't answer right now. */
+      const inWords = async (notice: string | null) => {
+        const w = changeFromWords(b.data.message, current, stages, [{ key: "default", label: "Selverity standard", description: "", gates: verityGates }, ...(doc.templates ?? [])]);
+        const problems = w.layer ? await check(w.layer) : [];
+        const reply = problems.length ? "That breaks one of Selverity's core rules, so it can't be used." : w.reply;
+        return { by: "app" as const, baseVersion, notice, reply, rule: w.rule ?? null, proposal: w.layer ? {
+          summary: w.summary!, ...w.layer, problems, attempts: 1, impact: problems.length ? null : await layerImpact(db, live, w.layer, counts), changes: against(w.layer),
+          changed: { gates: !sameLayerPart(w.layer.gates, current.gates), stageGates: !sameLayerPart(w.layer.stageGates, current.stageGates), fields: !sameLayerPart(w.layer.fields, current.fields) } } : null };
+      };
+      if (!gateway) return inWords(null);
+
+      let out: BuildJourneyOutput;
+      try { out = (await gateway.run(db, req.ctx, buildJourneyV2, input, [])).output; }
+      catch (e) { if (e instanceof OutputError || e instanceof Anthropic.APIError) return inWords("Claude couldn't answer just now, so Selverity read this from your words alone."); throw e; }
+
       let layer = out.proposal ? apply(out.proposal, current) : null;
       let problems = layer ? await check(layer) : [];
       let attempts = layer ? 1 : 0;
@@ -106,9 +121,9 @@ export const builderRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
       const impact = layer && !problems.length ? await layerImpact(db, live, layer, counts) : null;
       const p = out.proposal;
       return {
-        reply: out.reply,
+        by: "claude" as const, baseVersion, notice: null, reply: out.reply, rule: null,
         proposal: layer && p ? {
-          summary: p.summary, ...layer, problems, attempts, impact,
+          summary: p.summary, ...layer, problems, attempts, impact, changes: against(layer),
           changed: { gates: !!p.gates, stageGates: !!p.stageGates, fields: !!p.fields },
         } : null,
       };
