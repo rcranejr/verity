@@ -143,12 +143,12 @@ export function Accounts() {
       </div>
 
       <section className="hero" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 20 }}>
-        <div><div className="lbl" style={{ color: "#94a3b8" }}>Room to grow</div><div className="big" style={{ color: "#5EEAD4" }}>{moneyK(h.stats.whiteSpace)}</div><div className="hero-sub">white space across {h.stats.accounts} accounts</div></div>
+        <div><div className="lbl" style={{ color: "#94a3b8" }}>Room to grow</div><div className="big" style={{ color: "#c6de80" }}>{moneyK(h.stats.whiteSpace)}</div><div className="hero-sub">white space across {h.stats.accounts} accounts</div></div>
         <div><div className="lbl" style={{ color: "#94a3b8" }}>Account evidence</div><div style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="big">{h.stats.truth}%</span>
-          <svg width="90" height="30" viewBox="0 0 90 30" role="img" aria-label={`Average account evidence over 8 weeks, now ${h.stats.truth}%`}><polyline points={spark(h.stats.trend, 90, 30)} fill="none" stroke="#2DD4BF" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
-          <div className="hero-sub" style={{ color: h.stats.truthChange >= 0 ? "#5EEAD4" : "#FCA5A5", fontWeight: 600 }}>{h.stats.truthChange >= 0 ? "+" : ""}{h.stats.truthChange} in 8 weeks</div></div>
+          <svg width="90" height="30" viewBox="0 0 90 30" role="img" aria-label={`Average account evidence over 8 weeks, now ${h.stats.truth}%`}><polyline points={spark(h.stats.trend, 90, 30)} fill="none" stroke="#afce53" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
+          <div className="hero-sub" style={{ color: h.stats.truthChange >= 0 ? "#c6de80" : "#FCA5A5", fontWeight: 600 }}>{h.stats.truthChange >= 0 ? "+" : ""}{h.stats.truthChange} in 8 weeks</div></div>
         <div><div className="lbl" style={{ color: "#94a3b8" }}>Moving</div><div className="big">{h.stats.moved} of {h.stats.accounts}</div><div className="hero-sub">accounts gained ground this month</div></div>
-        <div><div className="lbl" style={{ color: "#94a3b8" }}>Single-threaded</div><div className="big" style={{ color: h.stats.singleThreaded ? "#FCA5A5" : "#5EEAD4" }}>{h.stats.singleThreaded}</div><div className="hero-sub">active accounts with one voice or none</div></div>
+        <div><div className="lbl" style={{ color: "#94a3b8" }}>Single-threaded</div><div className="big" style={{ color: h.stats.singleThreaded ? "#FCA5A5" : "#c6de80" }}>{h.stats.singleThreaded}</div><div className="hero-sub">active accounts with one voice or none</div></div>
       </section>
 
       <div className="row">

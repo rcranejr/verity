@@ -66,7 +66,7 @@ export async function seedPersonalityDemo(db: Q, tenantId: string, now: Date, us
       ["trigger.fleet", "trigger", "Fleet or terminal expansion", "Adding refrigerated trailers or buying a reefer fleet", "usual", "FMCSA filings", { match: "reefer|refrigerat|cold.chain|trailers|fleet" }],
       ["measure.excursions", "measure", "Temperature excursions", "Temperature excursions per 1,000 loads, claims as a share of revenue", "always", "Public company filings", {}],
       ["calendar.peak", "calendar", "Produce season", "Produce season (May\u2013Sept) is the busiest time, not Oct\u2013Dec", "usual", "USDA seasonal data", { type: "blackout", months: [5, 6, 7, 8, 9] }],
-      ["objection.reefer", "objection", "Reefer telematics", "\u201COur reefer units already report temperature\u201D", "usual", "Drafted by Verity", {}],
+      ["objection.reefer", "objection", "Reefer telematics", "\u201COur reefer units already report temperature\u201D", "usual", "Drafted by Selverity", {}],
     ];
     for (const [key, kind, term, text, strength, source, rule] of draft) {
       const termId = (await db.query(`INSERT INTO vocab_terms (tenant_id, kind, name, status) VALUES ($1,$2,$3,$4)

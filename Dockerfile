@@ -1,4 +1,4 @@
-# One image runs Verity anywhere: Render now, AWS (ECS/Fargate) later. Same image, different environment variables.
+# One image runs Selverity anywhere: Render now, AWS (ECS/Fargate) later. Same image, different environment variables.
 FROM node:22-slim AS build
 WORKDIR /app
 RUN corepack enable

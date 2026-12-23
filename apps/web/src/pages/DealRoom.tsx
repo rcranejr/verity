@@ -5,6 +5,8 @@ import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
+import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/EvidenceActions";
+import { aboutQuestion, EvidenceItems } from "../components/EvidenceItems";
 import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
@@ -21,10 +23,6 @@ function lensLabels(m: MethodologyScore | undefined): Record<string, string> {
   return Object.fromEntries(QUESTIONS.map((q) => [q.key, out[q.key]?.join(" · ") ?? `Not in ${m.name}`]));
 }
 
-const sourceLine = (e: Evidence) =>
-  [e.speaker, e.source_type === "rep_entry" ? "rep entry" : e.source_type === "buyer_action" && e.source_ref.startsWith("confirm:") ? "Buyer Confirm" : e.source_type, e.source_ref.includes("@") ? e.source_ref.split("@").pop() : null, shortDate(e.occurred_at)]
-    .filter(Boolean).join(" · ");
-
 export function DealRoom({ me }: { me: Me }) {
   const { id } = useParams();
   const qc = useQueryClient();
@@ -40,6 +38,7 @@ export function DealRoom({ me }: { me: Me }) {
   const lensModule = methodologies.find((m) => m.name === lens);
   const labels = lensLabels(lensModule);
   const planOnly = lensModule?.elements.filter((e) => e.signals.every((sig) => sig.startsWith("plan."))) ?? [];
+  const techEmpty = !connected.technical.items.length && !connected.technical.team.length && !connected.technical.requests.length;
   const count = (s: string) => truth.questions.filter((q) => q.status === s).length;
   const isOwner = deal.owner_id === me.id;
   const next = PRIORITY.map((k) => truth.questions.find((q) => q.key === k)!).find((q) => q.status === "at_risk" || q.status === "missing");
@@ -122,43 +121,12 @@ export function DealRoom({ me }: { me: Me }) {
             <div className="note">What the buyer confirmed counts fully, what is still to confirm counts 25%, and contradictions subtract.</div>
           </div>
         </section>
-        <div className="grid3" style={{ flex: "2 1 520px" }}>
-          {([
-            ["Value", room.data.fourVs.value?.score ?? null, room.data.fourVs.value?.reasons[0]],
-            ["Vision", room.data.fourVs.vision?.score ?? null, room.data.fourVs.vision?.reasons.find((r) => r.startsWith("Vision confirmed")) ?? room.data.fourVs.vision?.reasons[0]],
-            ["Velocity", room.data.fourVs.velocity?.score ?? null, room.data.fourVs.velocity?.reason],
-          ] as const).map(([name, score, reason]) => (
-            <div key={name} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="lbl">{name}</div>
-              {score === null ? <div className="big" style={{ color: "var(--muted)" }}>—</div> : <div className="big" style={{ color: scoreColor(score) }}>{score}</div>}
-              {score !== null && <Bar value={score} />}
-              <div className="note">
-                {name !== "Velocity" && room.data.fourVs.planStatus === "none"
-                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}`}>Build the account plan to measure {name}</Link> : "Link this deal to an account to measure it")
-                  : reason ?? "—"}
-              </div>
-            </div>
-          ))}
-        </div>
       </div>
 
       <BuyerJourney dealId={deal.id} />
-      <CustomFields concept="deal" id={deal.id} />
 
-      <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />
 
-      <section className="card">
-        <div className="card-head"><h2>Scored against your methodologies</h2><span className="note">Same evidence and account plan, scored by each methodology your company uses</span></div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px 24px" }}>
-          {methodologies.map((m) => (
-            <div key={m.key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}><b>{m.name}{m.tier === "licensed" && <span className="note" style={{ fontWeight: 500 }}> · licensed</span>}</b><b style={{ color: scoreColor(m.score) }}>{m.score}</b></div>
-              <Bar value={m.score} />
-              <div className="note">{m.gap ? `Biggest gap: ${m.gap}` : "No gaps"}</div>
-            </div>
-          ))}
-        </div>
-      </section>
+
 
       <div className="row">
         <div className="col" style={{ flex: "999 1 560px", minWidth: 0 }}>
@@ -174,29 +142,24 @@ export function DealRoom({ me }: { me: Me }) {
                 From the account plan: {planOnly.map((e) => `${e.element} ${e.score}`).join(" · ")}
               </div>
             )}
-            {truth.questions.map((q) => {
+            <EvidenceActions deal={room.data.canAct ? { id: deal.id, name: deal.name } : null}>{truth.questions.map((q) => {
               const items = evidence.filter((e) => e.question_key === q.key);
+              // Evidence is newest first. A rep's update never outranks the buyer, so show that it's in and what it waits for.
+              const waiting = q.status === "at_risk" && items[0]?.source_type === "rep_entry";
               return (
-                <div key={q.key} style={{ display: "grid", gridTemplateColumns: "200px minmax(0,1fr) 112px", gap: 18, padding: "16px 0", borderTop: "1px solid var(--line-soft)" }}>
+                <div key={q.key} className="knowrow" style={{ padding: "16px 0", borderTop: "1px solid var(--line-soft)" }}>
                   <div>
                     <div style={{ fontWeight: 600 }}>{lens === "Deal Proof" ? QUESTION_LABELS[q.key] : labels[q.key]}</div>
                     {lens !== "Deal Proof" && <div className="note">{QUESTION_LABELS[q.key]}</div>}
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {items.length === 0 && <div className="note">No evidence yet.</div>}
-                    {items.slice(0, 3).map((e) => (
-                      <div key={e.id} className={`quote ${e.status === "contradicted" ? "bad" : e.source_type === "rep_entry" ? "rep" : ""}`}>
-                        <div>{e.quote ? <>&ldquo;{e.quote}&rdquo;</> : e.summary}</div>
-                        <div className="note" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 2 }}>
-                          {sourceLine(e)}{e.status !== "verified" && <Pill kind={e.status}>{STATUS_LABELS[e.status]}</Pill>}
-                        </div>
-                      </div>
-                    ))}
+                    <EvidenceItems items={items} />
+                    <EvidenceMenu id={`q:${q.key}`} about={aboutQuestion(room.data, q)} />
                   </div>
-                  <div><Pill kind={q.status}>{STATUS_LABELS[q.status]}</Pill></div>
+                  <div><StatusLabel id={`q:${q.key}`} status={q.status} />{waiting && <div className="note" style={{ marginTop: 6 }}>Newer note saved. Waiting for the buyer to confirm it.</div>}</div>
                 </div>
               );
-            })}
+            })}</EvidenceActions>
           </section>
 
           {checks.length > 0 && (
@@ -209,7 +172,7 @@ export function DealRoom({ me }: { me: Me }) {
                   <div><div className="lbl">The record shows</div><div style={{ fontSize: 14, marginTop: 4 }}>{c.record ? <>{c.record.quote ? <>&ldquo;{c.record.quote}&rdquo;</> : c.record.summary} <span className="note">({c.record.speaker ?? c.record.source_type})</span></> : "No buyer has said anything about this yet."}</div></div>
                 </div>
               ))}
-              <div className="note" style={{ marginTop: 8 }}>Verity doesn't judge intent. It flags entries it can't trace to the buyer, so the rep can confirm them or use the buyer's own words.</div>
+              <div className="note" style={{ marginTop: 8 }}>Selverity doesn't judge intent. It flags entries it can't trace to the buyer, so the rep can confirm them or use the buyer's own words.</div>
             </section>
           )}
         </div>
@@ -225,9 +188,53 @@ export function DealRoom({ me }: { me: Me }) {
           )}
           {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
           {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
-          <TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} />
+          <details className="card" style={{ padding: "12px 16px" }}>
+            <summary className="note" style={{ cursor: "pointer" }}>Upload a transcript by hand</summary>
+            <div style={{ marginTop: 10 }}><TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} /></div>
+          </details>
         </aside>
       </div>
+
+      <CustomFields concept="deal" id={deal.id} />
+      {!techEmpty && <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />}
+      <details className="card more-scores">
+        <summary><h2 style={{ display: "inline" }}>More scores</h2> <span className="note">Value, Vision, Velocity and how each methodology your company uses reads this deal</span></summary>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 14 }}>
+        <div className="grid3" >
+          {([
+            ["Value", room.data.fourVs.value?.score ?? null, room.data.fourVs.value?.reasons[0]],
+            ["Vision", room.data.fourVs.vision?.score ?? null, room.data.fourVs.vision?.reasons.find((r) => r.startsWith("Vision confirmed")) ?? room.data.fourVs.vision?.reasons[0]],
+            ["Velocity", room.data.fourVs.velocity?.score ?? null, room.data.fourVs.velocity?.reason],
+          ] as const).map(([name, score, reason]) => (
+            <div key={name} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="lbl">{name}</div>
+              {score === null ? <div className="big" style={{ color: "var(--muted)" }}>—</div> : <div className="big" style={{ color: scoreColor(score) }}>{score}</div>}
+              {score !== null && <Bar value={score} />}
+              <div className="note">
+                {name !== "Velocity" && room.data.fourVs.planStatus === "none"
+                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}`}>Build the account plan to measure {name}</Link> : "Measured once this deal has an account in your CRM")
+                  : reason ?? "—"}
+              </div>
+            </div>
+          ))}
+        </div>
+
+      <section>
+        <div className="card-head"><h2>Scored against your methodologies</h2><span className="note">Same evidence and account plan, scored by each methodology your company uses</span></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px 24px" }}>
+          {methodologies.map((m) => (
+            <div key={m.key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}><b>{m.name}{m.tier === "licensed" && <span className="note" style={{ fontWeight: 500 }}> · licensed</span>}</b><b style={{ color: scoreColor(m.score) }}>{m.score}</b></div>
+              <Bar value={m.score} />
+              <div className="note">{m.gap ? `Biggest gap: ${m.gap}` : "No gaps"}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+          {techEmpty && <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />}
+        </div>
+      </details>
     </>
   );
 }
@@ -283,7 +290,7 @@ function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: (
   return (
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <h2>Call transcripts</h2>
-      <div className="note">Upload a transcript file (.vtt) from Zoom, Teams or Meet. Verity adds the buyer's words as evidence.</div>
+      <div className="note">Upload a transcript file (.vtt) from Zoom, Teams or Meet. Selverity adds the buyer's words as evidence.</div>
       <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source"><option value="zoom">Zoom</option><option value="teams">Teams</option><option value="meet">Google Meet</option></select>
       <label className="btn" style={{ justifyContent: "center", borderStyle: "dashed", padding: 16 }}>
         <Icon name="upload" />{file ? file.name : "Choose a .vtt file"}

@@ -18,7 +18,12 @@ const PATHS: Record<string, string> = {
   dash: "M6 12h12",
   dot: "M12 12h.01",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
+  chevron: "M6 9l6 6 6-6",
   spark: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
+  menu: "M4 7h16M4 12h16M4 17h16",
+  close: "M6 6l12 12M18 6L6 18",
+  send: "M12 19V5M6 11l6-6 6 6",
+  mic: "M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3ZM6 11v1a6 6 0 0 0 12 0v-1M12 18v3",
   quote: "M7 7h4v6H5V9zM15 7h4v6h-6V9z",
 };
 

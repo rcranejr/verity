@@ -1,14 +1,16 @@
-import { useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import logo from "../../../../packages/brand/selverity-white.svg";
 import { UpdateBanner } from "./UpdateBanner";
 import { Bell } from "./Bell";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import type { Me } from "../api";
 import { Avatar, Icon } from "./ui";
 
-type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][]; feature?: string };
+type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][]; feature?: string; /** Needs Vibe access, which no role includes. */ vibe?: boolean };
 const SELL: Item[] = [
+  { to: "/", label: "Ask", icon: "spark" },
   { to: "/today", label: "Today", icon: "today", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin"] },
   { to: "/accounts", label: "Accounts", icon: "accounts" },
   { to: "/customers", label: "Customers", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"], feature: "csm_workbench" },
@@ -26,9 +28,10 @@ const LEAD: Item[] = [
   { to: "/team-pace", label: "Team pace", icon: "forecast", roles: ["manager", "vp", "cro", "revops", "admin"] },
   { to: "/customer-health", label: "Customer health", icon: "today", roles: ["cco", "vp", "cro", "revops", "admin"], feature: "csm_workbench" },
   { to: "/coaching", label: "Weekly review", icon: "coaching", roles: ["manager", "vp", "cro", "cco", "revops", "admin"] },
+  { to: "/vibe", label: "Vibe", icon: "spark", feature: "claude_builder", vibe: true },
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
-  { to: "/admin/journey", label: "Buyer journey", icon: "forecast", roles: ["admin", "revops"] },
+  { to: "/admin/journey", label: "Buyer journey", icon: "forecast", vibe: true },
   { to: "/admin/verticals", label: "Vertical Studio", icon: "accounts", roles: ["admin", "revops"] },
   { to: "/admin/branding", label: "Proposal branding", icon: "proposals", roles: ["admin"] },
   { to: "/admin/integrations", label: "CRM connection", icon: "upload", roles: ["admin", "revops"], feature: "crm_sync" },
@@ -36,13 +39,16 @@ const LEAD: Item[] = [
 
 /** The app frame from the design: dark menu on the left, content on the right. Stacks on a phone. */
 export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => void; children: ReactNode }) {
+  // Changes waiting for this person to publish, shown beside Vibe in the menu.
+  const decides = me.vibe_access && (!me.features || me.features.includes("claude_builder"));
+  const waiting = useQuery({ queryKey: ["vibe", "waiting"], queryFn: () => api<{ count: number }>("/vibe/waiting"), enabled: decides, refetchInterval: 60_000 }).data?.count ?? 0;
   const link = (i: Item) => (
-    <NavLink key={i.to} to={i.to} className={({ isActive }) => (isActive ? "active" : undefined)}>
-      <Icon name={i.icon} />{i.label}{i.soon && <span className="soon-tag">Soon</span>}
+    <NavLink key={i.to} to={i.to} end={i.to === "/"} className={({ isActive }) => (isActive ? "active" : undefined)}>
+      <Icon name={i.icon} />{i.label}{i.soon && <span className="soon-tag">Soon</span>}{i.to === "/vibe" && waiting > 0 && <span className="navcount" aria-label={`${waiting} waiting for you`}>{waiting}</span>}
     </NavLink>
   );
   // A menu item shows when the role may use it and the customer's plan includes its feature.
-  const shows = (i: Item) => (!i.roles || i.roles.includes(me.role)) && (!i.feature || !me.features || me.features.includes(i.feature));
+  const shows = (i: Item) => (!i.roles || i.roles.includes(me.role)) && (!i.vibe || me.vibe_access) && (!i.feature || !me.features || me.features.includes(i.feature));
   const lead = LEAD.filter(shows);
   const qc = useQueryClient();
   const [rebuild, setRebuild] = useState<"idle" | "busy" | "done" | "error">("idle");
@@ -51,10 +57,22 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
     try { await api("/demo/rebuild", { method: "POST" }); setRebuild("done"); await qc.invalidateQueries(); }
     catch { setRebuild("error"); }
   };
+  // Ask is prompt-only: the menu steps aside there and comes back with one click.
+  const { pathname } = useLocation();
+  const asking = pathname === "/";
+  const [menu, setMenu] = useState(false);
+  useEffect(() => { setMenu(false); }, [pathname]);
   return (
-    <div className="shell">
-      <nav className="nav" aria-label="Main">
-        <div className="logohead"><div className="logo">verity<span>.</span></div><Bell /></div>
+    <div className={`shell${asking ? " asking" : ""}`}>
+      {asking && (
+        <header className="askbar">
+          <button className="menubtn" aria-expanded={menu} aria-controls="main-menu" onClick={() => setMenu((m) => !m)}><Icon name={menu ? "close" : "menu"} />{menu ? "Close menu" : "Menu"}</button>
+          <img className="logo" src={logo} alt="Selverity" />
+          <Bell />
+        </header>
+      )}
+      {(!asking || menu) && <nav className="nav" id="main-menu" aria-label="Main">
+        {!asking && <div className="logohead"><img className="logo" src={logo} alt="Selverity" /><Bell /></div>}
         {SELL.filter(shows).map(link)}
         {lead.length > 0 && <div className="section">Leadership</div>}
         {lead.map(link)}
@@ -69,7 +87,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
           <NavLink to="/settings/notifications" aria-label="Notification settings" title="Notification settings" className="mebtn"><Icon name="bell" /></NavLink>
           <button onClick={onSignOut} aria-label="Sign out" title="Sign out"><Icon name="signout" /></button>
         </div>
-      </nav>
+      </nav>}
       <main>
         <UpdateBanner />
         {me.demo?.outdated && rebuild !== "done" && (

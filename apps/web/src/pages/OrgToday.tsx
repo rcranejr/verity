@@ -53,7 +53,7 @@ export function OrgToday() {
         <div style={{ flex: "1 1 260px", display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="hero-sub">{company ? "Company number" : "Team number"}{n.quota ? ` · quota ${moneyK(n.quota)}` : ""}</div>
           <Bar label="The call" value={n.call} of={n.quota || n.best} color="#7fa1c9" note={pct(n.call) !== null ? `${pct(n.call)}%` : ""} />
-          <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#5eead4" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
+          <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#c6de80" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
           <Bar label="Won so far" value={n.won} of={n.quota || n.best} color="#ffffff" note="" />
         </div>
         <div className="streak" style={{ flex: "1 1 220px" }}>
@@ -140,10 +140,10 @@ export function OrgToday() {
               <tbody>
                 {d.reps.map((r) => (
                   <tr key={r.id} style={{ borderTop: "1px solid var(--line)" }}>
-                    <td style={{ padding: "9px 0" }}><b>{r.name}</b><div className="note">{r.role}{r.truth !== null ? ` · proof ${r.truth}%` : ""}</div></td>
+                    <td style={{ padding: "9px 0" }}><b>{r.name}</b><div className="note">{r.role}{r.truth !== null ? ` · open deals ${r.truth}% proof` : ""}</div></td>
                     <td>{moneyK(r.call)}</td>
                     <td style={{ color: r.backed < r.call * 0.8 ? "#b91c1c" : undefined, fontWeight: 600 }}>{moneyK(r.backed)}</td>
-                    <td>{r.pace ? (r.pace.goal ? `${r.pace.meetings} of ${r.pace.goal}` : String(r.pace.meetings)) : "—"}</td>
+                    <td>{r.pace ? (r.pace.goal ? (r.pace.meetings >= r.pace.goal ? <>{r.pace.meetings} <span className="note">(goal {r.pace.goal}, met)</span></> : `${r.pace.meetings} of ${r.pace.goal}`) : <>{r.pace.meetings} <span className="note">(no goal set)</span></>) : "—"}</td>
                     <td className="note">{r.needs}</td>
                   </tr>
                 ))}
@@ -182,7 +182,7 @@ export function OrgToday() {
               <Link to="/team-pace" className="linkish">Team pace</Link>
               <Link to="/csm" className="linkish">CSM Workbench</Link>
             </div>
-            {company && <div className="note" style={{ marginTop: 10 }}>Forecast accuracy by quarter appears once a full quarter has closed in Verity.</div>}
+            {company && <div className="note" style={{ marginTop: 10 }}>Forecast accuracy by quarter appears once a full quarter has closed in Selverity.</div>}
           </div>
         </div>
       </div>

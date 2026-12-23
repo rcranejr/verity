@@ -12,7 +12,7 @@ import type { InContext } from "../app.js";
 
 export interface CrmConfig {
   deps: ConnectionDeps;
-  publicUrl: string;        // where people open Verity, e.g. https://verity-staging.onrender.com
+  publicUrl: string;        // where people open Selverity, e.g. https://verity-staging.onrender.com
   testData?: boolean;       // staging only: allow "Fill my test CRM" for the sandbox company
 }
 
@@ -33,7 +33,7 @@ async function systemUser(db: Db): Promise<string> {
 }
 
 /**
- * The redirect back from HubSpot or Salesforce. It arrives without a Verity sign-in, so it's tied to the admin
+ * The redirect back from HubSpot or Salesforce. It arrives without a Selverity sign-in, so it's tied to the admin
  * who started it by a single-use state that expires after 10 minutes.
  */
 export const integrationCallbackRoutes: FastifyPluginAsync<{ pool: pg.Pool; crm?: CrmConfig }> = async (app, { pool, crm }) => {
@@ -68,7 +68,7 @@ export const integrationCallbackRoutes: FastifyPluginAsync<{ pool: pg.Pool; crm?
           );
           await audit(db, ctx, { actorType: "user", action: "crm.connect", entityType: "crm_connection", entityId: ctx.tenantId,
             details: { provider, account: account.id, scopes: account.scopes } });
-          // First connection: suggest how the CRM's stages map to Verity's. The admin can change it.
+          // First connection: suggest how the CRM's stages map to Selverity's. The admin can change it.
           const settings = (await db.query<{ crm_field_mapping: { stages?: Record<string, string> }; stages: { key: string; probability: number }[] }>(
             "SELECT crm_field_mapping, stages FROM tenant_settings")).rows[0]!;
           if (!settings.crm_field_mapping.stages || Object.keys(settings.crm_field_mapping.stages).length === 0) {
@@ -177,7 +177,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
     }),
   );
 
-  /** CRM owners and whether each is already a Verity user (matched by email). */
+  /** CRM owners and whether each is already a Selverity user (matched by email). */
   app.get<{ Params: { provider: string } }>("/integrations/:provider/owners", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await adminOnly(db, reply, true))) return;
@@ -191,7 +191,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
     }),
   );
 
-  /** Turn chosen CRM owners into Verity users. Their deals arrive on the next sync. */
+  /** Turn chosen CRM owners into Selverity users. Their deals arrive on the next sync. */
   app.post<{ Params: { provider: string } }>("/integrations/:provider/owners/import", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await adminOnly(db, reply))) return;
@@ -218,7 +218,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
     }),
   );
 
-  /** The CRM's stages next to Verity's, with the current mapping. */
+  /** The CRM's stages next to Selverity's, with the current mapping. */
   app.get<{ Params: { provider: string } }>("/integrations/:provider/stages", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await adminOnly(db, reply, true))) return;
@@ -242,7 +242,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       if (!b.success) return reply.code(400).send({ error: "Invalid mapping" });
       const keys = new Set([...(await db.query<{ stages: { key: string }[] }>("SELECT stages FROM tenant_settings")).rows[0]!.stages.map((x) => x.key), "closed_lost"]);
       const bad = Object.values(b.data.mapping).filter((v) => !keys.has(v));
-      if (bad.length) return reply.code(400).send({ error: `Not a Verity stage: ${bad.join(", ")}` });
+      if (bad.length) return reply.code(400).send({ error: `Not a Selverity stage: ${bad.join(", ")}` });
       await db.query("UPDATE tenant_settings SET crm_field_mapping = crm_field_mapping || jsonb_build_object('stages', $1::jsonb)", [JSON.stringify(b.data.mapping)]);
       // Re-read every deal on the next sync so existing deals pick up the new mapping.
       await db.query("UPDATE crm_connections SET last_synced_at = NULL WHERE provider = $1", [provider]);
@@ -263,13 +263,13 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       const conn = (await db.query<{ status: string; scopes: string[] | null }>("SELECT status, scopes FROM crm_connections WHERE provider = 'hubspot'")).rows[0];
       if (!conn || conn.status === "disconnected") { reply.code(409).send({ error: "Connect HubSpot first" }); return null; }
       if (!HUBSPOT_TEST_DATA_SCOPES.every((sc) => (conn.scopes ?? []).includes(sc))) {
-        reply.code(409).send({ error: "HubSpot hasn't given Verity permission to create companies and contacts yet. Upload the updated app, then click Disconnect and Connect HubSpot again." });
+        reply.code(409).send({ error: "HubSpot hasn't given Selverity permission to create companies and contacts yet. Upload the updated app, then click Disconnect and Connect HubSpot again." });
         return null;
       }
       const me = (await db.query<{ email: string }>("SELECT lower(email) AS email FROM users WHERE id = app_user_id()")).rows[0]!;
       const owner = (await db.query<{ crm_owner_id: string }>(
         "SELECT crm_owner_id FROM crm_owners WHERE provider = 'hubspot' AND active ORDER BY (email = $1) DESC, crm_owner_id LIMIT 1", [me.email])).rows[0];
-      if (!owner) { reply.code(409).send({ error: "Run a sync first so Verity knows who owns deals in HubSpot" }); return null; }
+      if (!owner) { reply.code(409).send({ error: "Run a sync first so Selverity knows who owns deals in HubSpot" }); return null; }
       const adapter = await adapterFor(db, "hubspot", crm.deps);
       const plan = buildTestPlan(await adapter.listStages(), new Date());
       return { adapter, plan, ownerId: owner.crm_owner_id, systemUserId: await systemUser(db) };

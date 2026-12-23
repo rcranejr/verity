@@ -6,9 +6,9 @@ import { Skeleton } from "../components/ui";
 
 type View = "board" | "map" | "list";
 const CAT: Record<string, [string, string, string]> = { commit: ["Commit", "#EEF3F9", "#0F2A4A"], best_case: ["Best case", "#FEF3C7", "#92400E"], pipeline: ["Pipeline", "#F1F5F9", "#64748B"], omit: ["Omit", "#F1F5F9", "#94A3B8"] };
-const BAR: Record<string, string> = { commit: "#2DD4BF", best_case: "#F59E0B", pipeline: "#7FA1C9" };
+const BAR: Record<string, string> = { commit: "#afce53", best_case: "#F59E0B", pipeline: "#7FA1C9" };
 const truthColor = (t: number) => (t >= 65 ? "#0D9488" : t >= 40 ? "#0F2A4A" : "#D97706");
-const TONE = { green: "#2DD4BF", accent: "#7FA1C9", red: "#F87171" };
+const TONE = { green: "#afce53", accent: "#7FA1C9", red: "#F87171" };
 
 function CopyAsk({ text }: { text: string }) {
   const [done, setDone] = useState(false);
@@ -25,9 +25,11 @@ export function Deals() {
   const h = q.data;
   const max = Math.max(...h.cats.map((c) => c.call), 1);
   const maxAmt = Math.max(...h.deals.map((d) => d.amount), 1);
+  // A flag on most cards says nothing, so "New" shows only while new deals are the exception.
+  const newIsRare = h.deals.filter((d) => d.isNew).length <= h.deals.length / 3;
   const badges = (d: DealsHome["deals"][number]) => [
     d.stuck ? { t: `Stuck ${d.daysInStage} days`, c: "#B91C1C" } : null,
-    d.isNew ? { t: "New this week", c: "#0F2A4A" } : null,
+    d.isNew && newIsRare ? { t: "New this week", c: "#0F2A4A" } : null,
     d.movedThisWeek ? { t: "Moved this week", c: "#0F766E" } : null,
     d.call !== "omit" && d.call !== d.evidence && ["commit", "best_case"].includes(d.call) ? { t: `Evidence says ${CAT[d.evidence]![0]}`, c: "#92400E" } : null,
   ].filter(Boolean) as { t: string; c: string }[];
@@ -57,7 +59,7 @@ export function Deals() {
           <div style={{ fontSize: 12, color: "#94a3b8" }}>Bright: backed by the buyer's words or actions. Grey: your call only.</div>
         </div>
         <div style={{ flex: "1 1 340px", display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 18 }}>
-          <div><div className="big" style={{ color: "#5EEAD4" }}>{h.counts.moved}</div><div className="hero-sub">moved forward this week</div></div>
+          <div><div className="big" style={{ color: "#c6de80" }}>{h.counts.moved}</div><div className="hero-sub">moved forward this week</div></div>
           <div><div className="big" style={{ color: "#FCA5A5" }}>{h.counts.slipping}</div><div className="hero-sub">could slip this quarter</div></div>
           <div><div className="big" style={{ color: "#FDE68A" }}>{h.counts.stuck}</div><div className="hero-sub">stuck in a stage 30+ days</div></div>
         </div>

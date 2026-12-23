@@ -19,6 +19,25 @@ const HEAT: Record<string, [string, string]> = { in_pipeline: ["#0f2a4a", "#fff"
 const heat = (status: string, amount: number, max: number): [string, string] =>
   HEAT[status] ?? (amount >= max * 0.66 ? ["#b45309", "#fff"] : amount >= max * 0.33 ? ["#f59e0b", "#0a1d33"] : ["#fde68a", "#0a1d33"]);
 
+/** The account's website. It decides whose email counts as the buyer's, so only a leader who isn't on the deal changes it. */
+function Website({ id, website, canSet }: { id: string; website: string | null; canSet: boolean }) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => api(`/accounts/${id}/website`, { method: "PUT", body: JSON.stringify({ website: value }) }),
+    onSuccess: () => { setValue(null); void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "ask" && q.queryKey[0] !== "me" }); },
+  });
+  if (value === null) return <div className="note" style={{ marginTop: 4 }}>{website ?? "No website yet"}{canSet && <> <button className="linkbtn" onClick={() => { save.reset(); setValue(website ?? ""); }}>{website ? "Change website" : "Add website"}</button></>}</div>;
+  return (
+    <form className="evact" style={{ maxWidth: 460 }} onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <label className="field">Website<input autoFocus maxLength={300} value={value} placeholder="ridgeline.com" onChange={(e) => setValue(e.target.value)} /></label>
+      <p className="note">Only people with an email address at this website can confirm evidence for the buyer from now on. Open Buyer Confirm links sent to any other address are withdrawn. What's already confirmed stays.</p>
+      {save.error && <div className="error" role="alert">{(save.error as Error).message}</div>}
+      <div className="evbtns"><button className="btn primary" disabled={!value.trim() || value.trim() === website || save.isPending}>{save.isPending ? "Saving…" : "Save the website"}</button><button type="button" className="btn" onClick={() => setValue(null)}>Cancel</button></div>
+    </form>
+  );
+}
+
 /** Every account opens on the cockpit. With no plan yet it still shows deals, evidence and signals, and offers to draft the plan. */
 /** Chapter buttons open the matching move in What's missing, rather than sending the rep somewhere else. */
 const CHAPTER_MOVES: Record<string, string[]> = { goals: ["goal"], value: ["cost"], deciders: ["signs", "date", "champ"] };
@@ -54,6 +73,7 @@ export function AccountCockpit() {
           <div className="crumb"><Link to="/accounts">Accounts</Link> / {d.account.name}</div>
           <h1>{d.account.name}</h1>
           <div className="note">{d.deal ? `${moneyK(d.openAmount)} open` : "No open deal"}{openTotal ? ` · ${moneyK(openTotal)} white space` : ""}</div>
+          <Website key={d.account.website} id={id!} website={d.account.website} canSet={d.canSetWebsite} />
           {mv.data && <div style={{ marginTop: 8 }}><PersonalityBar data={mv.data} accountId={id!} isLeader={mv.data.canSeeEngine} /></div>}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -65,7 +85,7 @@ export function AccountCockpit() {
 
       {!d.plan && (
         <section className="card" style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", background: "#f4f7fb", borderColor: "#afc5e0" }}>
-          <div style={{ flex: "1 1 360px" }}><b>No plan yet, so most of the story is blank.</b><div className="note">Verity can research {d.account.name} on the web and draft the plan from its deals and calls, with a source for every fact. Then the gauges below fill in.</div></div>
+          <div style={{ flex: "1 1 360px" }}><b>No plan yet, so most of the story is blank.</b><div className="note">Selverity can research {d.account.name} on the web and draft the plan from its deals and calls, with a source for every fact. Then the gauges below fill in.</div></div>
           <Link to={`/accounts/${id}/edit?research=1`} className="btn primary">Research and draft the plan</Link>
           <Link to={`/accounts/${id}/edit`} className="btn">Start an empty plan</Link>
         </section>
@@ -77,17 +97,17 @@ export function AccountCockpit() {
             <div className="dial">
               <svg width="116" height="116" viewBox="0 0 116 116" role="img" aria-label={`Account evidence ${k.truth} percent`}>
                 <circle cx="58" cy="58" r={r} fill="none" stroke="#1e4976" strokeWidth="12" />
-                <circle className="ring" cx="58" cy="58" r={r} fill="none" stroke={k.finish[0]!.done ? "#14b8a6" : "#2dd4bf"} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(k.truth / 100) * c} ${c}`} transform="rotate(-90 58 58)" />
+                <circle className="ring" cx="58" cy="58" r={r} fill="none" stroke="#afce53" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(k.truth / 100) * c} ${c}`} transform="rotate(-90 58 58)" />
               </svg>
               <div className="dial-mid"><div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>{k.truth}%</div><div className="dial-sub">proof</div></div>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div className="hero-sub">8 weeks</div>
               <svg width="200" height="64" viewBox="0 0 200 64" role="img" aria-label={`Account evidence over 8 weeks, from ${k.trend[0]!.truth}% to ${k.truth}%`}>
-                <polyline points={pts.join(" ")} fill="none" stroke="#2dd4bf" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+                <polyline points={pts.join(" ")} fill="none" stroke="#afce53" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
                 <circle cx={last[0]} cy={last[1]} r="5" fill="#fff" />
               </svg>
-              <div style={{ fontSize: 13, fontWeight: 600, color: k.gained4w >= 0 ? "#5eead4" : "#fca5a5" }}>{k.gained4w >= 0 ? "+" : ""}{k.gained4w} in 4 weeks</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: k.gained4w >= 0 ? "#c6de80" : "#fca5a5" }}>{k.gained4w >= 0 ? "+" : ""}{k.gained4w} in 4 weeks</div>
             </div>
           </div>
           <div style={{ flex: "1 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -106,7 +126,7 @@ export function AccountCockpit() {
             <div style={{ display: "flex", gap: 6 }}>
               {k.finish.map((f) => (
                 <div key={f.label} title={f.detail} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                  <div style={{ width: 22, height: 22, borderRadius: 11, background: f.done ? "#14b8a6" : "transparent", border: `2px solid ${f.done ? "#14b8a6" : "#2dd4bf"}` }} />
+                  <div style={{ width: 22, height: 22, borderRadius: 11, background: f.done ? "#afce53" : "transparent", border: "2px solid #afce53" }} />
                   <div style={{ fontSize: 12, color: "#cbd5e1", textAlign: "center", lineHeight: 1.3 }}>{f.label}</div>
                 </div>
               ))}

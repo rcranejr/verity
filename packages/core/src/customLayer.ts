@@ -24,13 +24,13 @@ export interface CustomFieldDef {
   type: FieldType;
   options?: string[];
   help?: string;
-  /** When true, Verity asks for buyer evidence behind the value; without it the value shows as claimed. Deal fields only. */
+  /** When true, Selverity asks for buyer evidence behind the value; without it the value shows as claimed. Deal fields only. */
   needsProof?: boolean;
 }
 
 export const FIELD_LIMITS = { perConcept: 25, labelMax: 40, helpMax: 200, options: 20, optionMax: 40, textMax: 500 } as const;
 
-/** Names Verity already uses on each record. A custom field can't take one. */
+/** Names Selverity already uses on each record. A custom field can't take one. */
 export const RESERVED_FIELD_KEYS: Record<FieldConcept, string[]> = {
   deal: ["id", "name", "amount", "stage", "close_date", "owner", "owner_id", "account", "account_id", "is_closed", "is_won", "crm_id", "next_step", "truth", "gate"],
   account: ["id", "name", "website", "industry", "employees", "size_value", "owner", "owner_id", "crm_id", "pulse"],

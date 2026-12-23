@@ -10,6 +10,31 @@ import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney } from "../ontology.js";
 import { checkGates, loadDealRdf } from "../shacl.js";
 
+/** The deal as RDF data with its provenance. */
+async function dealRdf(db: Db, raw: string, at: Date) {
+  const id = z.string().uuid().safeParse(raw);
+  if (!id.success) return null;
+  const truth = (await truthForDeals(db, [id.data], await loadWeights(db), at)).get(id.data)!;
+  return loadDealRdf(db, id.data, Object.fromEntries(truth.questions.map((q) => [q.key, q.status])));
+}
+
+/** The journey gates checked by SHACL: which rules hold, which don't, and what's missing. */
+export async function dealGates(db: Db, dealId: string, at: Date) {
+  const deal = await dealRdf(db, dealId, at);
+  if (!deal) return null;
+  const { doc, stageGates, stages } = await loadOntologyWithJourney(db);
+  const check = await checkGates(doc, deal);
+  // A sales stage never clears a gate; when it expects one the evidence hasn't cleared, say so.
+  const stage = (await db.query<{ stage: string; is_closed: boolean }>("SELECT stage, is_closed FROM deals WHERE id = $1", [dealId])).rows[0]!;
+  const expects = stage.is_closed ? undefined : stageGates[stage.stage];
+  const need = expects ? doc.gates.findIndex((g) => g.key === expects) + 1 : 0;
+  const stageGap = need && check.current <= need
+    ? stageGapText({ stage: stages.find((s) => s.key === stage.stage)?.label ?? stage.stage, expects: doc.gates[need - 1]!.label,
+        at: check.current > doc.gates.length ? "Won" : doc.gates[check.current - 1]!.label })
+    : null;
+  return { ontologyVersion: doc.version, ...check, stageGap };
+}
+
 export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   /** Deals the user may see, each with its proof score. */
   app.get("/deals", (req) =>
@@ -63,7 +88,7 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         vision: plan?.vision ? { score: plan.vision.score, reasons: plan.vision.reasons } : null,
         velocity: deal.is_closed ? null : computeVelocity(deal.stage, entered, bench),
       };
-      // Everything else in Verity that touches this deal: forecast categories, meetings, CRM updates and recap drafts.
+      // Everything else in Selverity that touches this deal: forecast categories, meetings, CRM updates and recap drafts.
       const stages = (await db.query<{ stages: StageConfig[] }>("SELECT stages FROM tenant_settings")).rows[0]!.stages;
       const fd = { id: deal.id, amount: Number(deal.amount), stage: deal.stage, isClosed: deal.is_closed, isWon: deal.is_won, truthScore: truth.score,
         closePlanVerified: truth.questions.find((q) => q.key === "process")?.status === "verified" };
@@ -85,37 +110,16 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
           [deal.id, new Date(at.getTime() - 14 * 86_400_000), at])).rows[0]!.n,
       };
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
-      return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected };
+      return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
     }),
   );
 
-  /** The deal as RDF data with its provenance, and the journey gates checked by SHACL: which rules hold and which don't. */
-  const dealRdf = async (db: Db, raw: string) => {
-    const id = z.string().uuid().safeParse(raw);
-    if (!id.success) return null;
-    const truth = (await truthForDeals(db, [id.data], await loadWeights(db), now())).get(id.data)!;
-    return loadDealRdf(db, id.data, Object.fromEntries(truth.questions.map((q) => [q.key, q.status])));
-  };
   app.get<{ Params: { id: string } }>("/deals/:id/gates", (req, reply) =>
-    inContext(req, async (db) => {
-      const deal = await dealRdf(db, req.params.id);
-      if (!deal) return reply.code(404).send({ error: "Deal not found" });
-      const { doc, stageGates, stages } = await loadOntologyWithJourney(db);
-      const check = await checkGates(doc, deal);
-      // A sales stage never clears a gate; when it expects one the evidence hasn't cleared, say so.
-      const stage = (await db.query<{ stage: string; is_closed: boolean }>("SELECT stage, is_closed FROM deals WHERE id = $1", [req.params.id])).rows[0]!;
-      const expects = stage.is_closed ? undefined : stageGates[stage.stage];
-      const need = expects ? doc.gates.findIndex((g) => g.key === expects) + 1 : 0;
-      const stageGap = need && check.current <= need
-        ? stageGapText({ stage: stages.find((s) => s.key === stage.stage)?.label ?? stage.stage, expects: doc.gates[need - 1]!.label,
-            at: check.current > doc.gates.length ? "Won" : doc.gates[check.current - 1]!.label })
-        : null;
-      return { ontologyVersion: doc.version, ...check, stageGap };
-    }),
+    inContext(req, async (db) => (await dealGates(db, req.params.id, now())) ?? reply.code(404).send({ error: "Deal not found" })),
   );
   app.get<{ Params: { id: string } }>("/deals/:id/graph", (req, reply) =>
     inContext(req, async (db) => {
-      const deal = await dealRdf(db, req.params.id);
+      const deal = await dealRdf(db, req.params.id, now());
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
       await audit(db, req.ctx, { actorType: "user", action: "deal.export_rdf", entityType: "deal", entityId: deal.id });
       return reply.type("text/turtle; charset=utf-8").send(dealTurtle(deal));
@@ -124,6 +128,31 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
 
   /** A rep's own entry. Saved as "claimed" until a buyer source backs it up. */
   const repEntry = z.object({ questionKey: z.enum(QUESTION_KEYS as [string, ...string[]]), summary: z.string().min(3).max(2000) });
+  /** One conversation, several things heard. They share a time, so they stay together on the next Buyer Confirm. */
+  const repNote = z.object({ points: z.array(repEntry).min(1).max(8), heardFrom: z.string().trim().max(120).nullable().optional() });
+  app.post<{ Params: { id: string } }>("/deals/:id/note", (req, reply) =>
+    inContext(req, async (db) => {
+      const body = repNote.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: "Say what you heard, and what each part answers", details: body.error.issues });
+      const deal = (await db.query("SELECT id FROM deals WHERE id::text = $1", [req.params.id])).rows[0];
+      if (!deal) return reply.code(404).send({ error: "Deal not found" });
+      const at = now();
+      for (const x of body.data.points) await db.query(
+        `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, summary, occurred_at, created_by, created_at)
+         VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,$7,'user',clock_timestamp())`,
+        [req.ctx.tenantId, deal.id, x.questionKey, `user:${req.ctx.userId}`, body.data.heardFrom || null, x.summary, at]);
+      await audit(db, req.ctx, { actorType: "user", action: "evidence.rep_note", entityType: "deal", entityId: deal.id, details: { points: body.data.points.length } });
+      // A rep's note never clears what a buyer said, so say which questions still wait on the buyer, and why.
+      const keys = [...new Set(body.data.points.map((x) => x.questionKey as string))];
+      const truth = (await truthForDeals(db, [deal.id], await loadWeights(db), at)).get(deal.id)!;
+      const risky = truth.questions.filter((q) => q.status === "at_risk" && keys.includes(q.key)).map((q) => q.key as string);
+      const atRisk = (await db.query<{ questionKey: string; speaker: string | null; said: string }>(
+        `SELECT DISTINCT ON (question_key) question_key AS "questionKey", speaker, coalesce(quote, summary) AS said FROM evidence
+         WHERE deal_id = $1 AND status = 'contradicted' AND question_key = ANY($2) ORDER BY question_key, occurred_at DESC`, [deal.id, risky])).rows;
+      return reply.code(201).send({ saved: body.data.points.length, status: "claimed", atRisk });
+    }),
+  );
+
   app.post<{ Params: { id: string } }>("/deals/:id/entries", (req, reply) =>
     inContext(req, async (db) => {
       const body = repEntry.safeParse(req.body);

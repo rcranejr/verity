@@ -20,13 +20,16 @@ import { auditRoutes } from "./routes/audit.js";
 import { callRoutes } from "./routes/calls.js";
 import { adminRoutes } from "./routes/admin.js";
 import { journeyRoutes } from "./routes/journey.js";
+import { askRoutes } from "./routes/ask.js";
 import { builderRoutes } from "./routes/builder.js";
+import { vibeRoutes } from "./routes/vibe.js";
 import { fieldRoutes } from "./routes/fields.js";
 import { momentRoutes } from "./routes/moments.js";
 import { teamMomentumRoutes } from "./routes/teamMomentum.js";
 import { captureRoutes, capturePublicRoutes } from "./routes/capture.js";
 import type { CaptureDeps } from "./capture/providers.js";
 import { reviewRoutes } from "./routes/review.js";
+import { playRoutes } from "./routes/plays.js";
 import { confirmRoutes, publicConfirmRoutes } from "./routes/confirm.js";
 import type { NotifyDeps } from "./notify.js";
 import { accountRoutes, type Researcher } from "./routes/accounts.js";
@@ -60,7 +63,7 @@ export interface AppDeps {
   crm?: CrmConfig;
   capture?: CaptureDeps;  // calendar, email and Zoom capture (per-person OAuth)       // CRM connections (OAuth app credentials and the token encryption key)
   orgs?: { id: string; name: string }[]; // companies the demo sign-in can open (staging)
-  console?: ConsoleConfig; // Verity Console for Verity staff; absent = turned off
+  console?: ConsoleConfig; // Selverity Console for Selverity staff; absent = turned off
   consoleDist?: string;    // folder with the built Console app, served at /console
   notify?: NotifyDeps;     // sending buyer moments and digests to Slack, Teams and email; absent = bell only
 }
@@ -92,7 +95,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     api.register(integrationCallbackRoutes, { pool: deps.pool, crm: deps.crm });
     api.register(publicProposalRoutes, { pool: deps.pool });
     api.register(capturePublicRoutes, { pool: deps.pool, capture: deps.capture, gateway: deps.gateway });
-    api.register(publicConfirmRoutes, { pool: deps.pool });
+    api.register(publicConfirmRoutes, { pool: deps.pool, notify: deps.notify });
     if (deps.console) api.register(consoleRoutes, deps.console);
 
     if (deps.devSignIn) {
@@ -146,11 +149,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
       secured.get("/me", (req) =>
         inContext(req, async (db) => {
-          const me = (await db.query("SELECT id, name, email, role, manager_id FROM users WHERE id = app_user_id()")).rows[0];
+          const me = (await db.query("SELECT id, name, email, role, manager_id, vibe_access FROM users WHERE id = app_user_id()")).rows[0];
           const isDemo = (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0;
           // A demo built before the latest features is missing their data; the app offers to rebuild it.
           const outdated = isDemo && (await db.query<{ v: boolean }>("SELECT demo_outdated() AS v")).rows[0]!.v;
-          // What this customer's plan (and any switch Verity staff set in the Console) turns on.
+          // What this customer's plan (and any switch Selverity staff set in the Console) turns on.
           const plan = (await db.query<{ plan: string }>("SELECT plan FROM tenants WHERE id = app_tenant_id()")).rows[0]?.plan ?? "starter";
           const overrides = Object.fromEntries((await db.query<{ feature: string; enabled: boolean }>("SELECT feature, enabled FROM tenant_feature_overrides")).rows.map((r) => [r.feature, r.enabled]));
           return { ...me, features: effectiveFeatures(plan, overrides), demo: isDemo && deps.resetDemo ? { canRebuild: true, outdated } : null };
@@ -185,12 +188,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(adminRoutes, { inContext });
       secured.register(journeyRoutes, { inContext });
       secured.register(builderRoutes, { inContext, gateway: deps.gateway });
+      secured.register(vibeRoutes, { inContext, claude: !!deps.gateway });
+      secured.register(askRoutes, { inContext, gateway: deps.gateway, now });
       secured.register(fieldRoutes, { inContext });
       secured.register(momentRoutes, { inContext, notify: deps.notify, now });
       secured.register(teamMomentumRoutes, { inContext, now });
       secured.register(captureRoutes, { inContext, pool: deps.pool, capture: deps.capture, gateway: deps.gateway });
       secured.register(reviewRoutes, { inContext, now });
-      secured.register(confirmRoutes, { inContext, now });
+      secured.register(playRoutes, { inContext, gateway: deps.gateway, now });
+      secured.register(confirmRoutes, { inContext, now, notify: deps.notify });
       secured.register(moduleRoutes, { inContext });
       secured.register(accountRoutes, { inContext, gateway: deps.gateway, research: deps.research });
       secured.register(integrationRoutes, { inContext, pool: deps.pool, crm: deps.crm });
@@ -198,7 +204,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }, { prefix });
 
   // One deployable unit: the built web app is served from the same server, so there's one domain and no CORS.
-  // The Verity Console is a separate app for Verity staff, served from its own folder at /console.
+  // The Selverity Console is a separate app for Selverity staff, served from its own folder at /console.
   const consoleDist = deps.console && deps.consoleDist && existsSync(join(deps.consoleDist, "index.html")) ? deps.consoleDist : undefined;
   if (consoleDist) {
     app.register(fastifyStatic, { root: consoleDist, prefix: "/console/", decorateReply: false, wildcard: false,

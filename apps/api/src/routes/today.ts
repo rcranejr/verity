@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { questionLabel, buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
 import { runwayFor, verifiedDays } from "../momentum.js";
 import type pg from "pg";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
@@ -9,12 +9,13 @@ import type { CrmConfig } from "./integrations.js";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { currentForecast, forecastContext } from "./forecast.js";
+import { openClaims } from "./confirm.js";
 
 const MEETING_MINUTES = 45;
 const kfmt = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
 const FIELD_LABELS: Record<string, string> = { close_date: "Close date", stage: "Stage", amount: "Amount", next_step: "Next step" };
 
-const validZone = (tz: string | undefined) => {
+export const validZone = (tz: string | undefined) => {
   if (!tz) return "UTC";
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return tz; } catch { return "UTC"; }
 };
@@ -26,7 +27,7 @@ async function planStatusByAccount(db: Db, accountIds: string[]) {
 }
 
 /** Builds the brief for one meeting: goal, people, questions to ask, risks. */
-async function briefFor(db: Db, dealId: string, now: Date) {
+export async function briefFor(db: Db, dealId: string, now: Date) {
   const deal = (await db.query<{ id: string; name: string; stage: string; amount: string; account_id: string | null; close_date: Date | null; next_step: string | null }>(
     "SELECT id, name, stage, amount, account_id, close_date, next_step FROM deals WHERE id = $1", [dealId])).rows[0];
   if (!deal) return null;
@@ -53,6 +54,8 @@ async function briefFor(db: Db, dealId: string, now: Date) {
   return {
     deal: { id: deal.id, name: deal.name, stage: deal.stage, amount: Number(deal.amount), closeDate: deal.close_date, nextStep: deal.next_step, accountId: deal.account_id, truthScore: truth.score },
     ...brief,
+    // Heard from the buyer but never confirmed: the meeting is the easiest place to settle it.
+    toConfirm: (await openClaims(db, deal.id)).slice(0, 5).map((c) => ({ label: questionLabel(c.questionKey), statement: c.statement, sentAt: c.sentAt })),
     people: stakeholders.map((s) => ({ name: s.name, title: s.title, role: s.confirmed_role, visionConfirmed: s.vision_confirmed })),
     steps,
     lastHeard: ev.filter((e) => e.quote).slice(0, 3).map((e) => ({ quote: e.quote, speaker: e.speaker, at: e.occurred_at })),
@@ -74,6 +77,9 @@ async function recordClaim(db: Db, ctx: RequestContext, dealId: string, key: Que
     [ctx.tenantId, dealId, key, `user:${ctx.userId}`, summary, at]);
 }
 
+const basics = z.object({
+  nextStep: z.string().trim().min(3).max(500).optional(), closeDate: z.string().date().optional(), category: z.enum(["commit", "best_case", "pipeline", "omit"]).optional(),
+}).refine((x) => Object.values(x).some((v) => v !== undefined));
 const decide = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
 const draftEdit = z.object({ subject: z.string().min(1).max(200).optional(), body: z.string().min(1).max(20_000).optional(), status: z.enum(["draft", "sent", "dismissed"]).optional() });
 
@@ -227,7 +233,39 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
     }),
   );
 
-  /** Approve CRM updates: the deal changes in Verity now, and the CRM sync writes it back. Only the deal's owner can approve. */
+  /**
+   * The owner changes their open deal's next step, close date or forecast category. The first two also go to the CRM,
+   * recorded the same way as an approved update.
+   */
+  app.put<{ Params: { id: string } }>("/deals/:id/basics", async (req, reply) => {
+    const result = await inContext(req, async (db) => {
+      const b = basics.safeParse(req.body);
+      if (!b.success || !z.string().uuid().safeParse(req.params.id).success) return reply.code(400).send({ error: "Choose at least one thing to change" });
+      const deal = (await db.query<{ id: string; next_step: string | null; close_date: string | null; rep_category: string | null }>(
+        "SELECT id, next_step, close_date::text AS close_date, rep_category FROM deals WHERE id = $1 AND owner_id = app_user_id() AND NOT is_closed FOR UPDATE", [req.params.id])).rows[0];
+      if (!deal) return reply.code(404).send({ error: "Open deal not found, or it isn't yours" });
+      const changed: string[] = [];
+      for (const [field, value, was] of [["next_step", b.data.nextStep, deal.next_step], ["close_date", b.data.closeDate, deal.close_date]] as const) {
+        if (value === undefined || value === was) continue;
+        await db.query(`UPDATE deals SET ${field} = $1, updated_at = now() WHERE id = $2`, [value, deal.id]);
+        await db.query(
+          `INSERT INTO crm_update_proposals (tenant_id, deal_id, field, current_value, proposed_value, reason, source_ref, quote, status, decided_by, decided_at)
+           VALUES ($1, $2, $3, $4, $5, 'Changed by the deal owner in Selverity', $6, '', 'approved', app_user_id(), now())`,
+          [req.ctx.tenantId, deal.id, field, was, value, `user:${req.ctx.userId}`]);
+        changed.push(field);
+      }
+      if (b.data.category && b.data.category !== deal.rep_category) {
+        await db.query("UPDATE deals SET rep_category = $1 WHERE id = $2", [b.data.category, deal.id]);
+        changed.push("category");
+      }
+      if (changed.length) await audit(db, req.ctx, { actorType: "user", action: "deal.update", entityType: "deal", entityId: deal.id, details: { changed } });
+      return { changed };
+    });
+    if (result && "changed" in result && result.changed.some((c) => c !== "category")) void writeBackNow(pool!, crm, req.ctx).catch((e) => req.log.error(e));
+    return result;
+  });
+
+  /** Approve CRM updates: the deal changes in Selverity now, and the CRM sync writes it back. Only the deal's owner can approve. */
   app.post("/crm-updates/approve", async (req, reply) => {
     const result = await inContext(req, async (db) => {
       const b = decide.safeParse(req.body);
@@ -322,7 +360,7 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
     }),
   );
 
-  /** Edit a recap draft, or mark it sent or dismissed. Verity doesn't send email itself; the rep sends it from their own mail. */
+  /** Edit a recap draft, or mark it sent or dismissed. Selverity doesn't send email itself; the rep sends it from their own mail. */
   app.patch<{ Params: { id: string } }>("/follow-ups/:id", (req, reply) =>
     inContext(req, async (db) => {
       const b = draftEdit.safeParse(req.body);

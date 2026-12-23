@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type FollowUpData } from "../api";
 import { Icon, Pill, Skeleton } from "../components/ui";
 
-/** The recap draft Verity wrote after a meeting. The rep edits it and sends it from their own email. */
+/** The recap draft Selverity wrote after a meeting. The rep edits it and sends it from their own email. */
 export function FollowUp() {
   const { id } = useParams();
   const qc = useQueryClient();
@@ -49,7 +49,7 @@ export function FollowUp() {
             </div>
           )}
           {!f.mine && <div className="note">This is {f.deal_name}'s owner's draft. You can read it but not change it.</div>}
-          <div className="note">Verity never sends email for you. Copy it, or open it in your email, and send it yourself.</div>
+          <div className="note">Selverity never sends email for you. Copy it, or open it in your email, and send it yourself.</div>
           {save.error && <div className="error">{(save.error as Error).message}</div>}
         </section>
         <aside className="card" style={{ flex: "1 1 280px", alignSelf: "flex-start" }}>

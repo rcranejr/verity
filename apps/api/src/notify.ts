@@ -47,7 +47,7 @@ export async function send(deps: NotifyDeps, to: Channels, m: Message): Promise<
     } catch (e) { failed.push(`${name}: ${(e as Error).message}`); }
   };
   if (to.slackWebhook && !webhookProblem("slack", to.slackWebhook)) {
-    const text = [`*${m.title}*`, ...m.lines, ...(url ? [`<${url}|Open in Verity>`] : [])].join("\n");
+    const text = [`*${m.title}*`, ...m.lines, ...(url ? [`<${url}|Open in Selverity>`] : [])].join("\n");
     await post("slack", to.slackWebhook, { text });
   }
   if (to.teamsWebhook && !webhookProblem("teams", to.teamsWebhook)) {
@@ -56,16 +56,46 @@ export async function send(deps: NotifyDeps, to: Channels, m: Message): Promise<
       attachments: [{ contentType: "application/vnd.microsoft.card.adaptive", content: {
         type: "AdaptiveCard", version: "1.4", $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
         body: [{ type: "TextBlock", text: m.title, weight: "Bolder", wrap: true }, ...m.lines.map((l) => ({ type: "TextBlock", text: l, wrap: true, spacing: "Small" }))],
-        actions: url ? [{ type: "Action.OpenUrl", title: "Open in Verity", url }] : [],
+        actions: url ? [{ type: "Action.OpenUrl", title: "Open in Selverity", url }] : [],
       } }],
     });
   }
   if (to.email && deps.email) {
-    const html = `<p><strong>${esc(m.title)}</strong></p>${m.lines.map((l) => `<p>${esc(l)}</p>`).join("")}${url ? `<p><a href="${url}">Open in Verity</a></p>` : ""}`;
+    const html = `<p><strong>${esc(m.title)}</strong></p>${m.lines.map((l) => `<p>${esc(l)}</p>`).join("")}${url ? `<p><a href="${url}">Open in Selverity</a></p>` : ""}`;
     await post("email", "https://api.resend.com/emails", { from: deps.email.from, to: [to.email], subject: m.title, html, text: [m.title, ...m.lines, url ?? ""].join("\n\n") },
       { authorization: `Bearer ${deps.email.apiKey}` });
   }
   return failed;
+}
+
+/** Why Resend refused an email, as something the person who set email up can act on. Never repeats its own text, which can name the account's address. */
+export async function refusal(r: Response, fromAddress: string): Promise<string> {
+  const domain = fromAddress.split("@").pop() ?? fromAddress;
+  const said = String(((await r.json().catch(() => null)) as { message?: unknown } | null)?.message ?? "");
+  if (/only send testing emails/i.test(said))
+    return /(^|\.)resend\.dev$/i.test(domain)
+      ? "Selverity still sends from Resend's test address, which only reaches the Resend account's own inbox. An admin needs to verify your domain in Resend and set EMAIL_FROM to an address there"
+      : `an admin needs to verify ${domain} in Resend before Selverity can email buyers`;
+  if (/domain is not verified/i.test(said)) return `${domain}, which Selverity sends from, isn't verified in Resend. An admin needs to verify it, or set EMAIL_FROM to an address on a verified domain`;
+  if (r.status === 401 || /api key/i.test(said)) return "Resend didn't accept the API key. An admin needs to check RESEND_API_KEY";
+  if (r.status === 429) return "the email service is at its sending limit. Try again later";
+  return `the email service answered ${r.status}`;
+}
+
+/** An email to a buyer, on a rep's behalf: replies go to the rep. Returns why it failed, or null. */
+export async function emailBuyer(deps: NotifyDeps, m: { to: string; fromName: string; replyTo?: string | null; subject: string; lines: string[]; button?: { label: string; url: string } }): Promise<string | null> {
+  if (!deps.email) return "Email isn't set up on this server";
+  const address = /<([^>]+)>/.exec(deps.email.from)?.[1] ?? deps.email.from;
+  const name = m.fromName.replace(/["\\<>\r\n]/g, "").slice(0, 80);
+  const html = m.lines.map((l) => `<p>${esc(l)}</p>`).join("") + (m.button ? `<p><a href="${m.button.url}">${esc(m.button.label)}</a></p>` : "");
+  try {
+    const r = await (deps.fetch ?? fetch)("https://api.resend.com/emails", {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${deps.email.apiKey}` }, signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({ from: `"${name}" <${address}>`, to: [m.to], ...(m.replyTo ? { reply_to: m.replyTo } : {}), subject: m.subject.replace(/[\r\n]+/g, " "), html,
+        text: [...m.lines, ...(m.button ? [`${m.button.label}: ${m.button.url}`] : [])].join("\n\n") }),
+    });
+    return r.ok ? null : await refusal(r, address);
+  } catch (e) { return (e as Error).message; }
 }
 
 // ------------------------------------------------------------------------------------------------ background sender

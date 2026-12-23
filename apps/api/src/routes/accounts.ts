@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { buildProposalContent, computeValue, computeVision, planReadiness, type PlanInput } from "@verity/core";
+import { buildProposalContent, computeValue, computeVision, domainOfWebsite, LEADER_ROLES, planReadiness, websiteProblem, type PlanInput } from "@verity/core";
 import { audit, type Db } from "@verity/db";
 import { draftAccountPlanV1, keepOnlyRealSources, type AiGateway, type CompanyResearch } from "@verity/ai";
 import type { RequestContext } from "@verity/db";
 import type { InContext } from "../app.js";
+import { ourDomains } from "./confirm.js";
 
 const SOURCE = z.enum(["call", "meeting", "email", "document", "guess"]);
 const ROLE = z.enum(["champion", "economic_buyer", "influencer", "blocker", "unknown"]);
@@ -35,6 +36,13 @@ const lists = {
   steps: z.array(z.object({ text: z.string().min(1).max(500), ownerName: z.string().max(200).nullable().optional(),
     dueDate: z.string().date().nullable().optional(), committed: z.boolean().default(false) })).max(30),
 };
+
+/** A leader who doesn't own an open deal on the account: nobody picks whose email counts on their own deal. */
+export async function canSetWebsite(db: Db, accountId: string): Promise<boolean> {
+  const r = (await db.query<{ role: string; owns: boolean }>(
+    "SELECT role, EXISTS (SELECT 1 FROM deals WHERE account_id = $1 AND owner_id = app_user_id() AND NOT is_closed) AS owns FROM users WHERE id = app_user_id()", [accountId])).rows[0]!;
+  return (LEADER_ROLES as string[]).includes(r.role) && !r.owns;
+}
 
 /** Everything about one account's plan, plus live Value and Vision scores and the readiness gate. */
 export async function loadPlan(db: Db, accountId: string) {
@@ -99,6 +107,31 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
       await db.query("INSERT INTO account_plans (tenant_id, account_id) VALUES ($1, $2)", [req.ctx.tenantId, id]);
       await audit(db, req.ctx, { actorType: "user", action: "account.create", entityType: "account", entityId: id, details: { name: b.data.name, website } });
       return reply.code(201).send({ id });
+    }),
+  );
+
+  /**
+   * An account's website decides whose email counts as the buyer's own words, so a rep can't change it, and neither can
+   * a leader on a deal of their own.
+   */
+  app.put<{ Params: { id: string } }>("/accounts/:id/website", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = z.object({ website: z.string().trim().min(1).max(300) }).safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "Enter a website, like ridgeline.com." });
+      const acct = (await db.query<{ id: string; name: string; website: string | null }>("SELECT id, name, website FROM accounts WHERE id::text = $1 FOR UPDATE", [req.params.id])).rows[0];
+      if (!acct) return reply.code(404).send({ error: "Account not found" });
+      const role = (await db.query<{ role: string }>("SELECT role FROM users WHERE id = app_user_id()")).rows[0]!.role;
+      if (!(LEADER_ROLES as string[]).includes(role)) return reply.code(403).send({ error: "Only managers and leaders can change an account's website" });
+      if (!(await canSetWebsite(db, acct.id)))
+        return reply.code(403).send({ error: "You own an open deal on this account, so another manager or admin has to change its website" });
+      const problem = websiteProblem(b.data.website, await ourDomains(db));
+      if (problem) return reply.code(400).send({ error: problem });
+      const website = domainOfWebsite(b.data.website)!;
+      await db.query("UPDATE accounts SET website = $2 WHERE id = $1", [acct.id, website]);
+      // A link already sent to an address that no longer matches would still count as the buyer's own words.
+      const withdrawn = (await db.query<{ n: number }>("SELECT withdraw_stale_confirms($1) AS n", [acct.id])).rows[0]!.n;
+      await audit(db, req.ctx, { actorType: "user", action: "account.website", entityType: "account", entityId: acct.id, details: { name: acct.name, from: acct.website, to: website, withdrawn } });
+      return { website, withdrawn };
     }),
   );
 

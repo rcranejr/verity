@@ -34,7 +34,7 @@ function slots() {
 const gcal = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 function downloadIcs(title: string, body: string, start: Date, email: string | null) {
   const end = new Date(start.getTime() + 30 * 60_000);
-  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Verity//EN", "BEGIN:VEVENT", `UID:${Date.now()}@verity`, `DTSTAMP:${gcal(new Date())}`,
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Selverity//EN", "BEGIN:VEVENT", `UID:${Date.now()}@verity`, `DTSTAMP:${gcal(new Date())}`,
     `DTSTART:${gcal(start)}`, `DTEND:${gcal(end)}`, `SUMMARY:${title.replace(/[,;]/g, " ")}`, `DESCRIPTION:${body.replace(/\n/g, "\\n").replace(/[,;]/g, " ")}`,
     ...(email ? [`ATTENDEE;RSVP=TRUE:mailto:${email}`] : []), "END:VEVENT", "END:VCALENDAR"].join("\r\n");
   const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
@@ -60,7 +60,7 @@ export function PersonalityBar({ data, accountId, isLeader }: { data: MovesData;
       </button>
       {open && (
         <div className="card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8, maxWidth: 820 }}>
-          <div className="note">What’s usual for {p.chain.map((c) => c.name).join(" › ")}, and what’s true at {data.account.name}. Verity uses this to shape your moves. {p.confirmed ? "" : p.confidence !== null ? `Verity is ${p.confidence}% sure of the vertical.` : ""}</div>
+          <div className="note">What’s usual for {p.chain.map((c) => c.name).join(" › ")}, and what’s true at {data.account.name}. Selverity uses this to shape your moves. {p.confirmed ? "" : p.confidence !== null ? `Selverity is ${p.confidence}% sure of the vertical.` : ""}</div>
           {p.traits.map((t) => (
             <div key={t.id} style={{ display: "grid", gridTemplateColumns: "120px minmax(0, 1fr) auto", gap: 10, alignItems: "center", borderTop: "1px solid var(--line)", paddingTop: 8, fontSize: 13 }}>
               <span className="note" style={{ fontSize: 12 }}>{KIND[t.kind] ?? t.kind}</span>
@@ -72,7 +72,7 @@ export function PersonalityBar({ data, accountId, isLeader }: { data: MovesData;
               </span>
             </div>
           ))}
-          {isLeader && <Link to={`/admin/personality/${accountId}`} style={{ fontSize: 13, fontWeight: 600 }}>How Verity sees this account</Link>}
+          {isLeader && <Link to={`/admin/personality/${accountId}`} style={{ fontSize: 13, fontWeight: 600 }}>How Selverity sees this account</Link>}
         </div>
       )}
       {p.warnings.map((w, i) => (
@@ -103,7 +103,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
     onSuccess: (r) => set(r.moves),
   });
   const answer = useMutation({ mutationFn: (b: { id: string; text: string; from: string }) => api<MovesData>(`/asks/${b.id}/answer`, { method: "POST", body: JSON.stringify({ text: b.text, from: b.from }) }), onSuccess: (d) => { set(d); setReply(""); } });
-  const verify = useMutation({ mutationFn: (id: string) => api<MovesData>(`/asks/${id}/verify`, { method: "POST" }), onSuccess: set });
+  const verify = useMutation({ mutationFn: (id: string) => api<MovesData & { toConfirm?: { dealId: string | null; from: string } }>(`/asks/${id}/verify`, { method: "POST" }), onSuccess: set });
   const reopen = useMutation({ mutationFn: (id: string) => api<MovesData>(`/asks/${id}/reopen`, { method: "POST" }), onSuccess: set });
   const times = useMemo(slots, []);
   // Other parts of the page (Signals check, the chapters) open a move here with ?move=<key>.
@@ -131,7 +131,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
     if (!cur) return;
     if (open) window.open(open, "_blank", "noopener");
     send.mutate({ moveKey: cur.key, personName, channel: c, askText, subject }, {
-      onSuccess: (r) => setToast(r.crmTask ? r.crmTask.message : `${how} Marked as asked. If ${first(personName) || "they"} hasn’t replied in 3 days, Verity puts a nudge on Today.`),
+      onSuccess: (r) => setToast(r.crmTask ? r.crmTask.message : `${how} Marked as asked. If ${first(personName) || "they"} hasn’t replied in 3 days, Selverity puts a nudge on Today.`),
     });
   };
   const counts = ORDER.map((k) => ({ k, n: d.moves.filter((m) => m.state === k).length + (k === "verified" ? 0 : 0) }));
@@ -190,7 +190,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                       </div>
                     )}
                   </Step>
-                  <Step n={2} done={false} title="The ask, in their language" aside="Drafted by Verity · edit freely">
+                  <Step n={2} done={false} title="The ask, in their language" aside="Drafted by Selverity · edit freely">
                     {cur.usual && <div style={{ fontSize: 13, color: "var(--accent-ink)", fontWeight: 600 }}>{"◆"} {cur.usual}</div>}
                     <textarea aria-label="The ask" rows={3} value={askText} onChange={(e) => setText({ ...text, [cur.key]: e.target.value })}
                       style={{ font: "inherit", fontSize: 14, border: "1px solid #cbd5e1", borderRadius: 10, padding: "10px 12px", width: "100%", boxSizing: "border-box", resize: "vertical" }} />
@@ -245,7 +245,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                       <>
                         <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 12, fontSize: 14 }}>
                           {d.nextCall ? <><b>{d.nextCall.subject ?? "Your next call"}</b><div className="note">{new Date(d.nextCall.at).toLocaleString(undefined, { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. The question goes at the top of your notes for it.</div></>
-                            : <div className="note">No call with {d.account.name} is booked yet. Verity keeps this as an open ask, so it’s in front of you on your next call.</div>}
+                            : <div className="note">No call with {d.account.name} is booked yet. Selverity keeps this as an open ask, so it’s in front of you on your next call.</div>}
                         </div>
                         <button className="btn primary" style={{ alignSelf: "flex-start" }} disabled={send.isPending} onClick={() => record(d.nextCall ? "Added to your next call." : "Saved for your next call.", "call")}>{d.nextCall ? "Add to that call" : "Ask on my next call"}</button>
                       </>
@@ -257,7 +257,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                           <span className="note">Due</span><span>Tomorrow</span>
                           <span className="note">Linked to</span><span>{d.deal ? d.deal.name : d.account.name}</span>
                         </div>
-                        {!d.hubspot && <div className="note">HubSpot isn’t connected for this deal, so Verity keeps it as a task here.</div>}
+                        {!d.hubspot && <div className="note">HubSpot isn’t connected for this deal, so Selverity keeps it as a task here.</div>}
                         <button className="btn primary" style={{ alignSelf: "flex-start" }} disabled={send.isPending} onClick={() => record("Task saved.", "task")}>{d.hubspot ? "Create HubSpot task" : "Save the task"}</button>
                       </>
                     )}
@@ -271,9 +271,11 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                         </div>
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                           <button className="btn" style={{ background: "var(--green)", borderColor: "var(--green)", color: "#fff" }} disabled={verify.isPending}
-                            onClick={() => verify.mutate(cur.lastAsk!.id, { onSuccess: () => setToast(`${cur.title}: counted, in ${cur.lastAsk!.answerFrom}’s words.`) })}>Count it: they said it</button>
+                            onClick={() => verify.mutate(cur.lastAsk!.id, { onSuccess: (r) => setToast(r.toConfirm ? `Saved as “To confirm”. Selverity has no email or call from ${r.toConfirm.from} with these words yet.` : `${cur.title}: counted, in ${cur.lastAsk!.answerFrom}’s words.`) })}>{cur.lastAsk.toConfirm ? "Check again" : "Count their reply"}</button>
+                          {(cur.lastAsk.dealId ?? d.deal?.id) && <Link className="btn" to={`/deals/${cur.lastAsk.dealId ?? d.deal!.id}`}>Ask {first(cur.lastAsk.answerFrom) || "them"} to confirm it</Link>}
                           <button className="btn" disabled={reopen.isPending} onClick={() => reopen.mutate(cur.lastAsk!.id)}>Not quite, ask again</button>
                         </div>
+                        <div className="note">It counts once these words are in one of their emails or calls, or they confirm them on a Buyer Confirm link.</div>
                         {verify.error && <div className="error">{(verify.error as Error).message}</div>}
                       </>
                     ) : cur.state === "asked" && cur.lastAsk ? (
@@ -290,7 +292,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
                         </div>
                         {answer.error && <div className="error">{(answer.error as Error).message}</div>}
                       </>
-                    ) : <div className="note">Once you’ve asked, paste their reply here. Only their own words add proof.</div>}
+                    ) : <div className="note">Once you’ve asked, paste their reply here. It adds proof once it’s in one of their emails or calls, or they confirm it on a link.</div>}
                   </Step>
                 </>
               )}
@@ -348,7 +350,7 @@ function MoveCard({ m, on, pick }: { m: MoveItem; on: boolean; pick: () => void 
       <span className="note" style={{ fontSize: 13, color: m.state === "asked" ? "#92400e" : undefined }}>
         {m.sprint ? "Start a Signal Sprint on this account" : m.state === "not" ? `Suggested: ${m.channel === "meeting" ? "a short meeting" : m.channel === "call" ? "your next call" : "an email"}${m.person ? ` with ${first(m.person)}` : ""}`
           : m.state === "asked" && m.lastAsk ? `Asked ${first(m.lastAsk.person) || "them"} ${ago(m.lastAsk.askedAt)}. Waiting for a reply.`
-          : m.state === "answered" && m.lastAsk ? `${first(m.lastAsk.answerFrom)} answered. Confirm it to count it.` : ""}
+          : m.state === "answered" && m.lastAsk ? `${first(m.lastAsk.answerFrom)} answered. Still to confirm.` : ""}
       </span>
     </button>
   );
@@ -368,7 +370,7 @@ function InFlight({ a, title, email, pick }: { a: AskView; title: string; email:
       </div>
       {a.status === "asked" && days >= 3
         ? <a className="btn" style={{ padding: "5px 10px", fontSize: 13 }} target="_blank" rel="noopener" href={`https://mail.google.com/mail/?view=cm&fs=1&to=${enc(email ?? "")}&su=${enc("Following up")}&body=${enc(nudge)}`}>Send the nudge</a>
-        : <button className="btn" style={{ padding: "5px 10px", fontSize: 13 }} onClick={pick}>{a.status === "answered" ? "Confirm" : "Log their answer"}</button>}
+        : <button className="btn" style={{ padding: "5px 10px", fontSize: 13 }} onClick={pick}>{a.status === "answered" ? "Check it" : "Log their answer"}</button>}
     </div>
   );
 }

@@ -11,7 +11,7 @@ export interface RunResult<O> {
 }
 
 /**
- * The single path for every Claude call in Verity.
+ * The single path for every Claude call in Selverity.
  * 1. Checks the user may see every source before anything is sent to the model.
  * 2. Uses a versioned prompt.
  * 3. Validates the model's output against a schema.

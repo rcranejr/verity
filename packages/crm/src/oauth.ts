@@ -3,7 +3,7 @@ import { CrmHttpError } from "./types.js";
 
 export type Provider = "hubspot" | "salesforce";
 
-/** What Verity keeps for a connection. Encrypted before it touches the database. */
+/** What Selverity keeps for a connection. Encrypted before it touches the database. */
 export interface TokenSet {
   accessToken: string;
   refreshToken: string;

@@ -46,7 +46,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await app.close(); await pool.end(); await admin.end(); });
 
-describe("Verity Console", () => {
+describe("Selverity Console", () => {
   it("only staff with the code get in, and customer tokens don't work", async () => {
     expect((await app.inject({ method: "POST", url: "/console/sign-in", payload: { email: owner, code: "wrong" } })).statusCode).toBe(403);
     expect((await app.inject({ method: "POST", url: "/console/sign-in", payload: { email: "nobody@verity.test", code: CODE } })).statusCode).toBe(401);

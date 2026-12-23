@@ -3,11 +3,11 @@ import pg from "pg";
 import { Parser } from "n3";
 import { SignJWT } from "jose";
 import { createPool, withContext } from "@verity/db";
-import { AiGateway } from "@verity/ai";
+import { AiGateway, OutputError } from "@verity/ai";
 import { buildApp } from "../src/app.js";
 import { fiscalQuarterOf } from "@verity/core";
 import { createAuthenticator } from "../src/auth.js";
-import { notifyTick } from "../src/notify.js";
+import { notifyTick, refusal } from "../src/notify.js";
 import { buildDigest } from "../src/routes/moments.js";
 import { encryptTokens } from "@verity/crm";
 import { runCaptureSync } from "../src/capture/sync.js";
@@ -44,9 +44,30 @@ function fakeBuilder(content: string) {
   return { content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 50, output_tokens: 20 } };
 }
 
+/** A stand-in for Claude in Ask: names a panel first, then answers from the facts, mixing in lines the check must drop. */
+let askCalls: string[] = [];
+function fakeAsk(content: string) {
+  askCalls.push(content);
+  const request = content.split("The prompt:\n")[1]!;
+  const ref = content.match(/^(D\d+): Rep1 deal/m)?.[1] ?? "D1";
+  const cite = content.match(/(E\d+) \([^)]*Marcus Lee[^)]*\)/)?.[1];
+  if (request.includes("garbled")) return { content: [{ type: "text", text: "Sorry, no JSON today" }], usage: { input_tokens: 5, output_tokens: 5 } };
+  const out = request.includes("tell you") ? { panels: [{ panel: "log", subject: ref, fill: { questionKey: "worth", summary: "They save $700,000 a year" } }], lines: [{ text: "Saved it.", kind: "note", cites: [] }], choices: [] }
+    : request.includes("someone else") ? { panels: [{ panel: "evidence", subject: "D99" }, { panel: "secrets", subject: null }], lines: [], choices: ["D98"] }
+    : { panels: [{ panel: "evidence", subject: ref }], choices: [], lines: cite ? [
+      { text: 'Marcus Lee said "If the numbers hold, I sign it."', kind: "buyer", cites: [cite] },
+      { text: "Marcus Lee confirmed the budget.", kind: "buyer", cites: [] },
+      { text: 'Marcus said "We sign on Friday."', kind: "buyer", cites: [cite] },
+      { text: "They will save $900,000 a year.", kind: "note", cites: [] },
+      { text: "Priya approved it.", kind: "buyer", cites: ["E77"] },
+      { text: "No buyer has said why now yet.", kind: "gap", cites: [] },
+    ] : [] };
+  return { content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 50, output_tokens: 20 } };
+}
+
 const fakeModel = {
   messages: {
-    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
+    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
       content: [{ type: "text", text: JSON.stringify({
         recap: { subject: "Recap: business case", body: "Marcus, thanks for the time today.", nextSteps: [{ text: "Send the order form", owner: "rep1", due: null }] },
         crmUpdates: [
@@ -68,6 +89,8 @@ const fakeModel = {
         { questionKey: "decider", status: "verified", quote: "The CFO signs anything over $200K.", speaker: "dana@ridge.test", at: "p1", summary: "CFO signs" },
       ] }) }],
       usage: { input_tokens: 10, output_tokens: 5 },
+    }) : req.system.includes("first-touch sales email") ? ({
+      content: [{ type: "text", text: JSON.stringify({ subject: "Your new VP of Sales", body: "Dana,\n\nCongrats on the move. Worth 20 minutes next week?\n\nRep" }) }], usage: { input_tokens: 10, output_tokens: 5 },
     }) : req.system.includes("proposal that a buyer will read") ? ({
       content: [{ type: "text", text: JSON.stringify({ text: "Every week you wait costs real money." }) }], usage: { input_tokens: 10, output_tokens: 5 },
     }) : req.system.includes("account plan") ? ({
@@ -108,6 +131,7 @@ beforeAll(async () => {
   await admin.connect();
   await admin.query("UPDATE tenants SET sso_org_id = 'org_' || id::text WHERE id IN ($1, $2)", [s.tenantA, s.tenantB]);
   await admin.query("UPDATE users SET sso_subject = 'sso-' || id::text WHERE tenant_id IN ($1, $2)", [s.tenantA, s.tenantB]);
+  await admin.query("UPDATE users SET vibe_access = true WHERE id = $1", [s.users.admin]); // no role includes it
   await admin.query("UPDATE deals SET close_date = '2027-03-15' WHERE tenant_id = $1", [s.tenantA]);
   await admin.end();
   pool = createPool(APP_URL);
@@ -962,21 +986,59 @@ describe("weekly evidence review", () => {
 });
 
 describe("buyer confirm", () => {
-  it("turns the buyer's confirmations and corrections into buyer evidence, through a no-login link", async () => {
+  /** An app whose emails land here instead of at Resend. */
+  const outbox: { from: string; to: string[]; reply_to?: string; subject: string; text: string }[] = [];
+  const mailApp = () => buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date(),
+    notify: { publicUrl: "https://app.test", email: { apiKey: "k", from: "Selverity <hello@mail.test>" }, fetch: (async (_u: string, o: { body: string }) => { outbox.push(JSON.parse(o.body)); return new Response("{}"); }) as unknown as typeof fetch } });
+
+  it("says why an email was refused, and never repeats the account's own address", async () => {
+    const why = (status: number, message: string, from: string) => refusal(new Response(JSON.stringify({ message }), { status }), from);
+    const testing = "You can only send testing emails to your own email address (owner@private.test). To send emails to other recipients, please verify a domain";
+    expect(await why(403, testing, "onboarding@resend.dev")).toContain("Resend's test address");
+    expect(await why(403, testing, "hello@seller.test")).toContain("verify seller.test in Resend");
+    expect(await why(403, testing, "onboarding@resend.dev")).not.toContain("private.test");
+    expect(await why(403, "The seller.test domain is not verified. Please, add and verify your domain", "hello@seller.test")).toContain("seller.test, which Selverity sends from, isn't verified");
+    expect(await why(401, "API key is invalid", "hello@seller.test")).toContain("RESEND_API_KEY");
+    expect(await refusal(new Response("<html>", { status: 403 }), "a@b.test")).toBe("the email service answered 403");
+  });
+
+  it("still takes a buyer's answers when the code can't be emailed, but never as confirmed", async () => {
     const rep = await as("rep1");
+    const app = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date(),
+      notify: { publicUrl: "https://app.test", email: { apiKey: "k", from: "onboarding@resend.dev" },
+        fetch: (async () => new Response(JSON.stringify({ message: "You can only send testing emails to your own email address (x@y.test)." }), { status: 403 })) as unknown as typeof fetch } });
+    const sent = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "Dana", buyerEmail: "dana@buyer-co.test", emailIt: true, items: [{ questionKey: "process", statement: "Refused mail check" }] } })).json();
+    expect(sent).toMatchObject({ emailed: false, emailProblem: expect.stringContaining("Resend's test address") });
+    expect((await app.inject({ method: "POST", url: `${sent.link}/code` })).statusCode).toBe(502);
+    const item = (await app.inject({ url: sent.link })).json().items[0].id;
+    expect((await app.inject({ method: "POST", url: sent.link, payload: { answers: [{ id: item, answer: "confirmed", correction: null }], note: null, key: null } })).json()).toMatchObject({ confirmed: 1, checked: false });
+    const ev = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: rep })).json().evidence.filter((e: { source_ref: string }) => e.source_ref === `confirm:${item}:unchecked`);
+    expect(ev).toHaveLength(1);
+    expect(ev[0].status).toBe("claimed");
+    await app.close();
+  });
+
+  it("turns the buyer's confirmations and corrections into buyer evidence, through a no-login link", async () => {
+    const rep = await as("rep1"), app = mailApp();
     // A claim the buyer hasn't verified shows up in the draft.
     await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/entries`, headers: rep, payload: { questionKey: "why_now", summary: "They must be live before the April peak" } });
     const before = (await app.inject({ url: `/deals/${s.deals.rep1}/confirm`, headers: rep })).json();
     expect(before.canSend).toBe(true);
-    expect(before.draft).toContainEqual({ questionKey: "why_now", statement: "They must be live before the April peak" });
+    expect(before.draft).toContainEqual({ questionKey: "why_now", askId: null, statement: "You must be live before the April peak" });
 
     // Only the owner sends; a peer can't, and can't see the deal's requests.
     const items = [{ questionKey: "why_now", statement: "You need to be live before the April peak" }, { questionKey: "decider", statement: "The COO signs off" }];
     expect((await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: await as("rep2"), payload: { buyerName: "Dana", items } })).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "", items } })).statusCode).toBe(400);
-    const sent = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", buyerTitle: "VP Ops", items } })).json();
+    const sent = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", buyerTitle: "VP Ops", buyerEmail: "dana@buyer-co.test", emailIt: true, items } })).json();
     const token = sent.link.replace("/c/", "");
     expect(token).toMatch(/^[0-9a-f]{64}$/);
+    // Selverity emailed it: replies go to the rep, and the link carries the key. The rep's own copy doesn't.
+    expect(sent).toMatchObject({ emailed: true, emailProblem: null });
+    expect(outbox[0]).toMatchObject({ to: ["dana@buyer-co.test"], reply_to: expect.stringContaining("@") });
+    expect(outbox[0]!.from).toContain("<hello@mail.test>");
+    const key = outbox[0]!.text.match(new RegExp(`/c/${token}#k=([0-9a-f]{64})`))![1];
+    expect(JSON.stringify([sent, (await app.inject({ url: `/deals/${s.deals.rep1}/confirm`, headers: rep })).json()])).not.toContain(key);
 
     // The buyer's page: no sign-in, only this request.
     const page = (await app.inject({ url: `/c/${token}` })).json();
@@ -986,8 +1048,8 @@ describe("buyer confirm", () => {
 
     const [a, b] = page.items;
     const r = (await app.inject({ method: "POST", url: `/c/${token}`, payload: {
-      answers: [{ id: a.id, answer: "confirmed" }, { id: b.id, answer: "corrected", correction: "The CFO signs anything over $200K" }], note: "Call me Thursday" } })).json();
-    expect(r).toMatchObject({ ok: true, confirmed: 1, corrected: 1, open: 0 });
+      answers: [{ id: a.id, answer: "confirmed" }, { id: b.id, answer: "corrected", correction: "The CFO signs anything over $200K" }], note: "Call me Thursday", key } })).json();
+    expect(r).toMatchObject({ ok: true, confirmed: 1, corrected: 1, open: 0, checked: true });
     // A replay changes nothing.
     expect((await app.inject({ method: "POST", url: `/c/${token}`, payload: { answers: [{ id: a.id, answer: "corrected", correction: "no" }] } })).json()).toMatchObject({ confirmed: 0, corrected: 0 });
 
@@ -1007,13 +1069,58 @@ describe("buyer confirm", () => {
     expect(bell.items[0]).toMatchObject({ kind: "corrected", title: "Dana Ortiz (VP Ops) corrected 1 and confirmed 1 of 2 things you heard", detail: "Call me Thursday" });
 
     // Withdrawn links stop working.
-    const second = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "Sam", items: [items[0]] } })).json();
+    const second = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "Sam", buyerEmail: "sam@buyer-co.test", items: [items[0]] } })).json();
     expect((await app.inject({ method: "POST", url: `/confirm/${second.id}/withdraw`, headers: await as("rep2") })).statusCode).toBe(404);
     await app.inject({ method: "POST", url: `/confirm/${second.id}/withdraw`, headers: rep, payload: {} });
     const t2 = second.link.replace("/c/", "");
     const p2 = (await app.inject({ url: `/c/${t2}` })).json();
     expect(p2.expired).toBe(true);
     expect((await app.inject({ method: "POST", url: `/c/${t2}`, payload: { answers: [{ id: p2.items[0].id, answer: "confirmed" }] } })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("only counts an answer that came from the buyer's mailbox, so a rep holding the link can't answer for them", async () => {
+    const rep = await as("rep1"), app = mailApp(), deal = s.deals.rep1;
+    outbox.length = 0;
+    const items = [{ questionKey: "champion", statement: "You'll walk the CFO through this" }, { questionKey: "why_change", statement: "Dispatchers re-route by hand" }];
+    const send = (payload: object) => app.inject({ method: "POST", url: `/deals/${deal}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", items, ...payload } });
+    // The address has to be the buyer's.
+    expect((await send({})).json().error).toContain("work email");
+    expect((await send({ buyerEmail: "dana@gmail.com" })).json().error).toContain("personal mailbox");
+    const ours = (await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query("SELECT email FROM users WHERE id = app_user_id()")).rows[0])).email as string;
+    expect((await send({ buyerEmail: ours })).json().error).toContain("your own company");
+
+    const { link } = (await send({ buyerEmail: "dana@buyer-co.test" })).json();
+    expect(outbox).toHaveLength(0);
+    const page = (await app.inject({ url: link })).json();
+    expect(page).toMatchObject({ needsCode: true, sentTo: "d***@buyer-co.test" });
+    // The rep answers on their own link: saved, but still to confirm, with no buyer named as the source.
+    const proof = async () => (await app.inject({ url: `/deals/${deal}`, headers: rep })).json();
+    const sneaky = (await app.inject({ method: "POST", url: link, payload: { answers: [{ id: page.items[0].id, answer: "confirmed" }], key: "0".repeat(64) } })).json();
+    expect(sneaky).toMatchObject({ confirmed: 1, checked: false });
+    const saved = (await proof()).evidence.find((e: { source_ref: string }) => e.source_ref === `confirm:${page.items[0].id}:unchecked`);
+    expect(saved).toMatchObject({ status: "claimed", source_type: "rep_entry", speaker: null });
+    expect((await app.inject({ url: "/moments", headers: rep })).json().items[0]).toMatchObject({ kind: "answered" });
+
+    // The buyer gets a code by email; a wrong one does nothing, and a second isn't sent straight away.
+    expect((await app.inject({ method: "POST", url: `${link}/code` })).json()).toEqual({ ok: true });
+    expect(outbox[0]!.to).toEqual(["dana@buyer-co.test"]);
+    const code = outbox[0]!.subject.slice(0, 6);
+    expect((await app.inject({ method: "POST", url: `${link}/code` })).statusCode).toBe(429);
+    const wrong = code === "000000" ? "111111" : "000000";
+    expect((await app.inject({ method: "POST", url: `${link}/check`, payload: { code: wrong } })).statusCode).toBe(400);
+    const { key } = (await app.inject({ method: "POST", url: `${link}/check`, payload: { code } })).json();
+    expect((await app.inject({ method: "POST", url: `${link}/check`, payload: { code } })).statusCode).toBe(400);   // used once
+    expect((await app.inject({ method: "POST", url: link, payload: { answers: [{ id: page.items[1].id, answer: "confirmed" }], key } })).json()).toMatchObject({ checked: true });
+    expect((await proof()).evidence).toContainEqual(expect.objectContaining({ status: "verified", created_by: "buyer", quote: "Dispatchers re-route by hand" }));
+
+    // Five wrong tries end a code.
+    const two = (await send({ buyerEmail: "dana@buyer-co.test" })).json().link;
+    await app.inject({ method: "POST", url: `${two}/code` });
+    const c2 = outbox.at(-1)!.subject.slice(0, 6), bad = c2 === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) await app.inject({ method: "POST", url: `${two}/check`, payload: { code: bad } });
+    expect((await app.inject({ method: "POST", url: `${two}/check`, payload: { code: c2 } })).statusCode).toBe(400);
+    await app.close();
   });
 });
 
@@ -1034,7 +1141,10 @@ describe("capture: calendar, email and recorder", () => {
       { id: "ev3", summary: "Lunch", start: { dateTime: "2027-01-07T12:00:00Z" }, attendees: [{ email: "pal@gmail.com" }] },
       { id: "ev4", summary: "All day", start: { date: "2027-01-08" }, attendees: [{ email: "dana@ridge.test" }] },
     ] });
-    if (url.includes("/gmail/v1/users/me/messages?")) return ok({ messages: [{ id: "m1" }, { id: "m2" }] });
+    if (url.includes("/gmail/v1/users/me/messages?")) return ok({ messages: [{ id: "m1" }, { id: "m2" }, ...replies.map((_, i) => ({ id: `r${i}` }))] });
+    const reply = url.match(/messages\/r(\d+)/);
+    if (reply) { const m = replies[Number(reply[1])]!; return ok({ internalDate: String(Date.parse(m.at)), payload: { mimeType: "text/plain",
+      headers: [{ name: "From", value: m.from }, { name: "To", value: "rep1@example.com" }, { name: "Subject", value: "Re: Did I get this right?" }], body: { data: b64(m.text) } } }); }
     if (url.includes("/gmail/v1/users/me/messages/m1")) return ok({ internalDate: String(Date.parse("2027-01-05T10:00:00Z")), payload: {
       mimeType: "multipart/alternative", headers: [{ name: "From", value: "Dana Ortiz <dana@ridge.test>" }, { name: "To", value: "rep1@example.com" }, { name: "Subject", value: "Re: next steps" }],
       parts: [{ mimeType: "text/plain", body: { data: b64("Hi,\n\nThe CFO signs anything over $200K.\n\nOn Mon, Rep wrote:\n> Who signs?") } }] } });
@@ -1045,6 +1155,7 @@ describe("capture: calendar, email and recorder", () => {
   }) as unknown as typeof fetch;
   const deps = { tokenKey: KEY, publicUrl: "https://verity.test", providers: { google: { clientId: "cid", clientSecret: "cs" } }, fetch: fake };
   let ridgeDeal = "";
+  const replies: { from: string; at: string; text: string }[] = [];
 
   it("puts calendar meetings and buyer emails on the right deal, and reads the buyer's own words for evidence", async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -1086,11 +1197,75 @@ describe("capture: calendar, email and recorder", () => {
     expect((await app.inject({ method: "POST", url: "/capture/google/connect", headers: await as("rep1") })).statusCode).toBe(409);
   });
 
+  it("says whose evidence can be acted on: the owner of an open deal", async () => {
+    const of = async (who: string) => (await app.inject({ url: `/deals/${ridgeDeal}`, headers: await as(who) })).json().canAct;
+    expect(await of("rep1")).toBe(true);
+    expect(await of("mgr1")).toBe(false);
+  });
+
+  it("saves an after-call note as points to confirm, and counts the buyer's emailed yes", async () => {
+    const rep = await as("rep1"), url = `/deals/${ridgeDeal}`;
+    const points = [{ questionKey: "process", summary: "Dana said legal starts Monday" }, { questionKey: "process", summary: "They need a PO first" }, { questionKey: "why_now", summary: "They must be live by April" }];
+    expect((await app.inject({ method: "POST", url: `${url}/note`, headers: await as("rep2"), payload: { points } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `${url}/note`, headers: rep, payload: { points: [] } })).statusCode).toBe(400);
+    // A clock that moves between points, as a real one does.
+    let tick = Date.parse("2027-01-05T11:00:00Z");
+    const live = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date(tick++) });
+    expect((await live.inject({ method: "POST", url: `${url}/note`, headers: rep, payload: { points, heardFrom: "Dana Ortiz" } })).json()).toEqual({ saved: 3, status: "claimed", atRisk: [] });
+    const times = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query("SELECT DISTINCT occurred_at FROM evidence WHERE deal_id = $1 AND status = 'claimed'", [ridgeDeal])).rowCount);
+    expect(times).toBe(1);     // one conversation, one time
+    // A note never clears what the buyer said: it's saved, and the reply names the buyer's words that still stand.
+    const said = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query(
+      `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
+       VALUES ($1,$2,'competition','contradicted','call','call:x','Dana Ortiz','We are still talking to Haulmark.','Still talking to Haulmark','2027-01-02T10:00:00Z','ai') RETURNING id`, [s.tenantA, ridgeDeal])).rows[0].id);
+    const again = (await live.inject({ method: "POST", url: `${url}/note`, headers: rep, payload: { points: [{ questionKey: "competition", summary: "Dana said Haulmark is out" }, { questionKey: "champion", summary: "Marcus is pushing for us" }] } })).json();
+    expect(again).toEqual({ saved: 2, status: "claimed", atRisk: [{ questionKey: "competition", speaker: "Dana Ortiz", said: "We are still talking to Haulmark." }] });
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query("DELETE FROM evidence WHERE id = $1 OR (deal_id = $2 AND summary IN ('Dana said Haulmark is out', 'Marcus is pushing for us'))", [said, ridgeDeal]);
+    await admin.end();
+    await live.close();
+
+    // Both points on one question are offered, worded for the buyer. The next meeting brings them up too.
+    const mail: { text: string }[] = [];
+    const at = new Date("2027-01-05T12:00:00Z");
+    const mailApp = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => at,
+      notify: { publicUrl: "https://app.test", email: { apiKey: "k", from: "hello@mail.test" }, fetch: (async (_u: string, o: { body: string }) => { mail.push(JSON.parse(o.body)); return new Response("{}"); }) as unknown as typeof fetch } });
+    const draft = (await mailApp.inject({ url: `${url}/confirm`, headers: rep })).json().draft as { questionKey: string; statement: string }[];
+    expect(draft.map((d) => d.statement)).toEqual(["Legal starts Monday", "You need a PO first", "You must be live by April"]);
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    const meeting = (await db.query("SELECT id FROM activities WHERE deal_id = $1 AND kind = 'meeting'", [ridgeDeal])).rows[0].id;
+    const brief = async () => (await mailApp.inject({ url: `/meetings/${meeting}/brief`, headers: rep })).json().brief.toConfirm;
+    expect(await brief()).toHaveLength(3);
+
+    // The database stamps answers with the real time, so the claims have to be older than that.
+    await db.query("UPDATE evidence SET occurred_at = '2026-01-05T11:00:00Z' WHERE deal_id = $1 AND status = 'claimed'", [ridgeDeal]);
+    expect((await mailApp.inject({ method: "POST", url: `${url}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", buyerEmail: "Dana@ridge.test", emailIt: true, items: draft } })).json().emailed).toBe(true);
+    expect(mail[0]!.text).toContain('reply "yes"');
+    // Sent, so it isn't offered again, and the brief says it's waiting.
+    expect((await mailApp.inject({ url: `${url}/confirm`, headers: rep })).json().draft).toEqual([]);
+    expect((await brief())[0].sentAt).toBeTruthy();
+    const sync = (n: string) => runCaptureSync(pool, deps, undefined, { tenantId: s.tenantA, userId: s.users.rep1, provider: "google" }, new Date(n));
+    const won = async () => (await db.query("SELECT quote, created_by FROM evidence WHERE deal_id = $1 AND status = 'verified' AND created_by = 'buyer'", [ridgeDeal])).rows;
+
+    // A yes from someone else, or a yes with a condition, confirms nothing.
+    replies.push({ from: "other@ridge.test", at: "2027-01-05T13:00:00Z", text: "Yes" }, { from: "dana@ridge.test", at: "2027-01-05T13:05:00Z", text: "Yes, but legal starts Tuesday" });
+    await sync("2027-01-05T14:00:00Z");
+    expect(await won()).toEqual([]);
+    replies.push({ from: "Dana Ortiz <dana@ridge.test>", at: "2027-01-05T15:00:00Z", text: "Yes, that's right.\n\nDana\n\nOn Tue, Rep wrote:\n> - Legal starts Monday, but..." });
+    expect((await sync("2027-01-05T16:00:00Z"))!.evidence).toBe(3);
+    expect((await won()).map((e) => e.quote).sort()).toEqual(["Legal starts Monday", "You must be live by April", "You need a PO first"]);
+    expect(await brief()).toEqual([]);
+    await db.end();
+    await mailApp.close();
+  });
+
   it("takes transcripts from a recorder webhook, matched to the deal by the attendees", async () => {
     // Every customer has a system user that background work runs as.
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
-    await db.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, 'system-a@verity.test', 'Verity system', 'admin', true) ON CONFLICT DO NOTHING", [s.tenantA]);
+    await db.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, 'system-a@verity.test', 'Selverity system', 'admin', true) ON CONFLICT DO NOTHING", [s.tenantA]);
     await db.end();
     expect((await app.inject({ method: "POST", url: "/capture/hooks", headers: await as("rep1"), payload: { label: "Fireflies" } })).statusCode).toBe(403);
     const hook = (await app.inject({ method: "POST", url: "/capture/hooks", headers: await as("admin"), payload: { label: "Fireflies" } })).json();
@@ -1147,7 +1322,7 @@ describe("proposal builder: branding, sections, forecast", () => {
     expect(r.formats.one.sections[2]).toMatchObject({ name: "A word from our CEO", text: "We'd love to work with you.", source: "custom" });
   });
 
-  it("Verity changes a section on request, without AI where a rule will do", async () => {
+  it("Selverity changes a section on request, without AI where a rule will do", async () => {
     const h = await as("rep1");
     const a = (await app.inject({ method: "POST", url: `/proposals/${pid}/assist`, headers: h, payload: { format: "full", key: "roi", action: "chart" } })).json();
     expect(a.proposal.formats.full.sections.find((x: { key: string }) => x.key === "roi").layout).toBe("chart");
@@ -1195,6 +1370,14 @@ describe("accounts and deals landing pages", () => {
 
 describe("account personality: moves, asks and Vertical Studio", () => {
   let acc = "", other = "", deal = "", trucking = "", itTrait = "";
+  /** A recorded call where the buyer says it. */
+  const buyerSaid = async (dealId: string, who: string, text: string) => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    const call = (await db.query("INSERT INTO calls (tenant_id, deal_id, source, title, occurred_at, uploaded_by, external_ref) VALUES ($1,$2,'zoom','Sign-off','2026-11-19T15:00:00Z',$3,'t:said') RETURNING id", [s.tenantA, dealId, s.users.rep1])).rows[0].id;
+    await db.query("INSERT INTO transcript_lines (tenant_id, call_id, seq, at_seconds, at_label, speaker, side, text) VALUES ($1,$2,1,3,'0:03',$3,'buyer',$4)", [s.tenantA, call, who, text]);
+    await db.end();
+  };
   beforeAll(async () => {
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     await admin.connect();
@@ -1235,12 +1418,23 @@ describe("account personality: moves, asks and Vertical Studio", () => {
     expect((await app.inject({ method: "POST", url: `/asks/${id}/answer`, headers: await as("rep2"), payload: { text: "Ops, then Sam.", from: "Pat Lane" } })).statusCode).toBe(404);
     const ans = (await app.inject({ method: "POST", url: `/asks/${id}/answer`, headers: h, payload: { text: "Ops signs first, then Sam. Legal takes two weeks.", from: "Pat Lane" } })).json();
     expect(ans.moves.find((m: { key: string }) => m.key === "date").state).toBe("answered");
+    // Typed by the rep, and no call or email has it: saved on the deal as something to confirm, once.
+    const held = (await app.inject({ method: "POST", url: `/asks/${id}/verify`, headers: h })).json();
+    expect(held.toConfirm).toMatchObject({ dealId: deal, from: "Pat Lane" });
+    expect(held.moves.find((m: { key: string }) => m.key === "date")).toMatchObject({ state: "answered", lastAsk: { toConfirm: true } });
+    await app.inject({ method: "POST", url: `/asks/${id}/verify`, headers: h });
+    const mine = async () => (await app.inject({ url: `/deals/${deal}`, headers: h })).json().evidence.filter((e: { source_ref: string }) => e.source_ref === `ask:${id}`);
+    expect(await mine()).toMatchObject([{ status: "claimed", source_type: "rep_entry" }]);
+    // The buyer is then asked to confirm it, and the reply is linked.
+    expect((await app.inject({ url: `/deals/${deal}/confirm`, headers: h })).json().draft).toContainEqual({ questionKey: "process", askId: id, statement: "Ops signs first, then Sam. Legal takes two weeks." });
+    // Once a call has the buyer saying it, it counts.
+    await buyerSaid(deal, "Pat Lane", "So, ops signs first, then Sam. Legal takes two weeks, usually.");
     const after = (await app.inject({ method: "POST", url: `/asks/${id}/verify`, headers: h })).json();
+    expect(after.toConfirm).toBeUndefined();
     expect(after.moves.some((m: { key: string }) => m.key === "date")).toBe(false);
-    const ev = (await app.inject({ url: `/deals/${deal}`, headers: h })).json();
-    expect(JSON.stringify(ev)).toContain("Legal takes two weeks");
+    expect(await mine()).toContainEqual(expect.objectContaining({ status: "verified" }));
     const task = (await app.inject({ method: "POST", url: `/accounts/${acc}/asks`, headers: h, payload: { moveKey: "signs", personName: "Sam Cole", channel: "task", askText: "Sam, who signs?" } })).json();
-    expect(task.crmTask.ok).toBe(false);                 // no HubSpot here: saved as a Verity task
+    expect(task.crmTask.ok).toBe(false);                 // no HubSpot here: saved as a Selverity task
   });
 
   it("a rep can mark a trait as not true at their account, and take it back", async () => {
@@ -1264,7 +1458,7 @@ describe("account personality: moves, asks and Vertical Studio", () => {
     expect(v.stats.verticals).toBeGreaterThan(20);
   });
 
-  it("adding a vertical: Verity drafts, an admin reviews every trait, then publishes", async () => {
+  it("adding a vertical: Selverity drafts, an admin reviews every trait, then publishes", async () => {
     const h = await as("admin");
     const made = await app.inject({ method: "POST", url: "/admin/verticals", headers: h, payload: { parentId: trucking, name: "Tanker carrier", synonyms: ["tanker", "hazmat carrier"], sizeUnit: "trucks" } });
     expect(made.statusCode).toBe(201);
@@ -1306,7 +1500,19 @@ describe("account personality: moves, asks and Vertical Studio", () => {
     expect(m.ask).toContain("Jo Park");
     const id = (await app.inject({ method: "POST", url: `/accounts/${acc}/asks`, headers: h, payload: { moveKey: m.key, personName: "Pat Lane", channel: "call", askText: m.ask } })).json().id;
     await app.inject({ method: "POST", url: `/asks/${id}/answer`, headers: h, payload: { text: "Yes, routing has to feed that platform.", from: "Pat Lane" } });
-    const after = (await app.inject({ method: "POST", url: `/asks/${id}/verify`, headers: h })).json();
+    const held = (await app.inject({ method: "POST", url: `/asks/${id}/verify`, headers: h })).json();
+    expect(held.moves.some((x: { key: string }) => x.key === m.key)).toBe(true);     // typed by the rep: not yet
+    // The buyer confirms it from their inbox. It isn't one of the deal's questions, so it changes the account only.
+    const sent: { text: string }[] = [];
+    const mail = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2026-11-20T12:00:00Z"),
+      notify: { publicUrl: "https://app.test", email: { apiKey: "k", from: "hello@mail.test" }, fetch: (async (_u: string, o: { body: string }) => { sent.push(JSON.parse(o.body)); return new Response("{}"); }) as unknown as typeof fetch } });
+    const draft = (await mail.inject({ url: `/deals/${deal}/confirm`, headers: h })).json().draft.find((x: { askId: string | null }) => x.askId === id);
+    const site = (await mail.inject({ url: `/accounts/${acc}`, headers: h })).json().account?.website ?? "buyer-co.test";
+    const { link } = (await mail.inject({ method: "POST", url: `/deals/${deal}/confirm`, headers: h, payload: { buyerName: "Pat Lane", buyerEmail: `pat@${site}`, emailIt: true, items: [draft] } })).json();
+    const page = (await mail.inject({ url: link })).json();
+    expect((await mail.inject({ method: "POST", url: link, payload: { answers: [{ id: page.items[0].id, answer: "confirmed" }], key: sent[0]!.text.match(/#k=([0-9a-f]{64})/)![1] } })).json().checked).toBe(true);
+    await mail.close();
+    const after = (await app.inject({ url: `/accounts/${acc}/moves`, headers: h })).json();
     expect(after.moves.some((x: { key: string }) => x.key === m.key)).toBe(false);
     const cockpit = (await app.inject({ url: `/accounts/${acc}/cockpit`, headers: h })).json();
     expect(JSON.stringify(cockpit)).toContain("routing has to feed that platform");
@@ -1366,6 +1572,149 @@ describe("the customer's own buyer journey", () => {
   });
 });
 
+describe("Ask", () => {
+  type Answer = { by: string; headline: string | null; notice: string | null; lines: { text: string; kind: string; cites: string[] }[]; sources: { id: string; ref: string; quote: string }[];
+    panels: { panel: string; id: string; name: string }[]; choices: unknown[]; context: { dealId: string | null; panel: string } };
+  const ask = async (who: Parameters<typeof as>[0], payload: object, on = app) => (await on.inject({ method: "POST", url: "/ask", headers: await as(who), payload }));
+
+  it("opens the panel Claude picks and shows only the lines the evidence supports", async () => {
+    askCalls = [];
+    const a = (await ask("rep1", { message: "Who signs, and are they ready?" })).json() as Answer;
+    // The prompt named no deal, so Claude chose one first and answered once Selverity had looked it up.
+    expect(askCalls.length).toBe(2);
+    expect(askCalls[0]).toContain("none looked up yet");
+    expect(askCalls[1]).toContain("If the numbers hold, I sign it.");
+    expect(a.by).toBe("claude");
+    expect(a.panels).toMatchObject([{ panel: "evidence", id: s.deals.rep1, name: "Rep1 deal" }]);
+    expect(a.lines.map((l) => l.text)).toEqual(['Marcus Lee said "If the numbers hold, I sign it."', "No buyer has said why now yet."]);
+    expect(a.sources).toHaveLength(1);
+    expect(a.sources[0]!.quote).toContain("I sign it");
+    expect(a.headline).toMatch(/^Rep1 deal: the buyer has confirmed \d of 8 questions/);
+    expect(a.context).toMatchObject({ dealId: s.deals.rep1, panel: "evidence" });
+  });
+
+  it("never tells Claude about, or opens, a deal the person can't see", async () => {
+    askCalls = [];
+    const a = (await ask("rep1", { message: "Tell me about someone else", context: { dealId: s.deals.rep2 } })).json() as Answer;
+    expect(askCalls.join()).not.toContain("Rep2 deal");
+    expect(askCalls.join()).not.toContain("Other customer deal");
+    expect(a.panels).toEqual([]);
+    expect(a.choices).toEqual([]);
+    const b = (await ask("rep1", { message: "Tell me about the evidence for Rep2" })).json() as Answer;
+    expect(JSON.stringify(b)).not.toContain("Rep2 deal");
+  });
+
+  it("answers from the records when Claude's reply can't be read, and says so", async () => {
+    const a = (await ask("rep1", { message: "garbled evidence for Rep1" })).json() as Answer;
+    expect(a).toMatchObject({ by: "app", panels: [{ panel: "evidence", id: s.deals.rep1 }] });
+    expect(a.notice).toContain("Claude didn't answer");
+    expect(a.lines.some((l) => l.kind === "buyer" && l.cites.length === 1)).toBe(true);
+  });
+
+  it("works without Claude, keeps the subject of a follow-up, and saves nothing", async () => {
+    const plain = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-10T12:00:00Z") });
+    const one = (await ask("rep1", { message: "Tell me about the evidence for Rep1" }, plain)).json() as Answer;
+    expect(one).toMatchObject({ by: "app", notice: null, panels: [{ panel: "evidence", id: s.deals.rep1 }] });
+    const two = (await ask("rep1", { message: "What gate is it at?", context: one.context }, plain)).json() as Answer;
+    expect(two.panels).toMatchObject([{ panel: "journey", id: s.deals.rep1 }]);
+    const change = (await ask("rep1", { message: "Delete the Rep1 amount" }, plain)).json() as Answer;
+    expect(change.lines[0]!.text).toContain("amount and stage come from your CRM");
+    const lead = (await ask("mgr1", { message: "How is the team forecast?" }, plain)).json() as Answer;
+    expect(lead.panels).toMatchObject([{ panel: "team_forecast" }]);
+    expect((await ask("rep1", { message: " " }, plain)).statusCode).toBe(400);
+    const st = (await plain.inject({ url: "/ask/starters", headers: await as("rep1") })).json();
+    expect(st).toMatchObject({ claude: false });
+    expect(st.starters[0]).toMatch(/^Tell me about the evidence for /);
+    expect(JSON.stringify(st)).not.toContain("Rep2 deal");
+    await plain.close();
+  });
+
+  it("opens forms filled in from the prompt, and saves nothing until the person does", async () => {
+    const evidence = async () => (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json().evidence.length;
+    const before = await evidence();
+    const told = (await ask("rep1", { message: "Let me tell you about Rep1: they save money" })).json();
+    // Claude made up an amount, so the person's own words are used instead, and its "Saved it." never shows.
+    expect(told).toMatchObject({ by: "claude", panels: [{ panel: "log", id: s.deals.rep1, fill: { questionKey: "worth", summary: "Let me tell you about Rep1: they save money" } }] });
+    expect(JSON.stringify(told)).not.toMatch(/700,000|Saved it/);
+    expect(await evidence()).toBe(before);
+
+    const plain = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-10T12:00:00Z") });
+    // A buyer's name finds their deals. Marcus is on more than one, so it asks which, then goes with the one being discussed.
+    const many = (await ask("rep1", { message: "Marcus said legal starts Monday" }, plain)).json();
+    expect(many.panels).toEqual([]);
+    expect(many.choices.map((c: { dealId: string }) => c.dealId)).toContain(s.deals.rep1);
+    const byName = (await ask("rep1", { message: "Marcus said legal starts Monday", context: { dealId: s.deals.rep1 } }, plain)).json();
+    expect(byName.panels).toMatchObject([{ panel: "log", id: s.deals.rep1, fill: { questionKey: "process" } }]);
+    // A manager can see the deal but doesn't own it.
+    const boss = (await ask("mgr1", { message: "Change the Rep1 close date to 2027-02-01" }, plain)).json();
+    expect(boss.panels).toMatchObject([{ panel: "evidence" }]);
+    expect(boss.lines[0].text).toBe("Only the deal's owner, rep1, can do that.");
+    // rep2 already submitted week 1.
+    const sent = (await ask("rep2", { message: "Submit my forecast at 80k" }, plain)).json();
+    expect(sent.panels).toMatchObject([{ panel: "forecast" }]);
+    expect(sent.lines[0].text).toContain("already in and locked");
+    await plain.close();
+  });
+
+  it("opens a card for any change in the app, saves it only when told to, and through that route's own checks", async () => {
+    const plain = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-10T12:00:00Z") });
+    const doIt = async (who: Parameters<typeof as>[0], payload: object) => plain.inject({ method: "POST", url: "/ask/do", headers: await as(who), payload });
+    const q = (sql: string, args: unknown[] = []) => withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query(sql, args)).rows);
+    const [crm] = await q("INSERT INTO crm_update_proposals (tenant_id, deal_id, field, current_value, proposed_value, reason, source_ref, quote) VALUES ($1, $2, 'next_step', NULL, 'Send the order form', 'Heard on a call', 'call:x', 'Send it over') RETURNING id", [s.tenantA, s.deals.rep1]);
+
+    // Asking opens the card. Nothing changes until it's confirmed.
+    const a = (await ask("rep1", { message: "Approve the CRM updates" }, plain)).json();
+    expect(a.panels).toMatchObject([{ panel: "change", id: "approve_crm", change: { chosen: expect.arrayContaining([crm.id]) } }]);
+    expect((await q("SELECT status FROM crm_update_proposals WHERE id = $1", [crm.id]))[0].status).toBe("pending");
+    // Someone else's update can't be approved by knowing its id, and a second save finds it already decided.
+    expect((await doIt("rep2", { action: "approve_crm", targetIds: [crm.id] })).statusCode).toBe(409);
+    const ok = await doIt("rep1", { action: "approve_crm", targetIds: [crm.id] });
+    expect(ok.json().saved).toContain("Send the order form");
+    expect((await q("SELECT next_step FROM deals WHERE id = $1", [s.deals.rep1]))[0].next_step).toBe("Send the order form");
+    expect((await doIt("rep1", { action: "approve_crm", targetIds: [crm.id] })).statusCode).toBe(409);
+
+    // Admin changes stay with admins, whether asked for or sent straight to the route.
+    const rep = (await ask("rep1", { message: "Give rep2 Vibe access" }, plain)).json();
+    expect(rep.panels).toEqual([]);
+    expect(rep.lines[0].text).toBe("Only an admin can do that.");
+    expect((await doIt("rep1", { action: "user_edit", targetIds: [s.users.rep1], values: { vibeAccess: "yes" } })).statusCode).toBe(403);
+    const admin = (await ask("admin", { message: "Give rep2 Vibe access" }, plain)).json();
+    expect(admin.panels[0].change).toMatchObject({ action: "user_edit", chosen: [s.users.rep2], values: { vibeAccess: "yes" } });
+    expect((await doIt("admin", { action: "user_edit", targetIds: [s.users.rep2], values: { vibeAccess: "yes" } })).statusCode).toBe(200);
+    expect((await doIt("admin", { action: "user_edit", targetIds: [s.users.rep2], values: { vibeAccess: "yes" } })).json().error).toContain("nothing to save");
+    expect((await doIt("admin", { action: "user_edit", targetIds: [s.users.rep2], values: { vibeAccess: "no" } })).statusCode).toBe(200);
+    expect((await doIt("admin", { action: "user_edit", targetIds: [s.users.rep2], values: { role: "owner" } })).statusCode).toBe(400);
+    expect((await doIt("rep2", { action: "vibe_decide", targetIds: ["x"], values: { act: "publish" } })).statusCode).toBe(403);
+    expect((await doIt("admin", { action: "drop_tables" })).statusCode).toBe(404);
+    await plain.close();
+  });
+
+  it("treats a typed \"confirm\" on evidence as a question for the buyer, and confirms only their own words", async () => {
+    const plain = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date("2027-01-10T12:00:00Z") });
+    const none = (await ask("rep1", { message: "confirm", context: { dealId: s.deals.rep1 } }, plain)).json();
+    expect(none.panels).toMatchObject([{ panel: "confirm", id: s.deals.rep1 }]);
+    expect(none.lines[0].text).toContain("Only the buyer's own words can confirm evidence");
+    const lost = (await ask("rep1", { message: "yes" }, plain)).json();
+    expect(lost.panels).toEqual([]);
+    expect(lost.lines[0].text).toContain("Nothing is waiting to be saved");
+    await plain.close();
+  });
+
+  it("lets only the owner change a deal's next step, close date and category, and queues the CRM write-back", async () => {
+    const put = async (who: Parameters<typeof as>[0], payload: object) => app.inject({ method: "PUT", url: `/deals/${s.deals.rep1}/basics`, headers: await as(who), payload });
+    expect((await put("mgr1", { nextStep: "Take over" })).statusCode).toBe(404);
+    expect((await put("rep2", { nextStep: "Take over" })).statusCode).toBe(404);
+    expect((await put("rep1", {})).statusCode).toBe(400);
+    expect((await put("rep1", { closeDate: "2027-02-31" })).statusCode).toBe(400);
+    const r = await put("rep1", { nextStep: "Send the redlines", closeDate: "2027-02-01", category: "best_case" });
+    expect(r.json()).toEqual({ changed: ["next_step", "close_date", "category"] });
+    expect((await put("rep1", { nextStep: "Send the redlines" })).json()).toEqual({ changed: [] });
+    const rows = await withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, async (db) => (await db.query(
+      "SELECT field, proposed_value, status FROM crm_update_proposals WHERE deal_id = $1 AND source_ref LIKE 'user:%' ORDER BY field", [s.deals.rep1])).rows);
+    expect(rows).toEqual([{ field: "close_date", proposed_value: "2027-02-01", status: "approved" }, { field: "next_step", proposed_value: "Send the redlines", status: "approved" }]);
+  });
+});
+
 describe("the Claude builder", () => {
   it("turns a request into a checked, previewed proposal, fixes one that breaks a core rule, and never saves on its own", async () => {
     const admin = await as("admin"), rep = await as("rep1");
@@ -1379,7 +1728,7 @@ describe("the Claude builder", () => {
     expect(r1.proposal.impact.moves.length).toBeGreaterThan(0);
     expect(r1.proposal.impact.moves.every((m: { direction: string; to: string }) => m.direction === "renamed" && m.to === "Discovery call")).toBe(true);
 
-    // Claude's first try lets a sent proposal alone clear a gate; Verity sends the broken rule back and Claude fixes it.
+    // Claude's first try lets a sent proposal alone clear a gate; Selverity sends the broken rule back and Claude fixes it.
     const r2 = (await app.inject({ method: "POST", url: "/builder/journey", headers: admin,
       payload: { message: "add a legal review before close", history: [{ role: "user", text: "Please rename gate 2" }, { role: "assistant", text: r1.reply }],
         working: { gates: r1.proposal.gates, stageGates: r1.proposal.stageGates, fields: r1.proposal.fields } } })).json();
@@ -1472,5 +1821,208 @@ describe("custom fields and the stage map", () => {
 
     // Back to no fields and no stage map for the tests that follow.
     expect((await app.inject({ method: "PUT", url: "/journey", headers: admin, payload: { gates: j.gates } })).statusCode).toBe(200);
+  });
+});
+
+describe("Selverity Vibe", () => {
+  const req = async (who: keyof Seed["users"], method: "GET" | "POST", url: string, payload?: object) => app.inject({ method, url, headers: await as(who), ...(payload ? { payload } : {}) });
+  const propose = async (who: keyof Seed["users"], message: string) => (await req(who, "POST", "/builder/journey", { message })).json();
+  const draft = (r: { baseVersion: number; proposal: { summary: string; gates: unknown; stageGates: unknown; fields: unknown } }, more: object = {}) =>
+    ({ title: r.proposal.summary, gates: r.proposal.gates, stageGates: r.proposal.stageGates, fields: r.proposal.fields, baseVersion: r.baseVersion, ...more });
+
+  const grant = async (who: keyof Seed["users"], vibeAccess: boolean, by: keyof Seed["users"] = "admin") =>
+    app.inject({ method: "PATCH", url: `/admin/users/${s.users[who]}`, headers: await as(by), payload: { vibeAccess } });
+
+  it("is only for people an admin has given Vibe access; no role includes it", async () => {
+    // Not a VP or a manager, and nobody but an admin can grant it.
+    for (const who of ["vp", "mgr1", "rep1"] as const) {
+      expect((await req(who, "GET", "/vibe")).statusCode).toBe(403);
+      expect((await req(who, "POST", "/builder/journey", { message: "Please rename gate 2" })).statusCode).toBe(403);
+      expect((await grant(who, true, who)).statusCode).toBe(403);
+    }
+    // Not an admin either: without it they can't use Vibe or change the journey by hand, but can still read it.
+    expect((await grant("admin", false)).statusCode).toBe(200);
+    const j = (await req("admin", "GET", "/journey")).json();
+    expect(j.canEdit).toBe(false);
+    for (const [m, url] of [["GET", "/vibe"], ["POST", "/journey/preview"], ["PUT", "/journey"]] as const)
+      expect((await app.inject({ method: m, url, headers: await as("admin"), ...(m === "GET" ? {} : { payload: { gates: j.gates } }) })).json().error, url).toMatch(/^You need Vibe access/);
+    expect((await req("admin", "GET", "/vibe/waiting")).json().count).toBe(0);
+    // The database agrees.
+    await expect(withContext(pool, { tenantId: s.tenantA, userId: s.users.admin }, (db) => db.query(
+      "INSERT INTO tenant_journey_versions (tenant_id, version, gates, based_on, created_by) VALUES ($1, 999, '[]', 'x', $2)", [s.tenantA, s.users.admin]))).rejects.toThrow(/row-level security/);
+    expect((await grant("admin", true)).statusCode).toBe(200);
+
+    // Granting works at once, whatever the role, and is recorded.
+    expect((await grant("mgr1", true)).statusCode).toBe(200);
+    expect((await req("mgr1", "GET", "/me")).json().vibe_access).toBe(true);
+    expect((await req("mgr1", "GET", "/vibe")).statusCode).toBe(200);
+    const log = await withContext(pool, { tenantId: s.tenantA, userId: s.users.admin }, (db) => db.query("SELECT details FROM audit_log WHERE action = 'user.update' AND entity_id = $1", [s.users.mgr1]));
+    expect(log.rows.map((r) => r.details)).toContainEqual({ vibeAccess: true });
+  });
+
+  it("keeps a draft from changing anything until someone with access publishes it", async () => {
+    const v0 = (await req("mgr1", "GET", "/vibe")).json();
+    const p = await propose("mgr1", "Please rename gate 2 to Discovery call");
+    expect(p.proposal.changes).toEqual([expect.stringMatching(/^Renames the gate ".+" to "Discovery call"\.$/)]);
+    expect((await req("rep1", "POST", "/vibe/changes", draft(p))).statusCode).toBe(403);
+    const { id } = (await req("mgr1", "POST", "/vibe/changes", draft(p, { reason: "It's what we call it" }))).json();
+    expect((await req("mgr1", "GET", "/vibe")).json().version).toBe(v0.version);
+    expect((await req("admin", "GET", "/vibe/waiting")).json().count).toBe(1);
+    expect((await req("vp", "POST", `/vibe/changes/${id}/publish`, {})).statusCode).toBe(403);
+    const c = (await req("admin", "GET", "/vibe")).json().changes[0];
+    expect(c).toMatchObject({ id, status: "waiting", author: "mgr1", mine: false, reason: "It's what we call it", problems: [] });
+    expect(c.impact.back + c.impact.forward).toBe(0);
+    expect((await req("admin", "POST", `/vibe/changes/${id}/publish`, {})).json()).toEqual({ id, status: "published", version: v0.version + 1 });
+    expect((await req("rep1", "GET", "/journey")).json().live[1].label).toBe("Discovery call");
+    expect((await req("admin", "POST", `/vibe/changes/${id}/decline`, { note: "late" })).statusCode).toBe(409);
+  });
+
+  it("keeps changes to different parts, and refuses to undo someone else's change to the same part", async () => {
+    const legal = await propose("mgr1", "add a legal review before close"), budget = await propose("mgr1", "Add a budget field the buyer has to confirm");
+    const a = (await req("mgr1", "POST", "/vibe/changes", draft(legal))).json().id, b = (await req("mgr1", "POST", "/vibe/changes", draft(budget))).json().id;
+    // An admin publishes a rename of their own in between.
+    const mine = await propose("admin", "Please rename gate 2 to Discovery call");
+    mine.proposal.gates[1].label = "First meeting"; mine.proposal.summary = "First meeting";
+    expect((await req("admin", "POST", "/vibe/changes", draft(mine, { publish: true }))).json().status).toBe("published");
+    expect((await req("mgr1", "POST", "/vibe/changes", draft(legal))).statusCode).toBe(409); // drafted from an old version
+
+    const blocked = await req("admin", "POST", `/vibe/changes/${a}/publish`, {});
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().problems[0]).toMatch(/^Someone changed the buyer journey after this was drafted/);
+    expect((await req("admin", "POST", `/vibe/changes/${b}/publish`, {})).statusCode).toBe(200);
+    const j = (await req("rep1", "GET", "/journey")).json();
+    expect([j.live[1].label, j.running.fields.map((f: { key: string }) => f.key)]).toEqual(["First meeting", ["budget"]]);
+    expect((await req("admin", "POST", `/vibe/changes/${a}/withdraw`, {})).statusCode).toBe(403); // not theirs to take back
+    expect((await req("mgr1", "POST", `/vibe/changes/${a}/withdraw`, {})).json().status).toBe("withdrawn");
+  });
+
+  it("checks the core rules on the server, whatever the browser sends, and offers earlier versions back", async () => {
+    const p = await propose("admin", "Please rename gate 2 to Discovery call");
+    const gates = structuredClone(p.proposal.gates); gates[2].requires = { kind: "fact", fact: "proposalSent" };
+    const bad = await req("admin", "POST", "/vibe/changes", draft(p, { gates, publish: true }));
+    expect(bad.statusCode).toBe(422);
+    expect(bad.json().problems[0]).toContain("A rep's claim alone can't clear it");
+
+    const now = (await req("admin", "GET", "/vibe")).json();
+    const old = (await req("admin", "GET", `/vibe/versions/${now.versions[1].version}`)).json();
+    expect(old.changes).toEqual(['Removes the deal field "Confirmed budget".']);
+    expect((await req("admin", "GET", "/vibe/versions/9999")).statusCode).toBe(404);
+    const declined = (await req("mgr1", "POST", "/vibe/changes", draft({ ...old, proposal: old }))).json().id;
+    expect((await req("admin", "POST", `/vibe/changes/${declined}/decline`, { note: "We need it" })).json().status).toBe("declined");
+    expect((await req("mgr1", "GET", "/vibe")).json().changes.find((c: { id: string }) => c.id === declined)).toMatchObject({ status: "declined", reviewNote: "We need it", reviewer: "admin" });
+  });
+
+  it("holds the same rules in the database: no access, no drafts, and a draft can't be edited", async () => {
+    const p = await propose("mgr1", "Please rename gate 2 to Discovery call");
+    const { id } = (await req("mgr1", "POST", "/vibe/changes", draft(p))).json();
+    const run = (who: "mgr1" | "vp" | "mgr2" | "rep1" | "admin", sql: string) => withContext(pool, { tenantId: s.tenantA, userId: s.users[who] }, (db) => db.query(sql, [id]));
+await grant("mgr1", false);
+    expect((await run("mgr1", "UPDATE vibe_changes SET status = 'published' WHERE id = $1")).rowCount).toBe(0); // taking access away works at once, even on their own draft
+    await grant("mgr1", true);
+    await expect(run("admin", "UPDATE vibe_changes SET layer = '{}' WHERE id = $1")).rejects.toThrow(/permission denied/);
+    expect((await run("vp", "UPDATE vibe_changes SET status = 'withdrawn' WHERE id = $1")).rowCount).toBe(0);
+    expect((await run("rep1", "SELECT 1 FROM vibe_changes WHERE id = $1")).rowCount).toBe(0);
+    expect((await withContext(pool, { tenantId: s.tenantB, userId: s.users.otherRep }, (db) => db.query("SELECT 1 FROM vibe_changes"))).rowCount).toBe(0);
+    await run("mgr1", "UPDATE vibe_changes SET status = 'withdrawn' WHERE id = $1");
+  });
+
+  it("reads common changes from the words when Claude can't answer, and is off without the plan feature", async () => {
+    const real = gw.run; gw.run = async () => { throw new OutputError("no"); };
+    try {
+      const r = await propose("mgr1", "add a segment field to accounts");
+      expect(r).toMatchObject({ by: "app", proposal: { problems: [], changes: ['Adds an account field "Segment" (text).'] } });
+      expect(r.notice).toContain("Claude couldn't answer");
+      expect((await propose("mgr1", "let reps clear a gate without the buyer"))).toMatchObject({ proposal: null, rule: expect.stringContaining("the buyer verified") });
+    } finally { gw.run = real; }
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    await db.query("INSERT INTO tenant_feature_overrides (tenant_id, feature, enabled) VALUES ($1, 'claude_builder', false) ON CONFLICT (tenant_id, feature) DO UPDATE SET enabled = false", [s.tenantA]);
+    try { expect((await req("admin", "GET", "/vibe")).statusCode).toBe(403); }
+    finally { await db.query("DELETE FROM tenant_feature_overrides WHERE tenant_id = $1 AND feature = 'claude_builder'", [s.tenantA]); await db.end(); }
+  });
+});
+
+describe("plays from signals", () => {
+  it("builds a play from a signal, lets the rep edit and rewrite it, and counts how it went", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL }); await admin.connect();
+    const acc = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id) VALUES ($1,'Plover Freight',$2) RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    const sig = (await admin.query("INSERT INTO account_signals (tenant_id, account_id, source, kind, headline, suggested_opener, occurred_at, person_name, person_title) VALUES ($1,$2,'linkedin','person_move','Dana Ruiz joined as VP of Sales','Congrats on the move.','2027-01-05T12:00:00Z','Dana Ruiz','VP of Sales') RETURNING id",
+      [s.tenantA, acc])).rows[0].id;
+    await admin.end();
+    const rep = await as("rep1");
+
+    const p = await app.inject({ method: "POST", url: "/plays", headers: rep, payload: { accountId: acc, signalId: sig } });
+    expect(p.statusCode).toBe(201);
+    const play = p.json();
+    expect(play).toMatchObject({ account: "Plover Freight", status: "draft", canRewrite: true });
+    expect(play.contact.name).toBe("Dana Ruiz");
+    expect(play.body).toMatch(/^Dana,/);
+    expect(play.followUps).toHaveLength(2);
+    expect(play.whyNow.length).toBeGreaterThan(0);
+    // Same signal again opens the same play.
+    expect((await app.inject({ method: "POST", url: "/plays", headers: rep, payload: { accountId: acc, signalId: sig } })).json().id).toBe(play.id);
+    // Another rep can't start a play on an account that isn't theirs, or touch this one.
+    expect((await app.inject({ method: "POST", url: "/plays", headers: await as("rep2"), payload: { accountId: acc, signalId: sig } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "PATCH", url: `/plays/${play.id}`, headers: await as("rep2"), payload: { subject: "x" } })).statusCode).toBe(404);
+
+    const edited = (await app.inject({ method: "PATCH", url: `/plays/${play.id}`, headers: rep, payload: { subject: "Congrats, Dana" } })).json();
+    expect(edited.subject).toBe("Congrats, Dana");
+    const rewritten = (await app.inject({ method: "POST", url: `/plays/${play.id}/rewrite`, headers: rep, payload: {} })).json();
+    expect(rewritten.subject).toBe("Your new VP of Sales");
+
+    const sent = (await app.inject({ method: "POST", url: `/plays/${play.id}/status`, headers: rep, payload: { status: "sent" } })).json();
+    expect(sent.status).toBe("sent");
+    expect(sent.results).toMatchObject({ sent: 1, booked: 0 });
+    const booked = (await app.inject({ method: "POST", url: `/plays/${play.id}/status`, headers: rep, payload: { status: "booked" } })).json();
+    expect(booked.results).toMatchObject({ sent: 1, booked: 1 });
+    // Sent and booked count in the Signal Sprint too, so the account leaves the sprint.
+    expect((await app.inject({ url: "/build-block", headers: rep })).json().accounts.find((x: { accountId: string }) => x.accountId === acc)).toBeUndefined();
+
+    const list = (await app.inject({ url: "/plays", headers: rep })).json();
+    expect(list.mine[0]).toMatchObject({ account: "Plover Freight", status: "booked" });
+    expect(list.board.find((b: { play: string }) => b.play === play.play)).toMatchObject({ sent: 1, booked: 1 });
+    // A peer sees the counts, never the account.
+    const peer = (await app.inject({ url: "/plays", headers: await as("rep2") })).json();
+    expect(peer.mine).toEqual([]);
+    expect(JSON.stringify(peer.board)).not.toContain("Plover");
+  });
+});
+
+describe("an account's website", () => {
+  it("is changed only by a leader who isn't on the deal, and decides whose email can confirm", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL }); await admin.connect();
+    const acc = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id, website) VALUES ($1,'Webster Freight',$2,'webster.example') RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    const deal = (await admin.query("INSERT INTO deals (tenant_id, owner_id, name, amount, stage, close_date, account_id) VALUES ($1,$2,'Webster Freight',1000,'proposal','2027-11-20',$3) RETURNING id", [s.tenantA, s.users.rep1, acc])).rows[0].id;
+    const set = async (who: string, website: string) => app.inject({ method: "PUT", url: `/accounts/${acc}/website`, headers: await as(who), payload: { website } });
+    const ask = async (buyerEmail: string) => (await app.inject({ method: "POST", url: `/deals/${deal}/confirm`, headers: await as("rep1"), payload: { buyerName: "Pat", buyerEmail, items: [{ questionKey: "process", statement: "Legal takes 15 days" }] } }));
+    try {
+      expect((await ask("pat@newsite.test")).statusCode).toBe(400);
+      expect((await ask("pat@webster.example")).statusCode).toBe(201);
+      expect((await set("rep1", "newsite.test")).statusCode).toBe(403);
+      expect((await set("rep2", "newsite.test")).statusCode).toBe(404);
+      expect((await set("mgr1", "gmail.com")).json().error).toContain("personal mail");
+      expect((await set("mgr1", "example.com")).json().error).toContain("your own company");
+      expect((await set("mgr1", "https://www.newsite.test/about")).json()).toEqual({ website: "newsite.test", withdrawn: 1 });
+      const left = async () => (await admin.query("SELECT buyer_email FROM confirm_requests WHERE deal_id = $1 AND expires_at > now()", [deal])).rows.map((r) => r.buyer_email);
+      expect(await left()).toEqual([]);
+      expect((await ask("pat@newsite.test")).statusCode).toBe(201);
+      expect((await set("mgr1", "www.newsite.test")).json()).toEqual({ website: "newsite.test", withdrawn: 0 });
+      expect((await ask("sam@eu.newsite.test")).statusCode).toBe(201);
+      expect((await set("mgr1", "newsite.test")).json().withdrawn).toBe(0);
+      expect((await left()).sort()).toEqual(["pat@newsite.test", "sam@eu.newsite.test"]);
+      expect((await ask("pat@webster.example")).statusCode).toBe(400);
+      const log = (await admin.query("SELECT actor_user_id, details FROM audit_log WHERE entity_id::text = $1::text AND action = 'account.website' ORDER BY id", [acc])).rows;
+      expect(log[0]).toEqual({ actor_user_id: s.users.mgr1, details: { name: "Webster Freight", from: "webster.example", to: "newsite.test", withdrawn: 1 } });
+      const can = async (who: string) => (await app.inject({ url: `/accounts/${acc}/cockpit`, headers: await as(who) })).json().canSetWebsite;
+      expect([await can("rep1"), await can("mgr1"), await can("admin")]).toEqual([false, true, true]);
+      // A manager can't choose whose email counts on a deal of their own.
+      await admin.query("UPDATE deals SET owner_id = $2 WHERE id = $1", [deal, s.users.mgr1]);
+      expect((await set("mgr1", "friend.test")).statusCode).toBe(403);
+      expect(await can("mgr1")).toBe(false);
+      expect((await set("admin", "webster.example")).statusCode).toBe(200);
+    } finally {
+      await admin.query("UPDATE deals SET is_closed = true, owner_id = $2 WHERE id = $1", [deal, s.users.rep1]);
+      await admin.end();
+    }
   });
 });

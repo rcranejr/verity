@@ -25,6 +25,32 @@ export function domainOfWebsite(website: string | null | undefined): string | nu
 /** A domain matches an account when it is the account's domain or a subdomain of it (eu.ridgeline.com). */
 const covers = (accountDomain: string, d: string) => d === accountDomain || d.endsWith(`.${accountDomain}`);
 
+/**
+ * Whether an address can stand for the buyer: their work address, never one of ours or a personal mailbox, because
+ * an answer from it counts as the buyer's own words. Returns what's wrong, or null.
+ */
+export function buyerEmailProblem(email: string, ourDomains: string[], accountDomain: string | null): string | null {
+  const d = domainOfEmail(email);
+  if (!d) return "That isn't an email address.";
+  if (ourDomains.some((o) => covers(o.toLowerCase(), d))) return "That's an address at your own company. Use the buyer's.";
+  if (FREE_MAIL.has(d)) return "Use their work address. A personal mailbox can't show who answered.";
+  if (accountDomain && !covers(accountDomain, d)) return `This account's website is ${accountDomain}. Use an address there, or ask a manager to correct the website on the account.`;
+  return null;
+}
+
+/**
+ * Whether a website can be an account's. It decides whose email counts as the buyer's, so it can't be ours, a personal
+ * mail provider, or an ending that many companies share. Returns what's wrong, or null.
+ */
+export function websiteProblem(website: string, ourDomains: string[]): string | null {
+  const d = domainOfWebsite(website);
+  if (!d) return "Enter a website, like ridgeline.com.";
+  if (/^(com?|org|net|gov|ac|edu)\.[a-z]{2}$/.test(d)) return "Enter the company's whole website, like ridgeline.co.uk.";
+  if (ourDomains.some((o) => covers(o.toLowerCase(), d) || covers(d, o.toLowerCase()))) return "That's your own company's domain. Use the buyer's.";
+  if (FREE_MAIL.has(d)) return "That's a personal mail provider, so anyone could answer as the buyer. Use the company's own website.";
+  return null;
+}
+
 export interface MatchAccount { id: string; domain: string | null }
 
 /**

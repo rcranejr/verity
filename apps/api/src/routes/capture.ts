@@ -114,7 +114,7 @@ export const captureRoutes: FastifyPluginAsync<{ inContext: InContext; pool: pg.
     inContext(req, async (db) => {
       const p = providerParam.safeParse(req.params.provider);
       if (!p.success) return reply.code(404).send({ error: "Unknown provider" });
-      if (!capture?.providers[p.data]) return reply.code(409).send({ error: `${CAPTURE_NAMES[p.data]} isn't set up for this Verity yet. An admin needs to add its app credentials.` });
+      if (!capture?.providers[p.data]) return reply.code(409).send({ error: `${CAPTURE_NAMES[p.data]} isn't set up for this Selverity yet. An admin needs to add its app credentials.` });
       const state = randomBytes(24).toString("base64url");
       await db.query("INSERT INTO oauth_states (state, tenant_id, user_id, provider) VALUES ($1, app_tenant_id(), app_user_id(), $2)", [state, p.data]);
       return { url: authorizeUrl(capture, p.data, state) };

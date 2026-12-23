@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { domainOfWebsite, emailLines, matchConversation, pickDeal } from "../src/index.js";
+import { buyerEmailProblem, websiteProblem, domainOfWebsite, emailLines, matchConversation, pickDeal } from "../src/index.js";
 
 describe("capture matching", () => {
   const accounts = [{ id: "ridge", domain: "ridgeline.com" }, { id: "tide", domain: "tidewater.io" }, { id: "none", domain: null }];
@@ -35,5 +35,29 @@ describe("capture matching", () => {
     expect(lines.join(" ")).toContain("CFO signs anything over $200K");
     expect(lines.join(" ")).not.toContain("April");
     expect(lines.join(" ")).not.toContain("Dana Ortiz");
+  });
+});
+
+describe("websiteProblem", () => {
+  it("refuses a website that would let someone else answer as the buyer", () => {
+    for (const s of ["ridgeline.com", "https://www.ridgeline.co.uk/about"]) expect(websiteProblem(s, ["us.com"]), s).toBeNull();
+    for (const s of ["us.com", "mail.us.com"]) expect(websiteProblem(s, ["us.com"])).toContain("your own company");
+    expect(websiteProblem("us.com", ["mail.us.com"])).toContain("your own company");
+    expect(websiteProblem("gmail.com", [])).toContain("personal mail");
+    expect(websiteProblem("co.uk", [])).toContain("whole website");
+    for (const s of ["", "ridgeline", "com"]) expect(websiteProblem(s, []), s).toContain("Enter a website");
+  });
+});
+
+describe("buyerEmailProblem", () => {
+  it("accepts only an address that can stand for the buyer", () => {
+    expect(buyerEmailProblem("dana@ridgeline.com", ["us.com"], "ridgeline.com")).toBeNull();
+    expect(buyerEmailProblem("dana@eu.ridgeline.com", ["us.com"], "ridgeline.com")).toBeNull();
+    expect(buyerEmailProblem("dana@ridgeline.com", ["us.com"], null)).toBeNull();
+    expect(buyerEmailProblem("me@us.com", ["us.com"], null)).toContain("your own company");
+    expect(buyerEmailProblem("me@mail.us.com", ["us.com"], null)).toContain("your own company");
+    expect(buyerEmailProblem("dana@gmail.com", ["us.com"], null)).toContain("personal mailbox");
+    expect(buyerEmailProblem("dana@notridgeline.com", ["us.com"], "ridgeline.com")).toContain("ridgeline.com");
+    expect(buyerEmailProblem("dana", [], null)).toContain("isn't an email");
   });
 });

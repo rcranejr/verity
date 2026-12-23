@@ -413,7 +413,7 @@ export const proposalRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
     }),
   );
 
-  /** Freeze this version and make one private link per person. Verity doesn't email it: the rep sends the links. */
+  /** Freeze this version and make one private link per person. Selverity doesn't email it: the rep sends the links. */
   app.post<{ Params: { id: string } }>("/proposals/:id/send", (req, reply) =>
     inContext(req, async (db) => {
       const b = send.safeParse(req.body);
@@ -459,7 +459,7 @@ export const proposalRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
     }),
   );
 
-  /** Ask Verity to change one section. Quick changes are rules; a free-form rewrite uses only the deal's facts and keeps the numbers. */
+  /** Ask Selverity to change one section. Quick changes are rules; a free-form rewrite uses only the deal's facts and keeps the numbers. */
   app.post<{ Params: { id: string } }>("/proposals/:id/assist", (req, reply) =>
     inContext(req, async (db) => {
       const b = assist.safeParse(req.body);

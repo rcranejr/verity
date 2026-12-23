@@ -80,7 +80,7 @@ const body = z.object({
   title: z.string().min(1).max(300),
   occurredAt: z.string().datetime(),
   vtt: z.string().min(10).max(5_000_000),
-  sellerNames: z.array(z.string()).optional(), // extra seller-side names, e.g. a partner or sales engineer not in Verity
+  sellerNames: z.array(z.string()).optional(), // extra seller-side names, e.g. a partner or sales engineer not in Selverity
 });
 
 /**

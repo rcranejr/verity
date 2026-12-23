@@ -1,6 +1,6 @@
 import type { ProposalFacts, ResolvedSection } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
-/** Typed client for the Verity API. Every request carries the signed-in user's token. */
+/** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
 
 export const session = {
@@ -29,7 +29,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type Role = "rep" | "manager" | "vp" | "cro" | "cco" | "revops" | "admin" | "se" | "csm";
-export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null; features?: string[]; demo?: { canRebuild: boolean; outdated: boolean } | null }
+export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null; vibe_access: boolean; features?: string[]; demo?: { canRebuild: boolean; outdated: boolean } | null }
 export interface DealSummary { id: string; name: string; owner_name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean; is_won: boolean; truthScore: number; account_id?: string | null; rep_category?: Category | null; next_step?: string | null }
 export type QuestionStatus = "verified" | "claimed" | "missing" | "at_risk";
 export interface Truth { score: number; questions: { key: string; status: QuestionStatus; value: number }[]; byMethodology: Record<string, number> }
@@ -46,7 +46,7 @@ export interface DealConnected {
   recentActivities: number;
   technical: { items: TechItem[]; team: string[]; requests: { id: string; kind: string; ask: string; status: string; due_date: string | null; assigned_name: string | null }[] };
 }
-export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs; connected: DealConnected }
+export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs; connected: DealConnected; /** The person owns this deal and it's open, so its evidence is theirs to act on. */ canAct: boolean }
 
 export type PlanRole = "champion" | "economic_buyer" | "influencer" | "blocker" | "unknown";
 export type PlanSource = "call" | "meeting" | "email" | "document" | "guess";
@@ -94,7 +94,7 @@ export interface TeamForecast {
   myCalls: (TeamHistory & { perRep: Record<string, number> | null })[];
   atRisk: { id: string; name: string; ownerName: string; amount: number; truthScore: number; evidenceCategory: Category; crmCategory: Category; recentActivities: number }[];
 }
-export interface AdminUser { id: string; email: string; name: string; role: Role; manager_id: string | null; active: boolean }
+export interface AdminUser { id: string; email: string; name: string; role: Role; manager_id: string | null; active: boolean; vibe_access: boolean }
 
 export const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 export const moneyK = (n: number) => (Math.abs(n) >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M` : `$${Math.round(n / 1000)}K`);
@@ -138,6 +138,12 @@ export interface BuildBlockData {
   week: { meetings: number; goal: number } | null;
   today: Partial<Record<"booked" | "sent" | "skip", number>>;
 }
+export interface PlayData {
+  id: string; accountId: string; account: string; signalId: string | null; play: string; status: "draft" | "sent" | "replied" | "booked" | "skipped"; sentAt: string | null;
+  contact: { name: string; title: string | null; email: string | null; why: string } | null;
+  whyNow: string[]; subject: string; body: string; followUps: { afterDays: number; body: string }[];
+  results: { sent: number; replied: number; booked: number }; canRewrite: boolean;
+}
 export interface TeamPaceData {
   manager: string; weekOf: string;
   team: { quarterLabel: string | null; quota: number; needed: number; backed: number; coverage: number | null; targetCoverage: number | null; short: number; meetings: number; goal: number; onPace: number; reps: number; unverified: number; weeksLeft: number | null };
@@ -163,13 +169,15 @@ export interface MeetingBriefData {
     people: { name: string; title: string | null; role: PlanRole | null; visionConfirmed: boolean }[];
     steps: { text: string; owner_name: string | null; committed: boolean }[];
     lastHeard: { quote: string; speaker: string | null; at: string }[];
+    /** Heard, but the buyer hasn't confirmed it. sentAt: when they were asked. */
+    toConfirm: { label: string; statement: string; sentAt: string | null }[];
   };
 }
 export interface FollowUpData { id: string; deal_id: string; deal_name: string; mine: boolean; meeting_title: string; subject: string; body: string; next_steps: { text: string; owner: string; due: string | null }[]; status: "draft" | "sent" | "dismissed"; created_at: string }
 
 export type ClaimStatus = "verified" | "claimed" | "inferred" | "at_risk";
 export interface CockpitData {
-  account: { id: string; name: string; owner_id: string; website: string | null };
+  account: { id: string; name: string; owner_id: string; website: string | null }; canSetWebsite: boolean;
   plan: { status: string; updatedAt: string } | null;
   deal: { id: string; name: string; amount: number } | null;
   openAmount: number; openDeals: number;
@@ -294,7 +302,9 @@ export interface DealsHome {
 // Account personality and the account plan's moves.
 export type MoveState = "not" | "asked" | "answered" | "verified";
 export type Channel = "email" | "meeting" | "call" | "task";
-export interface AskView { id: string; moveKey: string; person: string | null; channel: Channel; text: string; status: "asked" | "answered" | "verified" | "reopened"; askedAt: string; askedBy: string | null; answer: string | null; answerFrom: string | null; answeredAt: string | null; crmTaskId: string | null }
+export interface AskView { id: string; moveKey: string; person: string | null; channel: Channel; text: string; status: "asked" | "answered" | "verified" | "reopened"; askedAt: string; askedBy: string | null; answer: string | null; answerFrom: string | null; answeredAt: string | null; crmTaskId: string | null;
+  /** Logged and saved on the deal, but nothing from the buyer backs it yet. */
+  toConfirm: boolean; dealId: string | null }
 export interface MoveItem {
   key: string; source: "gap" | "trait" | "signal"; chapter: string; title: string; gain: number | null; stake: string; atRisk: boolean; sprint: boolean;
   usual: string | null; why: string | null; person: string | null; channel: "email" | "meeting" | "call" | null; subject: string | null; ask: string | null;

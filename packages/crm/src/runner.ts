@@ -48,7 +48,7 @@ export async function adapterFor(db: Db, provider: Provider, deps: ConnectionDep
   return provider === "hubspot" ? new HubSpotAdapter(getToken, deps.fetch) : new SalesforceAdapter(tokens.instanceUrl!, getToken, deps.fetch);
 }
 
-/** Keeps the list of CRM owners current, so admins can choose who becomes a Verity user. */
+/** Keeps the list of CRM owners current, so admins can choose who becomes a Selverity user. */
 export async function syncOwners(db: Db, ctx: RequestContext, adapter: CrmAdapter): Promise<number> {
   const owners = await adapter.listOwners();
   for (const o of owners) {
@@ -68,7 +68,7 @@ export async function syncOwners(db: Db, ctx: RequestContext, adapter: CrmAdapte
 }
 
 /**
- * First guess at how CRM stages map to Verity's, from each stage's probability. Closed-won maps to closed_won;
+ * First guess at how CRM stages map to Selverity's, from each stage's probability. Closed-won maps to closed_won;
  * closed-lost keeps its own key (closed deals are handled by their won/lost flags). Admins adjust it on the stages screen.
  */
 export function suggestStageMapping(crmStages: CrmStage[], verityStages: { key: string; probability: number }[]): Record<string, string> {

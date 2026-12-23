@@ -50,7 +50,7 @@ export function AccountPlanPage() {
         <div className="row">
           <section className="card" style={{ flex: "1 1 400px", display: "flex", flexDirection: "column", gap: 12 }}>
             <h2>No plan yet</h2>
-            <div className="note">Start empty, or let Verity draft it from this account's deal evidence and your research notes.</div>
+            <div className="note">Start empty, or let Selverity draft it from this account's deal evidence and your research notes.</div>
             <button className="btn" onClick={() => create.mutate()} disabled={create.isPending}>Start an empty plan</button>
           </section>
           <ResearchCard name={p.account.name} website={p.account.website} research={research} accountId={id!} onDone={(d) => qc.setQueryData(key, d)} />
@@ -125,7 +125,7 @@ function ResearchCard({ name, website, research, accountId, onDone, compact, res
     <section className="card dark" style={{ flex: compact ? "0 0 auto" : "1 1 400px", display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="lbl" style={{ color: "#7fa1c9" }}>Research and draft</div>
       <div style={{ fontSize: 14, lineHeight: 1.5, color: "#cbd5e1" }}>
-        Verity researches {name}{website ? ` (${website})` : ""} on the web: annual reports, earnings calls, news, leadership and job posts. It combines that with your calls and emails and fills the empty sections, with a source link for every fact. Nothing you entered is overwritten.
+        Selverity researches {name}{website ? ` (${website})` : ""} on the web: annual reports, earnings calls, news, leadership and job posts. It combines that with your calls and emails and fills the empty sections, with a source link for every fact. Nothing you entered is overwritten.
       </div>
       {researchedAt && <div style={{ fontSize: 12, color: "#7fa1c9" }}>Last researched {shortDate(researchedAt)}</div>}
       <button className="btn light" onClick={() => research.mutate()} disabled={research.isPending}><Icon name="spark" />{research.isPending ? "Researching…" : researchedAt ? "Research again" : `Research ${name}`}</button>
@@ -201,7 +201,7 @@ function Guide({ step, p }: { step: number; p: AccountPlan }) {
           </div>
         ))}
       </div>
-      <div style={{ flex: "1 1 260px", fontSize: 14, lineHeight: 1.55, color: "var(--accent-ink)", borderLeft: "3px solid var(--accent-2)", paddingLeft: 14, alignSelf: "center" }}>
+      <div style={{ flex: "1 1 260px", fontSize: 14, lineHeight: 1.55, color: "var(--accent-ink)", borderLeft: "3px solid var(--teal)", paddingLeft: 14, alignSelf: "center" }}>
         <b>Leader tip.</b> {tip}
       </div>
     </section>
@@ -258,7 +258,7 @@ function TeamStep({ p, save }: { p: AccountPlan; save: Save }) {
   const m = useMutation({ mutationFn: () => save("/stakeholders", "PUT", rows.map((s) => ({ name: s.name, title: s.title, source: s.source, suggestedRole: s.suggested_role, confirmedRole: s.confirmed_role, visionConfirmed: s.vision_confirmed }))) });
   const upd = (i: number, patch: Partial<Stakeholder>) => set(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
-    <Section title="Buying team" hint="Verity suggests a role from the evidence. You confirm it, or mark it Unknown. A champion or economic buyer nobody has spoken to is flagged." onSave={() => m.mutate()} dirty={dirty} saving={m.isPending} error={m.error}>
+    <Section title="Buying team" hint="Selverity suggests a role from the evidence. You confirm it, or mark it Unknown. A champion or economic buyer nobody has spoken to is flagged." onSave={() => m.mutate()} dirty={dirty} saving={m.isPending} error={m.error}>
       {rows.map((s, i) => {
         const conflict = (s.confirmed_role === "champion" || s.confirmed_role === "economic_buyer") && !s.contacted;
         return (

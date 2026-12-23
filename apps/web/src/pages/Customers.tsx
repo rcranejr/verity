@@ -54,18 +54,18 @@ function RenewalRunway({ list }: { list: CustomerRow[] }) {
     <section className="hero" style={{ flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch", gap: 4 }}>
       <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <div className="hero-sub">Renewals over the next 12 months · size is ARR, color is pulse</div>
-        <div style={{ display: "flex", gap: 12 }}>{(Object.keys(BAND) as CustomerRow["band"][]).map((b) => <span key={b} className="hero-sub"><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 5, background: BAND[b].color === "#0f2a4a" ? "#2dd4bf" : BAND[b].color, marginRight: 5 }} />{BAND[b].label}</span>)}</div>
+        <div style={{ display: "flex", gap: 12 }}>{(Object.keys(BAND) as CustomerRow["band"][]).map((b) => <span key={b} className="hero-sub"><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 5, background: BAND[b].color === "#0f2a4a" ? "#afce53" : BAND[b].color, marginRight: 5 }} />{BAND[b].label}</span>)}</div>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Customers placed on their renewal dates">
         <rect x={left} y={10} width={x(90) - left} height={axis - 10} fill="#ffffff" opacity={0.05} rx={6} />
         <text x={left + 6} y={24} fontSize={11} fill="#cbd5e1">Next 90 days</text>
         <line x1={left} y1={axis} x2={W - right} y2={axis} stroke="#2e5a8e" strokeWidth={2} />
-        <line x1={left} y1={10} x2={left} y2={axis + 6} stroke="#2dd4bf" strokeWidth={2} />
-        <text x={left} y={H - 8} fontSize={11} fill="#2dd4bf">Today</text>
+        <line x1={left} y1={10} x2={left} y2={axis + 6} stroke="#afce53" strokeWidth={2} />
+        <text x={left} y={H - 8} fontSize={11} fill="#afce53">Today</text>
         {months.map((m) => { const d = Math.round((m.getTime() - Date.now()) / 86_400_000); return d > 20 && d < days ? <g key={m.toISOString()}><line x1={x(d)} y1={axis} x2={x(d)} y2={axis + 5} stroke="#2e5a8e" /><text x={x(d)} y={H - 8} fontSize={11} fill="#94a3b8" textAnchor="middle">{m.toLocaleDateString("en-US", { month: "short" })}</text></g> : null; })}
         {pts.map((c) => {
           const r = 7 + Math.sqrt(c.arr / max) * 15;
-          const color = c.band === "steady" ? "#2dd4bf" : BAND[c.band].color;
+          const color = c.band === "steady" ? "#afce53" : BAND[c.band].color;
           const lift = row.get(c.id)! * 26;
           return (
             <g key={c.id}>

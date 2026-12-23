@@ -1,5 +1,5 @@
 /**
- * The 4Vs (Value, Vision, Velocity, Volume), Verity's signature framework.
+ * The 4Vs (Value, Vision, Velocity, Volume), Selverity's signature framework.
  * Value and Vision come from the account plan; Velocity from CRM stage history; Volume (per rep) from pipeline and activity.
  * Every score is 0-100 with plain-English reasons, and only buyer-confirmed inputs count fully.
  */
@@ -110,10 +110,13 @@ export function computeVelocity(
   if (!enteredAt) return { score: null, daysInStage: null, benchmarkDays: null, reason: "No stage history yet" };
   const daysInStage = Math.max(0, r((now.getTime() - enteredAt.getTime()) / 86_400_000));
   const b = benchmarks.get(stage);
-  if (!b || b.sample < minSample) return { score: null, daysInStage, benchmarkDays: null, reason: `${daysInStage} days in this stage; not enough won deals to benchmark yet` };
+  if (!b || b.sample < minSample) return { score: null, daysInStage, benchmarkDays: null, reason: `${daysInStage} day${daysInStage === 1 ? "" : "s"} in this stage; not enough won deals to benchmark yet` };
   const bench = r(b.medianDays);
+  const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+  // Too early to call it on pace: a deal a day into a stage hasn't shown anything yet.
+  if (daysInStage < b.medianDays / 2) return { score: null, daysInStage, benchmarkDays: bench, reason: `${days(daysInStage)} in this stage; too early to judge pace (won deals take ${bench})` };
   const score = daysInStage <= b.medianDays ? 100 : r((b.medianDays / daysInStage) * 100);
-  const reason = daysInStage <= bench ? `${daysInStage} days in this stage, on pace (won deals: ${bench})` : `${daysInStage} days in this stage; won deals average ${bench}`;
+  const reason = daysInStage <= bench ? `${days(daysInStage)} in this stage, on pace (won deals take ${bench})` : `${days(daysInStage)} in this stage; won deals average ${bench}`;
   return { score, daysInStage, benchmarkDays: bench, reason };
 }
 

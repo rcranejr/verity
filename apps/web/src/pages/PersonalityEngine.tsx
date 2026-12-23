@@ -13,7 +13,7 @@ const KIND: Record<string, string> = { role: "Buying group", buying: "How they b
 const USES: [string, string][] = [["all", "All"], ["missing", "What’s missing"], ["sprint", "Signal Sprint"], ["forecast", "Forecast"], ["today", "Today"], ["proposal", "Proposals"]];
 const USE_NAME = Object.fromEntries(USES);
 
-/** How Verity sees one account: where it sits, what it inherits, what's confirmed, and what that changes. Plus the accounts that need a human call. */
+/** How Selverity sees one account: where it sits, what it inherits, what's confirmed, and what that changes. Plus the accounts that need a human call. */
 export function PersonalityEngine() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -44,8 +44,8 @@ export function PersonalityEngine() {
     <>
       <div className="page-head">
         <div>
-          <div className="crumb"><Link to="/admin/verticals">Vertical Studio</Link> / how Verity sees an account</div>
-          <h1>{d.node ? `${d.account.name} is a ${d.node.name.toLowerCase()}. Here’s what that changes.` : `Verity can’t place ${d.account.name} yet.`}</h1>
+          <div className="crumb"><Link to="/admin/verticals">Vertical Studio</Link> / how Selverity sees an account</div>
+          <h1>{d.node ? `${d.account.name} is a ${d.node.name.toLowerCase()}. Here’s what that changes.` : `Selverity can’t place ${d.account.name} yet.`}</h1>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <label className="note" htmlFor="acct">Account</label>
@@ -104,7 +104,7 @@ export function PersonalityEngine() {
       <div className="row" style={{ alignItems: "flex-start" }}>
         <section className="card" style={{ flex: "1 1 420px", display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="card-head" style={{ marginBottom: 0 }}><h2>Benchmarks{d.node ? ` · ${d.node.name.toLowerCase()}s` : ""}</h2>
-            {b && <span className="pill" style={{ background: b.source === "yours" ? "#ccfbf1" : "#f1f5f9", color: b.source === "yours" ? "#0f766e" : "#64748b" }}>{b.source === "yours" ? "Your closed deals" : "Verity research"}</span>}</div>
+            {b && <span className="pill" style={{ background: b.source === "yours" ? "#ccfbf1" : "#f1f5f9", color: b.source === "yours" ? "#0f766e" : "#64748b" }}>{b.source === "yours" ? "Your closed deals" : "Selverity research"}</span>}</div>
           {b ? (
             <>
               <div className="note">{b.note}</div>
@@ -119,7 +119,7 @@ export function PersonalityEngine() {
               {d.norms.note && <div className="note">{d.norms.note}</div>}
             </>
           ) : <div className="note">Place the account in a vertical to see benchmarks.</div>}
-          {d.warnings.map((w, i) => <div key={i} style={{ background: "#fffbeb", borderRadius: 10, padding: "10px 12px", fontSize: 14, lineHeight: 1.45 }}><b>What Verity tells the rep:</b> {w.text}</div>)}
+          {d.warnings.map((w, i) => <div key={i} style={{ background: "#fffbeb", borderRadius: 10, padding: "10px 12px", fontSize: 14, lineHeight: 1.45 }}><b>What Selverity tells the rep:</b> {w.text}</div>)}
         </section>
 
         <section className="card" style={{ flex: "1 1 360px", maxWidth: 560, display: "flex", flexDirection: "column", gap: 10 }}>
