@@ -128,8 +128,10 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
       if (problem) return reply.code(400).send({ error: problem });
       const website = domainOfWebsite(b.data.website)!;
       await db.query("UPDATE accounts SET website = $2 WHERE id = $1", [acct.id, website]);
-      await audit(db, req.ctx, { actorType: "user", action: "account.website", entityType: "account", entityId: acct.id, details: { name: acct.name, from: acct.website, to: website } });
-      return { website };
+      // A link already sent to an address that no longer matches would still count as the buyer's own words.
+      const withdrawn = (await db.query<{ n: number }>("SELECT withdraw_stale_confirms($1) AS n", [acct.id])).rows[0]!.n;
+      await audit(db, req.ctx, { actorType: "user", action: "account.website", entityType: "account", entityId: acct.id, details: { name: acct.name, from: acct.website, to: website, withdrawn } });
+      return { website, withdrawn };
     }),
   );
 

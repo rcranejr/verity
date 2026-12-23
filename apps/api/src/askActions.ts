@@ -156,7 +156,7 @@ const HANDLERS: Record<AskActionKey, Handler> = {
 
   account_add: { request: ({ v }) => post("/accounts", v), saved: ({ v }) => `Added ${v.name}`, link: (b) => ({ label: "Open the account", url: `/accounts/${b.id}` }) },
   account_website: { targets: (e) => rows(e, "SELECT a.id, a.name AS label, NULL AS detail, NULL::uuid AS deal_id, a.id AS account_id, jsonb_build_object('website', a.website) AS was FROM accounts a ORDER BY a.name LIMIT 500"),
-    request: ({ t, all }) => put(`/accounts/${t.id}/website`, { website: all.website }), saved: ({ t }, b) => `The website for ${t.label} is now ${b?.website}` },
+    request: ({ t, all }) => put(`/accounts/${t.id}/website`, { website: all.website }), saved: ({ t }, b) => `The website for ${t.label} is now ${b?.website}${b?.withdrawn ? `. Open Buyer Confirm links withdrawn, because they went to another address: ${b.withdrawn}` : ""}` },
   plan_start: { targets: accounts(`${CAN_EDIT} AND NOT EXISTS (SELECT 1 FROM account_plans p WHERE p.account_id = a.id)`), request: ({ t }) => post(`/accounts/${t.id}/plan`), saved: ({ t }) => `Started the plan for ${t.label}` },
   person_role: { targets: planItems("plan_stakeholders", "x.name || coalesce(', ' || x.title, '')", "jsonb_build_object('confirmedRole', x.confirmed_role)"), request: planChange("stakeholders", (v) => ({ confirmedRole: v.confirmedRole })), saved: ({ t, v }) => `Saved ${t.label} as ${label("person_role", "confirmedRole", v.confirmedRole).toLowerCase()}` },
   person_add: { targets: planned, request: planAdd("stakeholders", (v) => ({ name: v.name, title: v.title ?? null, source: "rep", confirmedRole: v.confirmedRole ?? null })), saved: ({ t, v }) => `Added ${v.name} to ${t.label}` },

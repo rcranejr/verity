@@ -31,7 +31,7 @@ function Website({ id, website, canSet }: { id: string; website: string | null; 
   return (
     <form className="evact" style={{ maxWidth: 460 }} onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <label className="field">Website<input autoFocus maxLength={300} value={value} placeholder="ridgeline.com" onChange={(e) => setValue(e.target.value)} /></label>
-      <p className="note">Only people with an email address at this website can confirm evidence for the buyer.{website ? ` Everyone at ${website} stops counting.` : ""}</p>
+      <p className="note">Only people with an email address at this website can confirm evidence for the buyer from now on. Open Buyer Confirm links sent to any other address are withdrawn. What's already confirmed stays.</p>
       {save.error && <div className="error" role="alert">{(save.error as Error).message}</div>}
       <div className="evbtns"><button className="btn primary" disabled={!value.trim() || value.trim() === website || save.isPending}>{save.isPending ? "Saving…" : "Save the website"}</button><button type="button" className="btn" onClick={() => setValue(null)}>Cancel</button></div>
     </form>

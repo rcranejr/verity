@@ -106,7 +106,7 @@ export const ASK_ACTIONS = define({
     fields: [text("name", "Company", /\b(?:account|prospect|company)\b\s*(?:called|named|for|:)?\s+(.+?)(?:,|\s+\S+\.\w{2,}|$)/i), text("website", "Website", /\b((?:https?:\/\/)?[\w-]+\.(?:com|io|net|org|co|ai)\S*)/i, { optional: true, max: 300 })] },
   account_website: { label: "Change an account's website", about: "correct an account's website, which decides whose email counts as the buyer's", roles: LEADS, words: /^(change|set|update|correct|fix|make)\b.*\b(website|web site|domain)\b/i, pick: "Account", none: "accounts", button: "Change the website",
     fields: [text("website", "Website", /\b(?:to|is|as|:)\s+((?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+\S*)/i, { max: 300 })],
-    note: "Only people with an email address at this website can confirm evidence for the buyer. Everyone at the old one stops counting." },
+    note: "Only people with an email address at this website can confirm evidence for the buyer from now on. Open Buyer Confirm links sent to any other address are withdrawn. What's already confirmed stays." },
   plan_start: { label: "Start an account plan", about: "start the plan for an account that has none", words: /^(start|create|begin)\b.*\baccount plan\b/i, pick: "Account", none: "accounts without a plan", fields: [], button: "Start the plan" },
   person_role: { label: "Set someone's role", about: "set or confirm a person's role on an account: champion, economic buyer, influencer, blocker", words: /^(confirm|set|mark|make|change|update)\b.*\b(champion|economic buyer|influencer|blocker|role)\b/i,
     pick: "Person", none: "people on an account plan", button: "Save the role", fields: [pickOne("confirmedRole", "Role", PLAN_ROLES)] },
