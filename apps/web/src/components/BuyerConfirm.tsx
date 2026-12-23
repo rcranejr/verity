@@ -69,8 +69,8 @@ export function BuyerConfirmCard({ dealId, onAnswered, startWith, recap, only, o
       {sent && (
         <div className="tile" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ fontSize: 14, fontWeight: 600 }}>{sent.to ? `Sent to ${sent.to}. Replies come to you.` : "Link ready. Send it from your own email."}</div>
-          {sent.problem && <div className="error">Selverity couldn't email it ({sent.problem}). You can send the link yourself.</div>}
-          {canCheck && <div className="note">{sent.to ? "This link works too. If they open it from you, they" : "They"}'ll get a code at their work address before they answer.</div>}
+          {sent.problem && <div className="error">Selverity couldn't email it: {sent.problem}. You can send the link yourself, but their answers stay &ldquo;To confirm&rdquo; until email works.</div>}
+          {canCheck && !sent.problem && <div className="note">{sent.to ? "This link works too. If they open it from you, they" : "They"}'ll get a code at their work address before they answer.</div>}
           <input readOnly value={sent.link} aria-label="Buyer Confirm link" onFocus={(e) => e.target.select()} />
           <button className="btn" onClick={() => copy(sent.link)}>{copied ? "Copied" : "Copy link"}</button>
         </div>

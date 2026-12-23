@@ -68,6 +68,20 @@ export async function send(deps: NotifyDeps, to: Channels, m: Message): Promise<
   return failed;
 }
 
+/** Why Resend refused an email, as something the person who set email up can act on. Never repeats its own text, which can name the account's address. */
+export async function refusal(r: Response, fromAddress: string): Promise<string> {
+  const domain = fromAddress.split("@").pop() ?? fromAddress;
+  const said = String(((await r.json().catch(() => null)) as { message?: unknown } | null)?.message ?? "");
+  if (/only send testing emails/i.test(said))
+    return /(^|\.)resend\.dev$/i.test(domain)
+      ? "Selverity still sends from Resend's test address, which only reaches the Resend account's own inbox. An admin needs to verify your domain in Resend and set EMAIL_FROM to an address there"
+      : `an admin needs to verify ${domain} in Resend before Selverity can email buyers`;
+  if (/domain is not verified/i.test(said)) return `${domain}, which Selverity sends from, isn't verified in Resend. An admin needs to verify it, or set EMAIL_FROM to an address on a verified domain`;
+  if (r.status === 401 || /api key/i.test(said)) return "Resend didn't accept the API key. An admin needs to check RESEND_API_KEY";
+  if (r.status === 429) return "the email service is at its sending limit. Try again later";
+  return `the email service answered ${r.status}`;
+}
+
 /** An email to a buyer, on a rep's behalf: replies go to the rep. Returns why it failed, or null. */
 export async function emailBuyer(deps: NotifyDeps, m: { to: string; fromName: string; replyTo?: string | null; subject: string; lines: string[]; button?: { label: string; url: string } }): Promise<string | null> {
   if (!deps.email) return "Email isn't set up on this server";
@@ -80,7 +94,7 @@ export async function emailBuyer(deps: NotifyDeps, m: { to: string; fromName: st
       body: JSON.stringify({ from: `"${name}" <${address}>`, to: [m.to], ...(m.replyTo ? { reply_to: m.replyTo } : {}), subject: m.subject.replace(/[\r\n]+/g, " "), html,
         text: [...m.lines, ...(m.button ? [`${m.button.label}: ${m.button.url}`] : [])].join("\n\n") }),
     });
-    return r.ok ? null : `The email service answered ${r.status}`;
+    return r.ok ? null : await refusal(r, address);
   } catch (e) { return (e as Error).message; }
 }
 

@@ -19,6 +19,7 @@ export function BuyerConfirm({ token }: { token: string }) {
   const [done, setDone] = useState(false);
   const [key, setKey] = useState<string | null>(() => /^#k=([0-9a-f]{64})$/.exec(window.location.hash)?.[1] ?? null);
   const [code, setCode] = useState<string | null>(null);   // null until a code has been asked for
+  const [noCode, setNoCode] = useState(false);   // the code couldn't be emailed, so answers go without it, still to confirm
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,13 +43,14 @@ export function BuyerConfirm({ token }: { token: string }) {
     setSending(true); setProblem(null);
     const r = await post("/code", {});
     setSending(false);
+    if (r.status === 502 || r.status === 503) { setNoCode(true); setCode(null); return; }
     if (r.ok || r.status === 429) setCode((c) => c ?? "");
     if (!r.ok) setProblem(r.body.error ?? "The code couldn't be sent.");
   };
   const submit = async () => {
     setProblem(null);
     let proof = key;
-    if (data.needsCode && !proof) {
+    if (data.needsCode && !proof && !noCode) {
       if (code === null) return sendCode();
       setSending(true);
       const c = await post("/check", { code: code.trim() });
@@ -124,10 +126,11 @@ export function BuyerConfirm({ token }: { token: string }) {
             </div>
           </div>
         )}
+        {noCode && !key && <div className="note" role="status">We couldn't send a code to {data.sentTo}. You can still send your answers, and {repFirst} will check them with you.</div>}
         {problem && <div className="error" role="alert">{problem}</div>}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <span className="note">{ready.length} of {open.length} answered{ready.length < open.length ? ". You can send what you have." : ""}</span>
-          <button className="btn primary" disabled={!ready.length || sending || (data.needsCode && !key && code !== null && code.length !== 6)} onClick={submit} style={{ background: data.color, borderColor: data.color }}>{sending ? "Sending…" : data.needsCode && !key && code === null ? "Send me a code" : `Send to ${repFirst}`}</button>
+          <button className="btn primary" disabled={!ready.length || sending || (data.needsCode && !key && code !== null && code.length !== 6)} onClick={submit} style={{ background: data.color, borderColor: data.color }}>{sending ? "Sending…" : data.needsCode && !key && !noCode && code === null ? "Send me a code" : `Send to ${repFirst}`}</button>
         </div>
         <div className="note">Your answers are saved with your name and today's date and shared with {data.company}'s team working with you.</div>
       </section>
