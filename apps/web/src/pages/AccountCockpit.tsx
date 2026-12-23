@@ -19,6 +19,25 @@ const HEAT: Record<string, [string, string]> = { in_pipeline: ["#0f2a4a", "#fff"
 const heat = (status: string, amount: number, max: number): [string, string] =>
   HEAT[status] ?? (amount >= max * 0.66 ? ["#b45309", "#fff"] : amount >= max * 0.33 ? ["#f59e0b", "#0a1d33"] : ["#fde68a", "#0a1d33"]);
 
+/** The account's website. It decides whose email counts as the buyer's, so only a leader who isn't on the deal changes it. */
+function Website({ id, website, canSet }: { id: string; website: string | null; canSet: boolean }) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => api(`/accounts/${id}/website`, { method: "PUT", body: JSON.stringify({ website: value }) }),
+    onSuccess: () => { setValue(null); void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "ask" && q.queryKey[0] !== "me" }); },
+  });
+  if (value === null) return <div className="note" style={{ marginTop: 4 }}>{website ?? "No website yet"}{canSet && <> <button className="linkbtn" onClick={() => { save.reset(); setValue(website ?? ""); }}>{website ? "Change website" : "Add website"}</button></>}</div>;
+  return (
+    <form className="evact" style={{ maxWidth: 460 }} onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <label className="field">Website<input autoFocus maxLength={300} value={value} placeholder="ridgeline.com" onChange={(e) => setValue(e.target.value)} /></label>
+      <p className="note">Only people with an email address at this website can confirm evidence for the buyer from now on. Open Buyer Confirm links sent to any other address are withdrawn. What's already confirmed stays.</p>
+      {save.error && <div className="error" role="alert">{(save.error as Error).message}</div>}
+      <div className="evbtns"><button className="btn primary" disabled={!value.trim() || value.trim() === website || save.isPending}>{save.isPending ? "Saving…" : "Save the website"}</button><button type="button" className="btn" onClick={() => setValue(null)}>Cancel</button></div>
+    </form>
+  );
+}
+
 /** Every account opens on the cockpit. With no plan yet it still shows deals, evidence and signals, and offers to draft the plan. */
 /** Chapter buttons open the matching move in What's missing, rather than sending the rep somewhere else. */
 const CHAPTER_MOVES: Record<string, string[]> = { goals: ["goal"], value: ["cost"], deciders: ["signs", "date", "champ"] };
@@ -54,6 +73,7 @@ export function AccountCockpit() {
           <div className="crumb"><Link to="/accounts">Accounts</Link> / {d.account.name}</div>
           <h1>{d.account.name}</h1>
           <div className="note">{d.deal ? `${moneyK(d.openAmount)} open` : "No open deal"}{openTotal ? ` · ${moneyK(openTotal)} white space` : ""}</div>
+          <Website key={d.account.website} id={id!} website={d.account.website} canSet={d.canSetWebsite} />
           {mv.data && <div style={{ marginTop: 8 }}><PersonalityBar data={mv.data} accountId={id!} isLeader={mv.data.canSeeEngine} /></div>}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

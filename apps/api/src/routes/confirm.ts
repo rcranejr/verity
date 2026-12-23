@@ -62,10 +62,15 @@ export async function confirmDraft(db: Db, dealId: string): Promise<{ questionKe
     ...asks.map((k) => ({ questionKey: null, askId: k.id, statement: cut(forBuyer(k.answer_text)) }))].slice(0, 10);
 }
 
+/** Our own email domains: nobody at one can stand for a buyer. */
+export async function ourDomains(db: Db): Promise<string[]> {
+  return [...new Set((await db.query<{ email: string }>("SELECT email FROM users WHERE NOT is_system")).rows
+    .map((u) => domainOfEmail(u.email)).filter((d): d is string => !!d && !FREE_MAIL.has(d)))];
+}
+
 /** What an address has to match to stand for the buyer on this deal. */
 async function emailRules(db: Db, dealId: string) {
-  const ours = [...new Set((await db.query<{ email: string }>("SELECT email FROM users WHERE NOT is_system")).rows
-    .map((u) => domainOfEmail(u.email)).filter((d): d is string => !!d && !FREE_MAIL.has(d)))];
+  const ours = await ourDomains(db);
   const site = (await db.query<{ website: string | null }>("SELECT a.website FROM deals d JOIN accounts a ON a.id = d.account_id WHERE d.id = $1", [dealId])).rows[0]?.website;
   return { ours, account: domainOfWebsite(site) };
 }
