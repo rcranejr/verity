@@ -7,7 +7,7 @@ import { AiGateway, OutputError } from "@verity/ai";
 import { buildApp } from "../src/app.js";
 import { fiscalQuarterOf } from "@verity/core";
 import { createAuthenticator } from "../src/auth.js";
-import { notifyTick } from "../src/notify.js";
+import { notifyTick, refusal } from "../src/notify.js";
 import { buildDigest } from "../src/routes/moments.js";
 import { encryptTokens } from "@verity/crm";
 import { runCaptureSync } from "../src/capture/sync.js";
@@ -990,6 +990,33 @@ describe("buyer confirm", () => {
   const outbox: { from: string; to: string[]; reply_to?: string; subject: string; text: string }[] = [];
   const mailApp = () => buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date(),
     notify: { publicUrl: "https://app.test", email: { apiKey: "k", from: "Selverity <hello@mail.test>" }, fetch: (async (_u: string, o: { body: string }) => { outbox.push(JSON.parse(o.body)); return new Response("{}"); }) as unknown as typeof fetch } });
+
+  it("says why an email was refused, and never repeats the account's own address", async () => {
+    const why = (status: number, message: string, from: string) => refusal(new Response(JSON.stringify({ message }), { status }), from);
+    const testing = "You can only send testing emails to your own email address (owner@private.test). To send emails to other recipients, please verify a domain";
+    expect(await why(403, testing, "onboarding@resend.dev")).toContain("Resend's test address");
+    expect(await why(403, testing, "hello@seller.test")).toContain("verify seller.test in Resend");
+    expect(await why(403, testing, "onboarding@resend.dev")).not.toContain("private.test");
+    expect(await why(403, "The seller.test domain is not verified. Please, add and verify your domain", "hello@seller.test")).toContain("seller.test, which Selverity sends from, isn't verified");
+    expect(await why(401, "API key is invalid", "hello@seller.test")).toContain("RESEND_API_KEY");
+    expect(await refusal(new Response("<html>", { status: 403 }), "a@b.test")).toBe("the email service answered 403");
+  });
+
+  it("still takes a buyer's answers when the code can't be emailed, but never as confirmed", async () => {
+    const rep = await as("rep1");
+    const app = buildApp({ pool, authenticate: createAuthenticator({ audience: "verity-api", devSecret: SECRET }, pool), now: () => new Date(),
+      notify: { publicUrl: "https://app.test", email: { apiKey: "k", from: "onboarding@resend.dev" },
+        fetch: (async () => new Response(JSON.stringify({ message: "You can only send testing emails to your own email address (x@y.test)." }), { status: 403 })) as unknown as typeof fetch } });
+    const sent = (await app.inject({ method: "POST", url: `/deals/${s.deals.rep1}/confirm`, headers: rep, payload: { buyerName: "Dana", buyerEmail: "dana@buyer-co.test", emailIt: true, items: [{ questionKey: "process", statement: "Refused mail check" }] } })).json();
+    expect(sent).toMatchObject({ emailed: false, emailProblem: expect.stringContaining("Resend's test address") });
+    expect((await app.inject({ method: "POST", url: `${sent.link}/code` })).statusCode).toBe(502);
+    const item = (await app.inject({ url: sent.link })).json().items[0].id;
+    expect((await app.inject({ method: "POST", url: sent.link, payload: { answers: [{ id: item, answer: "confirmed", correction: null }], note: null, key: null } })).json()).toMatchObject({ confirmed: 1, checked: false });
+    const ev = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: rep })).json().evidence.filter((e: { source_ref: string }) => e.source_ref === `confirm:${item}:unchecked`);
+    expect(ev).toHaveLength(1);
+    expect(ev[0].status).toBe("claimed");
+    await app.close();
+  });
 
   it("turns the buyer's confirmations and corrections into buyer evidence, through a no-login link", async () => {
     const rep = await as("rep1"), app = mailApp();
