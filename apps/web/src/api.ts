@@ -177,7 +177,7 @@ export interface FollowUpData { id: string; deal_id: string; deal_name: string; 
 
 export type ClaimStatus = "verified" | "claimed" | "inferred" | "at_risk";
 export interface CockpitData {
-  account: { id: string; name: string; owner_id: string; website: string | null };
+  account: { id: string; name: string; owner_id: string; website: string | null }; canSetWebsite: boolean;
   plan: { status: string; updatedAt: string } | null;
   deal: { id: string; name: string; amount: number } | null;
   openAmount: number; openDeals: number;

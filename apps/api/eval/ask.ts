@@ -103,6 +103,7 @@ const DO: Record<string, Case[]> = {
     ["Give Lena Park Vibe access", null], ["Submit the team forecast at 2m", null], ["Add a gate for legal review", null], ["Upload a call recording", null], ["Confirm", null], ["Cancel", null],
   ],
   "alex@demo.verity": [
+    ["Change the Ridgeline website to ridgeline.com", "change:account_website", undefined, { website: "ridgeline.com" }],
     ["Submit the team forecast: worst 1.1m, commit 1.4m, best 1.9m", "change:team_call", undefined, { worst: 1100000, commit: 1400000, best: 1900000 }],
     ["Mark Ridgeline as reviewed, the evidence holds", "change:review_deal", undefined, { outcome: "holds" }],
     ["Approve the Ridgeline proposal", "change:send_ok"],

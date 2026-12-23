@@ -3,7 +3,7 @@ import { z } from "zod";
 import { accountCockpit, leaderTip, type QuestionKey } from "@verity/core";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
-import { loadPlan } from "./accounts.js";
+import { canSetWebsite, loadPlan } from "./accounts.js";
 
 const uuid = z.string().uuid();
 const DAY = 86_400_000;
@@ -95,7 +95,7 @@ export const cockpitRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =
     inContext(req, async (db) => {
       if (!uuid.safeParse(req.params.id).success) return reply.code(404).send({ error: "Account not found" });
       const c = await buildCockpit(db, req.params.id, now());
-      return c ?? reply.code(404).send({ error: "Account not found" });
+      return c ? { ...c, canSetWebsite: await canSetWebsite(db, req.params.id) } : reply.code(404).send({ error: "Account not found" });
     }),
   );
 

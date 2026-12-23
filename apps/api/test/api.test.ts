@@ -1960,3 +1960,35 @@ describe("plays from signals", () => {
     expect(JSON.stringify(peer.board)).not.toContain("Plover");
   });
 });
+
+describe("an account's website", () => {
+  it("is changed only by a leader who isn't on the deal, and decides whose email can confirm", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL }); await admin.connect();
+    const acc = (await admin.query("INSERT INTO accounts (tenant_id, name, owner_id, website) VALUES ($1,'Webster Freight',$2,'webster.example') RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    const deal = (await admin.query("INSERT INTO deals (tenant_id, owner_id, name, amount, stage, close_date, account_id) VALUES ($1,$2,'Webster Freight',1000,'proposal','2027-11-20',$3) RETURNING id", [s.tenantA, s.users.rep1, acc])).rows[0].id;
+    const set = async (who: string, website: string) => app.inject({ method: "PUT", url: `/accounts/${acc}/website`, headers: await as(who), payload: { website } });
+    const ask = async (buyerEmail: string) => (await app.inject({ method: "POST", url: `/deals/${deal}/confirm`, headers: await as("rep1"), payload: { buyerName: "Pat", buyerEmail, items: [{ questionKey: "process", statement: "Legal takes 15 days" }] } }));
+    try {
+      expect((await ask("pat@newsite.test")).statusCode).toBe(400);
+      expect((await set("rep1", "newsite.test")).statusCode).toBe(403);
+      expect((await set("rep2", "newsite.test")).statusCode).toBe(404);
+      expect((await set("mgr1", "gmail.com")).json().error).toContain("personal mail");
+      expect((await set("mgr1", "example.com")).json().error).toContain("your own company");
+      expect((await set("mgr1", "https://www.newsite.test/about")).json()).toEqual({ website: "newsite.test" });
+      expect((await ask("pat@newsite.test")).statusCode).toBe(201);
+      expect((await ask("pat@webster.example")).statusCode).toBe(400);
+      const log = (await admin.query("SELECT actor_user_id, details FROM audit_log WHERE entity_id::text = $1::text AND action = 'account.website'", [acc])).rows;
+      expect(log).toEqual([{ actor_user_id: s.users.mgr1, details: { name: "Webster Freight", from: "webster.example", to: "newsite.test" } }]);
+      const can = async (who: string) => (await app.inject({ url: `/accounts/${acc}/cockpit`, headers: await as(who) })).json().canSetWebsite;
+      expect([await can("rep1"), await can("mgr1"), await can("admin")]).toEqual([false, true, true]);
+      // A manager can't choose whose email counts on a deal of their own.
+      await admin.query("UPDATE deals SET owner_id = $2 WHERE id = $1", [deal, s.users.mgr1]);
+      expect((await set("mgr1", "friend.test")).statusCode).toBe(403);
+      expect(await can("mgr1")).toBe(false);
+      expect((await set("admin", "webster.example")).statusCode).toBe(200);
+    } finally {
+      await admin.query("UPDATE deals SET is_closed = true, owner_id = $2 WHERE id = $1", [deal, s.users.rep1]);
+      await admin.end();
+    }
+  });
+});
