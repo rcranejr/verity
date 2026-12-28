@@ -36,6 +36,8 @@ import { Proposals } from "./pages/Proposals";
 import { ProposalPage } from "./pages/Proposal";
 import { BuyerProposal } from "./pages/BuyerProposal";
 import { Capture } from "./pages/Capture";
+import { ForecastCheck } from "./pages/ForecastCheck";
+import { MondayReview } from "./pages/MondayReview";
 import { EvidenceReview } from "./pages/EvidenceReview";
 import { BuyerConfirm } from "./pages/BuyerConfirm";
 import { SellProfiles } from "./pages/SellProfiles";
@@ -86,8 +88,8 @@ function SignedInApp() {
         <Route path="/admin/personality" element={<PersonalityEngine />} />
         <Route path="/admin/personality/:id" element={<PersonalityEngine />} />
         <Route path="/admin/integrations" element={<Integrations me={me.data} />} />
-        <Route path="/today" element={me.data.role === "se" ? <Navigate to="/se" replace /> : me.data.role === "csm" ? <Navigate to="/csm" replace /> : me.data.role === "cco" ? <CustomerToday /> : ["manager", "vp", "cro", "revops", "admin"].includes(me.data.role) ? <OrgToday /> : <Today />} />
-        <Route path="/today/mine" element={<Today />} />
+        <Route path="/today" element={me.data.role === "se" ? <Navigate to="/se" replace /> : me.data.role === "csm" ? <Navigate to="/csm" replace /> : me.data.role === "cco" ? <CustomerToday /> : ["manager", "vp", "cro", "revops", "admin"].includes(me.data.role) ? <OrgToday /> : <Today meId={me.data.id} />} />
+        <Route path="/today/mine" element={<Today meId={me.data.id} />} />
         <Route path="/csm" element={<CSMWorkbench />} />
         <Route path="/customer-health" element={<CustomerToday />} />
         <Route path="/meetings/:id" element={<MeetingBrief />} />
@@ -100,12 +102,14 @@ function SignedInApp() {
         <Route path="/se" element={<SEWorkbench />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<Customer />} />
+        <Route path="/forecast-check" element={<ForecastCheck />} />
         <Route path="/team-forecast" element={<TeamForecast />} />
         <Route path="/team-pace" element={<TeamPace />} />
         <Route path="/build-block" element={<BuildBlock />} />
         <Route path="/proposals" element={<Proposals />} />
         <Route path="/proposals/:id" element={<ProposalPage />} />
         <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
+        <Route path="/monday" element={<MondayReview meId={me.data.id} />} />
         <Route path="/coaching" element={<EvidenceReview />} />
         <Route path="*" element={<ComingSoon title="Page not found" />} />
       </Routes>

@@ -8,6 +8,7 @@ import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney } from "../ontology.js";
+import { stopsForDeals } from "../stopping.js";
 import { intentForDeals } from "../intent.js";
 import { checkGates, loadDealRdf } from "../shacl.js";
 
@@ -112,7 +113,8 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       };
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
       const intent = (await intentForDeals(db, [deal.id], at)).get(deal.id)!;
-      return { intent, deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
+      const stop = deal.is_closed || deal.let_go_at ? null : (await stopsForDeals(db, [deal.id], at, new Map([[deal.id, intent]]))).get(deal.id) ?? null;
+      return { intent, stop, deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
     }),
   );
 

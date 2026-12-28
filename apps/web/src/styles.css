@@ -106,9 +106,13 @@ tbody tr:last-child td { border-bottom: 0; }
 .hero { background: linear-gradient(160deg, #0f2a4a 0%, #0a1d33 100%); color: #fff; border-radius: 18px; padding: 24px 26px; display: flex; flex-wrap: wrap; gap: 26px; align-items: center; }
 .confirmed-rev .num { font-family: var(--display); font-size: 52px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .confirmed-rev .meter { height: 14px; border-radius: 7px; background: #1e4976; overflow: hidden; } .confirmed-rev .meter div { height: 100%; background: var(--lime); border-radius: 7px; }
-.dealnow { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; } .dealcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; align-items: start; } .dealnow > .card { display: flex; flex-direction: column; gap: 10px; }
+.dealnow { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; } .dealcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; } .dealnow > .card { display: flex; flex-direction: column; gap: 10px; }
 .dealnow .line { display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 1.45; } .dealnow .line.flat { flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; }
 .dealnow .do { font-size: 17px; font-weight: 600; line-height: 1.4; } .dealnow .why { font-size: 14px; line-height: 1.5; color: #cbd5e1; }
+.checkbar { display: flex; gap: 2px; height: 28px; border-radius: 8px; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.stephead { display: flex; align-items: center; gap: 10px; margin-top: 8px; } .stephead span { width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 14px; } .stephead em { font-style: normal; font-size: 13px; font-weight: 500; color: var(--muted); }
+.monday { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; } .monday > .card { display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 760px) { .monday { grid-template-columns: minmax(0, 1fr); } }
 .paper { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
 .fold > summary { cursor: pointer; } .fold > summary h2 { display: inline; }
 .hero-sub { font-size: 13px; color: #cbd5e1; }

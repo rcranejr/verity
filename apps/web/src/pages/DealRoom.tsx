@@ -9,6 +9,8 @@ import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/Eviden
 import { aboutQuestion, EvidenceItems } from "../components/EvidenceItems";
 import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
+import { StopCard } from "../components/Stops";
+import { DealPromises } from "../components/Promises";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
 
 
@@ -68,12 +70,20 @@ export function DealRoom({ me }: { me: Me }) {
         </div>
       </div>
 
+      {!deal.is_closed && <StopCard dealId={deal.id} stop={room.data.stop} letGoAt={deal.let_go_at} canAct={room.data.canAct} />}
       <DealNow room={room.data} />
 
       <div className="dealcards">
-          {!deal.is_closed && <IntentCard intent={room.data.intent} />}
+          <div className="col">
+            {!deal.is_closed && <IntentCard intent={room.data.intent} />}
+            <DealPromises
+              dealId={deal.id} isOwner={isOwner && !deal.is_closed}
+              people={[...new Set(evidence.map((e) => e.speaker?.replace(/\s*\([^)]*\)$/, "")).filter((x): x is string => !!x && !/\bbuyer\b/i.test(x)))]}
+            />
+          </div>
+          <div className="col">
           {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
-          <div className="col">{isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
+          {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
           <details className="card" style={{ padding: "12px 16px" }}>
             <summary className="note" style={{ cursor: "pointer" }}>Upload a transcript by hand</summary>
             <div style={{ marginTop: 10 }}><TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} /></div>

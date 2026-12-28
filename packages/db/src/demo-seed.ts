@@ -85,6 +85,16 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
     await ev(copperleaf, "why_change", "claimed", "rep_entry", `user:${sam}`, "Need to cut claim processing time", 30);
     await ev(copperleaf, "champion", "claimed", "rep_entry", `user:${sam}`, "Ana is our champion", 30);
+    // Promises from last week's Monday review, and one the buyer made.
+    for (const [deal, owner, buyer, withId, text, due, made, kept, onPage] of [
+      [ridgeline, null, "Dana Ortiz", null, "Get Kevin Wu into the proposal review", 3, 5, null, true],
+      [ridgeline, jordan, null, null, "Send the rollout plan for the first two depots", 1, 5, null, true],
+      [halcyon, jordan, null, null, "Ask who else they're looking at", -3, 8, -4, false],
+      [copperleaf, sam, null, null, "Get Ana to say who signs, on a call", -3, 8, null, false],
+      [copperleaf, alex, null, sam, "Join the call with Ana's boss", -4, 8, -5, false],
+    ] as const) await db.query(
+      `INSERT INTO promises (tenant_id, deal_id, owner_id, buyer_name, with_id, text, due, first_due, on_page, created_by, created_at, kept_at, kept_by) VALUES ($1,$2,$3,$4,$5,$6,$7::date,$7::date,$8,$9,$10,$11::timestamptz,CASE WHEN $11::timestamptz IS NULL THEN NULL ELSE 'us' END)`,
+      [tenantId, deal, owner, buyer, withId, text, daysAgo(-due), onPage, owner ?? jordan, daysAgo(made), kept === null ? null : daysAgo(-kept)]);
     // Accounts: one per deal, owned by the deal owner.
     const deals = (await db.query<{ id: string; name: string; owner_id: string }>("SELECT id, name, owner_id FROM deals WHERE tenant_id = $1", [tenantId])).rows;
     const accountOf = new Map<string, string>();
@@ -609,6 +619,13 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
     // Account personality: CRM company details, a draft vertical, and asks already in flight.
     await seedPersonalityDemo(db, tenantId, now, { jordan, sam, lena, alex });
+    // Two deals whose buyers went quiet, so "when to stop" has something to say.
+    for (const [name, buyers] of [["Sawtooth Haulers", ["cole@sawtooth.example", "renee@sawtooth.example"]], ["Glenwood Farms", ["ivy@glenwood.example", "hank@glenwood.example"]]] as const) {
+      for (const [i, ago] of [27, 24, 19, 13, 6].entries()) {
+        await db.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at, crm_id, from_buyer, buyer) SELECT tenant_id, owner_id, id, 'email', $3, $4, $5, false, $6 FROM deals WHERE tenant_id = $1 AND name = $2",
+          [tenantId, name, "Checking in", daysAgo(ago), `demo-quiet-${name}-${i}`, buyers[i % 2]]);
+      }
+    }
     // The CSM Workbench: Avery's book, with the inputs each customer's pulse is built from.
     await seedCustomerBook(db, tenantId, now, { avery, riley, sam, lena, jordan });
     return { created: true, tenantId };

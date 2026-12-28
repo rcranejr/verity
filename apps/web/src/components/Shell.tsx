@@ -19,8 +19,7 @@ const MAIN: Item[] = [
 ];
 /** Everything else, one click away. */
 const MORE: Item[] = [
-  { to: "/coaching", label: "Weekly review", icon: "coaching", roles: [...LEADERS, "cco"] },
-  { to: "/team-pace", label: "Team pace", icon: "forecast", roles: LEADERS },
+  { to: "/monday", label: "Monday review", icon: "coaching", roles: [...LEADERS, "cco"] },
   { to: "/proposals", label: "Proposals", icon: "proposals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"], feature: "proposals" },
   { to: "/customers", label: "Customers", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"], feature: "csm_workbench" },
   { to: "/customer-health", label: "Customer health", icon: "today", roles: ["vp", "cro", "revops", "admin"], feature: "csm_workbench" },

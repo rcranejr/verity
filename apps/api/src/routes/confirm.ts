@@ -218,7 +218,8 @@ export const publicConfirmRoutes: FastifyPluginAsync<{ pool: pg.Pool; notify?: N
     const r = (await pool.query("SELECT confirm_for_token($1) AS c", [req.params.token])).rows[0]?.c;
     if (!r) return reply.code(404).send({ error: "This link isn't valid" });
     await pool.query("SELECT confirm_opened($1)", [req.params.token]);
-    return { ...r, needsCode: !!notify?.email && !!r.sentTo };
+    const promises = (await pool.query("SELECT confirm_promises($1) AS p", [req.params.token])).rows[0]!.p;
+    return { ...r, promises, needsCode: !!notify?.email && !!r.sentTo };
   });
   app.post<{ Params: { token: string } }>("/c/:token/code", async (req, reply) => {
     if (!token.safeParse(req.params.token).success) return reply.code(404).send({ error: "This link isn't valid" });
@@ -243,6 +244,14 @@ export const publicConfirmRoutes: FastifyPluginAsync<{ pool: pg.Pool; notify?: N
     if (!b.success || !token.safeParse(req.params.token).success) return reply.code(400).send({ error: "Invalid" });
     await pool.query("SELECT confirm_seen($1, $2)", [req.params.token, b.data.key]);
     return { ok: true };
+  });
+  /** The buyer marks their own promise done, or moves its date. */
+  app.post<{ Params: { token: string } }>("/c/:token/promise", async (req, reply) => {
+    const b = z.object({ key: token, id: uuid, due: z.string().date().optional().nullable() }).safeParse(req.body);
+    if (!b.success || !token.safeParse(req.params.token).success) return reply.code(400).send({ error: "Invalid" });
+    if (b.data.due && Date.parse(b.data.due) < Date.now() - 2 * 86_400_000) return reply.code(400).send({ error: "Pick a date that hasn't passed" });
+    const ok = (await pool.query("SELECT confirm_promise($1, $2, $3, $4) AS ok", [req.params.token, b.data.key, b.data.id, b.data.due ?? null])).rows[0]!.ok;
+    return ok ? { ok: true } : reply.code(404).send({ error: "That couldn't be changed from this link" });
   });
   /** The buyer passes the page to a colleague, who answers for themselves from their own mailbox. */
   app.post<{ Params: { token: string } }>("/c/:token/pass", async (req, reply) => {

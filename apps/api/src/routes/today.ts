@@ -9,6 +9,7 @@ import type { CrmConfig } from "./integrations.js";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { currentForecast, forecastContext } from "./forecast.js";
+import { stopsForDeals } from "../stopping.js";
 import { openClaims } from "./confirm.js";
 
 const MEETING_MINUTES = 45;
@@ -115,9 +116,14 @@ export async function todayFor(db: Db, userId: string, at: Date, tz: string) {
     [f.quarter.fiscalYear, f.quarter.quarter, f.checkpoint])).rowCount! > 0;
   const affected = new Map(proposals.map((p) => [p.deal_id, Number(p.amount)]));
 
+  // A deal that was let go, or that it's time to let go, isn't a move for today.
+  const resting = new Set((await db.query<{ id: string }>("SELECT id FROM deals WHERE owner_id = app_user_id() AND let_go_at IS NOT NULL")).rows.map((r) => r.id));
+  const keeping = new Set((await db.query<{ id: string }>("SELECT id FROM deals WHERE owner_id = app_user_id() AND keep_until > $1::date", [at])).rows.map((r) => r.id));
+  for (const [id, s] of await stopsForDeals(db, open.map((d) => d.id), at)) if (s.advice === "let_go" && !keeping.has(id)) resting.add(id);
+
   const actions = buildActions({
     now: at,
-    deals: open.map((d) => {
+    deals: open.filter((d) => !resting.has(d.id)).map((d) => {
       const m = meta.get(d.id)!;
       return {
         id: d.id, name: d.name, amount: d.amount, closeDate: m.close_date ? new Date(m.close_date).toISOString().slice(0, 10) : null,
