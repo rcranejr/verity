@@ -216,6 +216,7 @@ export async function todayFor(db: Db, userId: string, at: Date, tz: string) {
     quarter: {
       quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked: Math.max(f.evidence.commit - ctx.closedWon, 0),
       coverage: ctx.volume.coverage, checkpoint: f.checkpoint, submitted,
+      called: ctx.closedWon + open.filter((d) => d.repCategory === "commit").reduce((a, d) => a + d.amount, 0),
     },
     crmUpdates: proposals.map((p) => ({ id: p.id, dealId: p.deal_id, dealName: p.deal_name, field: p.field, fieldLabel: FIELD_LABELS[p.field], current: p.current_value,
       proposed: p.proposed_value, reason: p.reason, quote: p.quote, speaker: p.speaker, sourceRef: p.source_ref })),

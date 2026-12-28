@@ -89,8 +89,8 @@ function SignedInApp() {
         <Route path="/admin/personality" element={<PersonalityEngine />} />
         <Route path="/admin/personality/:id" element={<PersonalityEngine />} />
         <Route path="/admin/integrations" element={<Integrations me={me.data} />} />
-        <Route path="/today" element={me.data.role === "se" ? <Navigate to="/se" replace /> : me.data.role === "csm" ? <Navigate to="/csm" replace /> : me.data.role === "cco" ? <CustomerToday /> : ["manager", "vp", "cro", "revops", "admin"].includes(me.data.role) ? <OrgToday /> : <Today meId={me.data.id} />} />
-        <Route path="/today/mine" element={<Today meId={me.data.id} />} />
+        <Route path="/today" element={me.data.role === "se" ? <Navigate to="/se" replace /> : me.data.role === "csm" ? <Navigate to="/csm" replace /> : me.data.role === "cco" ? <CustomerToday /> : ["manager", "vp", "cro", "revops", "admin"].includes(me.data.role) ? <OrgToday /> : <Today />} />
+        <Route path="/today/mine" element={<Today />} />
         <Route path="/csm" element={<CSMWorkbench />} />
         <Route path="/customer-health" element={<CustomerToday />} />
         <Route path="/meetings/:id" element={<MeetingBrief />} />

@@ -9,10 +9,12 @@ const add = z.object({
   dealId: uuid.optional().nullable(), ownerId: uuid.optional().nullable(), buyerName: z.string().trim().min(1).max(120).optional().nullable(), withId: uuid.optional().nullable(),
   text: z.string().trim().min(3).max(300), due: z.string().date(), onPage: z.boolean().default(false),
 }).refine((x) => !(x.ownerId && x.buyerName) && (!(x.buyerName || x.onPage) || x.dealId));
-const change = z.object({ kept: z.boolean().optional(), due: z.string().date().optional(), onPage: z.boolean().optional(), dropped: z.literal(true).optional() }).refine((x) => Object.keys(x).length === 1);
+const change = z.object({ kept: z.boolean().optional(), due: z.string().date().optional(), onPage: z.boolean().optional(), dropped: z.literal(true).optional(), answer: z.string().trim().min(1).max(500).optional() })
+  .refine((x) => Object.keys(x).length === (x.answer === undefined ? 1 : 2) && (x.answer === undefined || x.kept === true));
 
 const FIELDS = `p.id, p.deal_id AS "dealId", d.name AS deal, p.owner_id AS "ownerId", coalesce(p.buyer_name, u.name) AS who, p.buyer_name IS NOT NULL AS buyer, p.with_id AS "withId", p.text,
   p.due::text AS due, p.first_due::text AS "firstDue", (p.kept_at AT TIME ZONE 'UTC')::date::text AS "keptOn", p.kept_by AS "keptBy", p.on_page AS "onPage", p.created_at AS "createdAt",
+  p.answer, p.owner_id IS NOT DISTINCT FROM app_user_id() AS mine, CASE WHEN p.with_id = p.created_by AND p.owner_id <> p.with_id THEN (SELECT name FROM users a WHERE a.id = p.with_id) END AS "askedBy",
   coalesce(p.owner_id = app_user_id() OR p.created_by = app_user_id() OR d.owner_id = app_user_id() OR p.owner_id IN (SELECT app_visible_user_ids()), false) AS "canChange"`;
 const FROM = "FROM promises p LEFT JOIN users u ON u.id = p.owner_id LEFT JOIN deals d ON d.id = p.deal_id WHERE p.dropped_at IS NULL";
 
@@ -63,11 +65,11 @@ export const promiseRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =
       const b = change.safeParse(req.body);
       if (!b.success || !uuid.safeParse(req.params.id).success) return reply.code(400).send({ error: "Invalid change" });
       const x = b.data, at = now();
-      const [set, args] = x.kept !== undefined ? ["kept_at = $2, kept_by = $3", [x.kept ? at : null, x.kept ? "us" : null]] as const
+      const [set, args] = x.kept !== undefined ? ["kept_at = $2, kept_by = $3, answer = $4", [x.kept ? at : null, x.kept ? "us" : null, x.answer ?? null]] as const
         : x.due ? ["due = $2", [x.due]] as const : x.onPage !== undefined ? ["on_page = $2 AND deal_id IS NOT NULL", [x.onPage]] as const : ["dropped_at = $2", [at]] as const;
       const r = await db.query(`UPDATE promises SET ${set} WHERE id = $1 AND dropped_at IS NULL`, [req.params.id, ...args]);
       if (!r.rowCount) return reply.code(404).send({ error: "Promise not found, or it isn't yours to change" });
-      await audit(db, req.ctx, { actorType: "user", action: "promise.change", entityType: "promise", entityId: req.params.id, details: x });
+      await audit(db, req.ctx, { actorType: "user", action: "promise.change", entityType: "promise", entityId: req.params.id, details: x.answer === undefined ? x : { kept: true, answered: true } });
       return { ok: true };
     }),
   );

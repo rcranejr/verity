@@ -52,22 +52,23 @@ function gates(deals: Deal[], journey: GateDef[]) {
   return journey.slice(1).map(({ label: name }, i) => {
     const at = open.filter((d) => d.gate === i + 2);
     const days = at.map((d) => d.daysInStage).filter((x): x is number => x !== null).sort((a, b) => a - b);
-    return { gate: i + 2, name, count: at.length, amount: at.reduce((a, d) => a + d.amount, 0), medianDays: days.length ? days[Math.floor(days.length / 2)]! : null };
+    return { gate: i + 2, name, count: at.length, amount: at.reduce((a, d) => a + d.amount, 0), medianDays: days.length ? days[Math.floor(days.length / 2)]! : null,
+      deals: [...at].sort((a, b) => b.amount - a.amount).slice(0, 12).map((d) => ({ id: d.id, name: d.name, amount: d.amount })) };
   });
 }
 
-/** Coaching moments: where a manager's question moves the most money, each with the question to ask. */
-function coaching(deals: Deal[], people: Person[], journey: GateDef[]) {
+/** Coaching moments: where a manager's question moves the most money, each with the question to ask. Never about the leader's own deals. */
+function coaching(deals: Deal[], people: Person[], journey: GateDef[], meId: string) {
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? "";
-  const out: { repId: string; rep: string; deal: string; stake: number; title: string; why: string; ask: string }[] = [];
-  for (const d of deals.filter((x) => !x.isClosed).sort((a, b) => b.amount - a.amount)) {
-    const rep = nameOf(d.ownerId);
+  const out: { repId: string; rep: string; dealId: string; deal: string; stake: number; headline: string; line: string; short: string; task: string }[] = [];
+  for (const d of deals.filter((x) => !x.isClosed && x.ownerId !== meId).sort((a, b) => b.amount - a.amount)) {
+    const rep = nameOf(d.ownerId), base = { repId: d.ownerId, rep, dealId: d.id, deal: d.name, stake: d.amount };
     if (d.call === "commit" && d.evidence !== "commit")
-      out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${first(rep)} has ${d.name} in Commit, but the buyer hasn\u2019t confirmed the close plan.`,
-        why: `Proof ${d.truth}%. Selverity counts it as ${d.evidence === "best_case" ? "Best case" : "Pipeline"}.`, ask: `Who signs at ${d.name}, in what order, and how do we know?` });
+      out.push({ ...base, headline: `Ask ${first(rep)} who signs at ${d.name}`, line: "In Commit, but the buyer hasn\u2019t confirmed the close plan.",
+        short: `Who signs at ${d.name}?`, task: `Find out who signs at ${d.name}, and in what order` });
     else if (d.daysInStage !== null && d.daysInStage >= 30 && d.gate >= 3 && d.gate < journey.length)
-      out.push({ repId: d.ownerId, rep, deal: d.name, stake: d.amount, title: `${d.name} has been at \u201c${journey[d.gate - 1]!.label}\u201d for ${d.daysInStage} days.`,
-        why: `${first(rep)}\u2019s deal, proof ${d.truth}%.`, ask: `What would the buyer at ${d.name} have to say for this to move this week?` });
+      out.push({ ...base, headline: `Ask ${first(rep)} what would move ${d.name}`, line: `At \u201c${journey[d.gate - 1]!.label}\u201d for ${d.daysInStage} days.`,
+        short: `What would move ${d.name}?`, task: `Find out what the buyer at ${d.name} needs to move this week` });
   }
   const seen = new Set<string>();
   return out.filter((c) => (seen.has(c.repId) ? false : (seen.add(c.repId), true))).slice(0, 3);
@@ -107,7 +108,8 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         const commitGap = mine.filter((d) => !d.isClosed && d.call === "commit" && d.evidence !== "commit");
         reps.push({ id: p.id, name: p.name, role: "AE", call: nn.call, backed: nn.backed, truth: nn.truth,
           pace: run ? { meetings: run.meetingsThisWeek, goal: run.weeklyGoal } : null,
-          needs: commitGap[0] ? `${commitGap[0].name}: Commit with no buyer-confirmed close plan` : stuck.length ? `${stuck.length} deal${stuck.length === 1 ? "" : "s"} stuck at \u201c${journey[closePlan - 1]!.label}\u201d` : nn.openCount === 0 && !nn.won ? "No deals this quarter" : nn.call === nn.won && nn.openCount ? `${nn.openCount} open, nothing in Commit yet` : "On track" });
+          needs: commitGap[0] ? `${commitGap[0].name}: Commit with no buyer-confirmed close plan` : stuck.length ? `${stuck.length} deal${stuck.length === 1 ? "" : "s"} stuck at \u201c${journey[closePlan - 1]!.label}\u201d` : nn.openCount === 0 && !nn.won ? "No deals this quarter" : nn.call === nn.won && nn.openCount ? `${nn.openCount} open, nothing in Commit yet` : "On track",
+          tag: commitGap[0] ? "Close plan" : stuck.length ? "Stuck deals" : nn.openCount === 0 && !nn.won ? "No deals" : nn.call === nn.won && nn.openCount ? "Nothing in Commit" : "On track" });
       }
       const others = [];
       for (const p of people.filter((x) => x.role === "se")) {
@@ -126,7 +128,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         `SELECT p.id, d.name AS deal, u.name AS owner, max(l.discount_pct) AS pct FROM proposals p JOIN deals d ON d.id = p.deal_id JOIN users u ON u.id = d.owner_id
          JOIN proposal_lines l ON l.proposal_id = p.id WHERE p.discount_approved_by IS NULL AND d.owner_id = ANY($1::uuid[]) AND NOT d.is_closed
          GROUP BY p.id, d.name, u.name HAVING max(l.discount_pct) > $2`, [ids, limit])).rows
-        .map((a) => ({ proposalId: a.id, title: `Discount: ${a.owner} \u00b7 ${a.deal}`, why: `${Number(a.pct)}% off, over the ${limit}% limit.` }));
+        .map((a) => ({ proposalId: a.id, deal: a.deal, owner: a.owner, pct: Number(a.pct), title: `Discount: ${a.owner} \u00b7 ${a.deal}`, why: `${Number(a.pct)}% off, over the ${limit}% limit.` }));
 
       const renewals = (await db.query<{ arr: string | null; n: string }>("SELECT sum(arr) AS arr, count(*) AS n FROM customer_profiles WHERE renewal_date < $1", [new Date(at.getTime() + 90 * DAY)])).rows[0]!;
       const seOpen = Number((await db.query<{ n: string }>("SELECT count(*) AS n FROM se_requests WHERE status <> 'done'")).rows[0]!.n);
@@ -148,15 +150,21 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         biggest = deals.filter((d) => !d.isClosed).sort((a, b) => b.amount - a.amount).slice(0, 5).map((d) => ({
           id: d.id, name: d.name, owner: people.find((p) => p.id === d.ownerId)?.name ?? "", amount: d.amount, truth: d.truth, gate: journey[Math.min(journey.length, d.gate) - 1]!.label }));
       }
+      // What this leader already asked: still open, or answered in the last week. After that it can come up again.
+      const asked = new Map((await db.query<{ deal_id: string; owner_id: string; due: string; kept: boolean; answer: string | null }>(
+        `SELECT DISTINCT ON (deal_id, owner_id) deal_id, owner_id, due::text AS due, kept_at IS NOT NULL AS kept, answer FROM promises
+         WHERE created_by = app_user_id() AND with_id = app_user_id() AND owner_id <> app_user_id() AND deal_id IS NOT NULL AND dropped_at IS NULL AND (kept_at IS NULL OR kept_at > $1::timestamptz - interval '7 days')
+         ORDER BY deal_id, owner_id, created_at DESC`, [at])).rows.map((r) => [`${r.deal_id}|${r.owner_id}`, { due: r.due, kept: r.kept, answer: r.answer }]));
+      const coach = coaching(deals, people, journey, me.id).map((c) => ({ ...c, asked: asked.get(`${c.dealId}|${c.repId}`) ?? null }));
       const g = gates(deals, journey);
       const worst = [...g].sort((a, b) => b.amount - a.amount)[0];
       return {
-        me: { name: me.name, role: me.role }, scope: company ? "company" : "team", period: req.query.period === "next" ? "next" : "q",
+        me: { id: me.id, name: me.name, role: me.role }, scope: company ? "company" : "team", period: req.query.period === "next" ? "next" : "q",
         quarter: { label: `Q${q.quarter} FY${String(q.fiscalYear).slice(-2)}`, daysLeft, start: q.start, end: q.end },
         headline: n.call || n.backed ? `The ${company ? "company\u2019s" : "team\u2019s"} call is ${money(n.call)}. The evidence backs ${money(n.backed)}.` : `No deals close in this quarter yet.`,
         number: { quota, ...n, gap: n.call - n.backed },
         gates: g, pattern: worst && worst.count ? { gate: worst.name, count: worst.count, amount: worst.amount } : null,
-        coach: coaching(deals, people, journey), reps, others, approvals,
+        coach, reps, others, approvals,
         beyond: { seOpen, renewalsArr: Number(renewals.arr ?? 0), renewalsN: Number(renewals.n), expansionHanded: handed },
         teams, biggest,
       };

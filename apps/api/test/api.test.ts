@@ -855,6 +855,30 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
     expect((await app.inject({ url: "/home/org", headers: await as("rep1") })).statusCode).toBe(403);
   });
 
+  it("a leader asks a rep from Today, and the rep's answer comes back", async () => {
+    const mgr = await as("mgr1"), rep = await as("rep1"), deal = s.deals.rep1, due = "2027-01-08";
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const was = (await admin.query("SELECT rep_category, close_date::text AS close_date, amount FROM deals WHERE id = $1", [deal])).rows[0];
+    await admin.query("UPDATE deals SET rep_category = 'commit', close_date = $2, amount = 990000 WHERE id = $1", [deal, "2027-01-20"]);
+    const org = async () => (await app.inject({ url: "/home/org", headers: mgr })).json();
+    const mine = async () => (await org()).coach.find((c: { dealId: string }) => c.dealId === deal);
+    const c = await mine();
+    expect(c).toMatchObject({ repId: s.users.rep1, asked: null });
+    expect((await org()).gates.flatMap((g: { deals: { id: string }[] }) => g.deals.map((d) => d.id))).toContain(deal);
+    const id = (await app.inject({ method: "POST", url: "/promises", headers: mgr, payload: { ownerId: c.repId, dealId: deal, withId: s.users.mgr1, text: c.task, due } })).json().id;
+    expect((await mine()).asked).toEqual({ due, kept: false, answer: null });
+    const theirs = (await app.inject({ url: "/promises/mine", headers: rep })).json().find((p: { id: string }) => p.id === id);
+    expect(theirs).toMatchObject({ mine: true, askedBy: "mgr1", answer: null });
+    const change = (payload: object) => app.inject({ method: "POST", url: `/promises/${id}`, headers: rep, payload });
+    expect((await change({ answer: "Marcus signs" })).statusCode).toBe(400);                // an answer closes it
+    expect((await change({ kept: true, answer: "Marcus signs, then legal" })).statusCode).toBe(200);
+    expect((await mine()).asked).toEqual({ due, kept: true, answer: "Marcus signs, then legal" });
+    await admin.query("DELETE FROM promises WHERE id = $1", [id]);
+    await admin.query("UPDATE deals SET rep_category = $2, close_date = $3, amount = $4 WHERE id = $1", [deal, was.rep_category, was.close_date, was.amount]);
+    await admin.end();
+  });
+
   it("the cockpit shows account truth, the thesis, gaps and white space, only to people who can see the account", async () => {
     const c = (await app.inject({ url: `/accounts/${acct}/cockpit`, headers: await as("rep1") })).json();
     expect(c.cockpit.truth).toBeGreaterThanOrEqual(0);
