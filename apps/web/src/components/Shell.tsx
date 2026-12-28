@@ -4,53 +4,72 @@ import { api } from "../api";
 import logo from "../../../../packages/brand/selverity-white.svg";
 import { UpdateBanner } from "./UpdateBanner";
 import { Bell } from "./Bell";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import type { Me } from "../api";
 import { Avatar, Icon } from "./ui";
 
-type Item = { to: string; label: string; icon: string; soon?: boolean; roles?: Me["role"][]; feature?: string; /** Needs Vibe access, which no role includes. */ vibe?: boolean };
-const SELL: Item[] = [
-  { to: "/", label: "Ask", icon: "spark" },
-  { to: "/today", label: "Today", icon: "today", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin"] },
+type Item = { to: string; label: string; icon: string; roles?: Me["role"][]; feature?: string; /** Needs Vibe access, which no role includes. */ vibe?: boolean };
+const LEADERS: Me["role"][] = ["manager", "vp", "cro", "revops", "admin"];
+/** The four screens the work happens on. Solutions engineers and customer success get their workbench as Today. */
+const MAIN: Item[] = [
+  { to: "/today", label: "Today", icon: "today" },
   { to: "/accounts", label: "Accounts", icon: "accounts" },
-  { to: "/customers", label: "Customers", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"], feature: "csm_workbench" },
   { to: "/deals", label: "Deals", icon: "deals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"] },
   { to: "/forecast", label: "Forecast", icon: "forecast", roles: ["rep", "manager", "vp", "cro", "revops", "admin"], feature: "forecast" },
-  { to: "/proposals", label: "Proposals", icon: "proposals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"], feature: "proposals" },
-  { to: "/se", label: "SE Workbench", icon: "spark", roles: ["se", "manager", "vp", "cro", "revops", "admin"], feature: "se_workbench" },
-  { to: "/csm", label: "CSM Workbench", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"], feature: "csm_workbench" },
-  { to: "/settings/capture", label: "Capture", icon: "upload" },
-  { to: "/knowledge", label: "Knowledge", icon: "knowledge", soon: true },
 ];
-const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Customer success", vp: "VP", cro: "Chief Revenue Officer", cco: "Chief Customer Officer", revops: "RevOps" };
-const LEAD: Item[] = [
-  { to: "/team-forecast", label: "Team forecast", icon: "team", roles: ["manager", "vp", "cro", "revops", "admin"], feature: "forecast" },
-  { to: "/team-pace", label: "Team pace", icon: "forecast", roles: ["manager", "vp", "cro", "revops", "admin"] },
-  { to: "/customer-health", label: "Customer health", icon: "today", roles: ["cco", "vp", "cro", "revops", "admin"], feature: "csm_workbench" },
-  { to: "/coaching", label: "Weekly review", icon: "coaching", roles: ["manager", "vp", "cro", "cco", "revops", "admin"] },
-  { to: "/vibe", label: "Vibe", icon: "spark", feature: "claude_builder", vibe: true },
-  { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
-  { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
-  { to: "/admin/journey", label: "Buyer journey", icon: "forecast", vibe: true },
+/** Everything else, one click away. */
+const MORE: Item[] = [
+  { to: "/coaching", label: "Weekly review", icon: "coaching", roles: [...LEADERS, "cco"] },
+  { to: "/team-pace", label: "Team pace", icon: "forecast", roles: LEADERS },
+  { to: "/proposals", label: "Proposals", icon: "proposals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"], feature: "proposals" },
+  { to: "/customers", label: "Customers", icon: "users", roles: ["csm", "manager", "vp", "cro", "cco", "revops", "admin"], feature: "csm_workbench" },
+  { to: "/customer-health", label: "Customer health", icon: "today", roles: ["vp", "cro", "revops", "admin"], feature: "csm_workbench" },
+  { to: "/se", label: "SE Workbench", icon: "spark", roles: LEADERS, feature: "se_workbench" },
+  { to: "/csm", label: "CSM Workbench", icon: "users", roles: [...LEADERS, "cco"], feature: "csm_workbench" },
+];
+const SETTINGS: Item[] = [
+  { to: "/settings/capture", label: "Capture", icon: "upload" },
+  { to: "/settings/notifications", label: "Notifications", icon: "bell" },
   { to: "/what-we-sell", label: "What you sell", icon: "deals", roles: ["admin", "revops"] },
+  { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
+  { to: "/admin/integrations", label: "CRM connection", icon: "upload", roles: ["admin", "revops"], feature: "crm_sync" },
+  { to: "/admin/journey", label: "Buyer journey", icon: "forecast", vibe: true },
+  { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
   { to: "/admin/verticals", label: "Vertical Studio", icon: "accounts", roles: ["admin", "revops"] },
   { to: "/admin/branding", label: "Proposal branding", icon: "proposals", roles: ["admin"] },
-  { to: "/admin/integrations", label: "CRM connection", icon: "upload", roles: ["admin", "revops"], feature: "crm_sync" },
+  { to: "/vibe", label: "Vibe", icon: "spark", feature: "claude_builder", vibe: true },
 ];
+const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Customer success", vp: "VP", cro: "Chief Revenue Officer", cco: "Chief Customer Officer", revops: "RevOps" };
+/** Screens that belong to one of the four, so the menu shows where you are. */
+const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/forecast": /^\/(team-)?forecast/ };
+
+/** Ask from any screen. The deal or account that's open goes along, so "who signs?" is about that one. */
+function AskBar() {
+  const nav = useNavigate(), { pathname } = useLocation();
+  const [text, setText] = useState("");
+  const deal = /^\/deals\/([0-9a-f-]{36})$/.exec(pathname)?.[1], account = /^\/accounts\/([0-9a-f-]{36})/.exec(pathname)?.[1];
+  return (
+    <form className="topask" role="search" onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return nav("/ask"); nav("/ask", { state: { prompt: text.trim(), ...(deal ? { subject: { dealId: deal } } : account ? { subject: { accountId: account } } : {}) } }); setText(""); }}>
+      <Icon name="spark" size={16} />
+      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} aria-label="Ask Selverity" placeholder={deal ? "Ask about this deal, or say what the buyer told you" : "Ask about a deal, or tell me what a buyer said"} />
+      <button className="btn" aria-label="Ask">Ask</button>
+    </form>
+  );
+}
 
 /** The app frame from the design: dark menu on the left, content on the right. Stacks on a phone. */
 export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => void; children: ReactNode }) {
   // Changes waiting for this person to publish, shown beside Vibe in the menu.
   const decides = me.vibe_access && (!me.features || me.features.includes("claude_builder"));
   const waiting = useQuery({ queryKey: ["vibe", "waiting"], queryFn: () => api<{ count: number }>("/vibe/waiting"), enabled: decides, refetchInterval: 60_000 }).data?.count ?? 0;
+  const { pathname } = useLocation();
   const link = (i: Item) => (
-    <NavLink key={i.to} to={i.to} end={i.to === "/"} className={({ isActive }) => (isActive ? "active" : undefined)}>
-      <Icon name={i.icon} />{i.label}{i.soon && <span className="soon-tag">Soon</span>}{i.to === "/vibe" && waiting > 0 && <span className="navcount" aria-label={`${waiting} waiting for you`}>{waiting}</span>}
+    <NavLink key={i.to} to={i.to === "/forecast" && LEADERS.includes(me.role) ? "/team-forecast" : i.to} className={({ isActive }) => (isActive || PART_OF[i.to]?.test(pathname) ? "active" : undefined)}>
+      <Icon name={i.icon} />{i.label}{i.to === "/vibe" && waiting > 0 && <span className="navcount" aria-label={`${waiting} waiting for you`}>{waiting}</span>}
     </NavLink>
   );
   // A menu item shows when the role may use it and the customer's plan includes its feature.
   const shows = (i: Item) => (!i.roles || i.roles.includes(me.role)) && (!i.vibe || me.vibe_access) && (!i.feature || !me.features || me.features.includes(i.feature));
-  const lead = LEAD.filter(shows);
   const qc = useQueryClient();
   const [rebuild, setRebuild] = useState<"idle" | "busy" | "done" | "error">("idle");
   const rebuildDemo = async () => {
@@ -59,8 +78,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
     catch { setRebuild("error"); }
   };
   // Ask is prompt-only: the menu steps aside there and comes back with one click.
-  const { pathname } = useLocation();
-  const asking = pathname === "/";
+  const asking = pathname === "/ask";
   const [menu, setMenu] = useState(false);
   useEffect(() => { setMenu(false); }, [pathname]);
   return (
@@ -74,9 +92,16 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
       )}
       {(!asking || menu) && <nav className="nav" id="main-menu" aria-label="Main">
         {!asking && <div className="logohead"><img className="logo" src={logo} alt="Selverity" /><Bell /></div>}
-        {SELL.filter(shows).map(link)}
-        {lead.length > 0 && <div className="section">Leadership</div>}
-        {lead.map(link)}
+        {MAIN.filter(shows).map(link)}
+        {([["More", MORE], ["Settings", SETTINGS]] as const).map(([name, items]) => {
+          const mine = items.filter(shows);
+          return mine.length > 0 && (
+            <details key={name} className="navgroup" open={mine.some((i) => pathname.startsWith(i.to)) || undefined}>
+              <summary>{name}{name === "Settings" && waiting > 0 && <span className="navcount" aria-label={`${waiting} waiting for you`}>{waiting}</span>}</summary>
+              {mine.map(link)}
+            </details>
+          );
+        })}
         {me.demo?.canRebuild && (
           <button className="rebuild" disabled={rebuild === "busy"} onClick={rebuildDemo}>
             {rebuild === "busy" ? "Rebuilding demo…" : rebuild === "done" ? "Demo rebuilt for today" : "Rebuild demo for today"}
@@ -85,12 +110,12 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
         <div className="me">
           <Avatar name={me.name} size={34} />
           <div><div className="who">{me.name}</div><div className="role">{ROLE_NAMES[me.role] ?? me.role}</div></div>
-          <NavLink to="/settings/notifications" aria-label="Notification settings" title="Notification settings" className="mebtn"><Icon name="bell" /></NavLink>
           <button onClick={onSignOut} aria-label="Sign out" title="Sign out"><Icon name="signout" /></button>
         </div>
       </nav>}
       <main>
         <UpdateBanner />
+        {!asking && <AskBar />}
         {me.demo?.outdated && rebuild !== "done" && (
           <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", background: "#fffbeb", borderColor: "#fde68a" }}>
             <div style={{ flex: "1 1 360px" }}><b>This demo was built before the latest features, so some screens are empty.</b>

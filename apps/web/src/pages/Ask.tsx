@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { replyFits, replyInWords } from "@verity/core";
 import { api, STATUS_LABELS } from "../api";
@@ -76,6 +76,15 @@ export function Ask() {
     setText("");
     ask.mutate({ id, prompt, subject, before });
   };
+  // A question typed on another screen arrives here with the deal or account that was open.
+  const { state } = useLocation(), nav = useNavigate(), took = useRef<unknown>(null);
+  useEffect(() => {
+    const s = state as { prompt?: string; subject?: Subject } | null;
+    if (!s?.prompt || took.current === s) return;
+    took.current = s;
+    nav("/ask", { replace: true, state: null });
+    send(s.prompt, s.subject);
+  });
   // Bring the newest prompt to the top, so its answer and panels read downward from there.
   const count = turns.length, answered = !!turns.at(-1)?.answer;
   useEffect(() => { if (count) last.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }, [count, answered]);

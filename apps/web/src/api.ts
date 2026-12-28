@@ -1,4 +1,4 @@
-import type { Against, AheadStep, Backed, BetLabel, BetStage, GuideStep, Intent, Motion, OutreachKey, ProposalFacts, ResolvedSection } from "@verity/core";
+import type { Against, AheadStep, Backed, BetLabel, BetStage, ConfirmedRevenue, GuideStep, Intent, Motion, OutreachKey, ProposalFacts, ResolvedSection } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
 /** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
@@ -112,6 +112,7 @@ export const PROPOSAL_SECTIONS: [string, string][] = [
   ["financialImpact", "Financial impact (ROI)"], ["solution", "Solution and capabilities"], ["entryAndExit", "Entry POV and exit"], ["mutualActionPlan", "Mutual action plan"],
 ];
 
+export type ConfirmedHome = ConfirmedRevenue & { scope: "mine" | "team" };
 export interface TodayAction { kind: string; context: string; title: string; detail: string; link: string; button: string; value: number; why: string;
   worth: number; atStake: number; dealId: string | null; questionKey: string | null; ask: string | null; done: MoveOutcome | null }
 export type MoveOutcome = "answered" | "not_yet" | "new_risk";

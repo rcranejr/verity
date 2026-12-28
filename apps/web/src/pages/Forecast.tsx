@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, CATEGORY_LABELS, money, moneyK, type Category, type CurrentForecast, type Numbers, type Submission } from "../api";
+import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
+import { ForecastTabs } from "../components/ForecastTabs";
 import { Bar, Icon, Pill, Skeleton, scoreColor } from "../components/ui";
 
 const ROWS = [
@@ -14,7 +16,7 @@ const CHECKPOINTS = [1, 4, 8];
 const num = (v: string) => Number(v.replace(/[^0-9.]/g, "")) || 0;
 const subNums = (s: Submission): Numbers => ({ worst: s.worst_case, commit: s.commit_amount, best: s.best_case });
 
-export function Forecast() {
+export function Forecast({ leads }: { leads: boolean }) {
   const qc = useQueryClient();
   const f = useQuery({ queryKey: ["forecast"], queryFn: () => api<CurrentForecast>("/forecast/current") });
   const subs = useQuery({ queryKey: ["forecast-subs"], queryFn: () => api<Submission[]>("/forecast/submissions") });
@@ -76,7 +78,10 @@ export function Forecast() {
           <h1>My forecast</h1>
           {d.rollsUpTo && <div className="note" style={{ marginTop: 4 }}>Rolls up to {d.rollsUpTo}'s team forecast</div>}
         </div>
+        {leads && <ForecastTabs />}
       </div>
+
+      <ConfirmedRevenue />
 
       <div className="grid3">
         {CHECKPOINTS.map((w) => {

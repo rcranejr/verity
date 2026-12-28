@@ -2,11 +2,11 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, moneyK, type DealsHome } from "../api";
+import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
 import { Skeleton } from "../components/ui";
 
 type View = "board" | "map" | "list";
 const CAT: Record<string, [string, string, string]> = { commit: ["Commit", "#EEF3F9", "#0F2A4A"], best_case: ["Best case", "#FEF3C7", "#92400E"], pipeline: ["Pipeline", "#F1F5F9", "#64748B"], omit: ["Omit", "#F1F5F9", "#94A3B8"] };
-const BAR: Record<string, string> = { commit: "#afce53", best_case: "#F59E0B", pipeline: "#7FA1C9" };
 const truthColor = (t: number) => (t >= 65 ? "#0D9488" : t >= 40 ? "#0F2A4A" : "#D97706");
 const TONE = { green: "#afce53", accent: "#7FA1C9", red: "#F87171" };
 
@@ -23,7 +23,6 @@ export function Deals() {
   if (q.isLoading) return <><Skeleton height={120} /><Skeleton height={420} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;
   const h = q.data;
-  const max = Math.max(...h.cats.map((c) => c.call), 1);
   const maxAmt = Math.max(...h.deals.map((d) => d.amount), 1);
   // A flag on most cards says nothing, so "New" shows only while new deals are the exception.
   const newIsRare = h.deals.filter((d) => d.isNew).length <= h.deals.length / 3;
@@ -38,32 +37,14 @@ export function Deals() {
     <>
       <div className="page-head"><div>
         <div className="crumb">Deals · your pipeline</div>
-        <h1>{h.headline}</h1>
+        <h1>{moneyK(h.total)} open across {h.deals.length} deal{h.deals.length === 1 ? "" : "s"}</h1>
       </div>
         <div className="seg" role="tablist" aria-label="Which deals">{([["mine", "My deals"], ["quarter", "Closing this quarter"], ...(h.isLead ? [["team", "My team"]] : [])] as [DealsHome["scope"], string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={h.scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
       </div>
 
-      <section className="hero">
-        <div style={{ flex: "1 1 360px", display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="lbl" style={{ color: "#94a3b8" }}>{moneyK(h.total)} open · your call vs. what the buyer backs</div>
-          {h.cats.map((c) => (
-            <div key={c.key} style={{ display: "grid", gridTemplateColumns: "84px minmax(0, 1fr) 130px", gap: 10, alignItems: "center", fontSize: 13 }}>
-              <span style={{ color: "#cbd5e1" }}>{CAT[c.key]![0]}</span>
-              <div style={{ position: "relative", height: 18, background: "#1e4976", borderRadius: 6, overflow: "hidden" }}>
-                <div style={{ position: "absolute", inset: "0 auto 0 0", width: `${(c.call / max) * 100}%`, background: "#2e5a8e" }} />
-                <div style={{ position: "absolute", inset: "0 auto 0 0", width: `${(c.backed / max) * 100}%`, background: BAR[c.key] }} />
-              </div>
-              <span><b>{moneyK(c.backed)}</b> <span style={{ color: "#94a3b8" }}>of {moneyK(c.call)}</span></span>
-            </div>
-          ))}
-          <div style={{ fontSize: 12, color: "#94a3b8" }}>Bright: backed by the buyer's words or actions. Grey: your call only.</div>
-        </div>
-        <div style={{ flex: "1 1 340px", display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 18 }}>
-          <div><div className="big" style={{ color: "#c6de80" }}>{h.counts.moved}</div><div className="hero-sub">moved forward this week</div></div>
-          <div><div className="big" style={{ color: "#FCA5A5" }}>{h.counts.slipping}</div><div className="hero-sub">could slip this quarter</div></div>
-          <div><div className="big" style={{ color: "#FDE68A" }}>{h.counts.stuck}</div><div className="hero-sub">stuck in a stage 30+ days</div></div>
-        </div>
-      </section>
+      <ConfirmedRevenue scope={h.scope === "team" ? "team" : "mine"}>
+        <div style={{ fontSize: 13, color: "#94a3b8" }}>{h.counts.moved} moved forward this week, {h.counts.slipping} could slip this quarter, {h.counts.stuck} stuck for 30 days or more.</div>
+      </ConfirmedRevenue>
 
       {h.pattern && (
         <div className="tile accent" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>

@@ -69,10 +69,11 @@ function SignedInApp() {
   return (
     <Shell me={me.data} onSignOut={signOut}>
       <Routes>
-        <Route path="/" element={<Ask />} />
+        <Route path="/" element={<Navigate to="/today" replace />} />
+        <Route path="/ask" element={<Ask />} />
         <Route path="/deals" element={<Deals />} />
         <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
-        <Route path="/forecast" element={<Forecast />} />
+        <Route path="/forecast" element={<Forecast leads={["manager", "vp", "cro", "revops", "admin"].includes(me.data.role)} />} />
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
         <Route path="/what-we-sell" element={<SellProfiles />} />
