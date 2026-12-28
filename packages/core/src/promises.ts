@@ -8,10 +8,11 @@ export function promiseState(p: { due: string; keptOn: string | null }, today: s
   return p.due < today ? "late" : p.due === today ? "due" : "open";
 }
 
-/** How someone is doing on their word: of the promises that came due, how many were kept on time. */
-export function keptRecord(list: { due: string; keptOn: string | null }[], today: string): { kept: number; due: number } {
-  const states = list.map((p) => promiseState(p, today)).filter((s) => s !== "open" && s !== "due");
-  return { kept: states.filter((s) => s === "kept").length, due: states.length };
+/** How the promises stand, in words: "2 kept on time, 1 late, 1 still open". Every promise counts once, so marking one done always changes the line. */
+export function promiseTally(list: { due: string; keptOn: string | null }[], today: string): string {
+  const states = list.map((p) => promiseState(p, today)), n = (...s: PromiseState[]) => states.filter((x) => s.includes(x)).length;
+  return ([[n("kept"), "kept on time"], [n("kept_late"), "kept late"], [n("late"), "late"], [n("open", "due"), "still open"]] as const)
+    .filter(([c]) => c > 0).map(([c, label]) => `${c} ${label}`).join(", ");
 }
 
 /** The Friday of this week, or of next week from Friday on. The usual due date for a promise made in a Monday review. */
