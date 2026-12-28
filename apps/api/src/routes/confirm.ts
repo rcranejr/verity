@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import type pg from "pg";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
-import { agreesToAll, buyerEmailProblem, domainOfEmail, domainOfWebsite, emailLines, forBuyer, FREE_MAIL, QUESTION_KEYS } from "@verity/core";
+import { agreedPoint, agreesToAll, BUYER_QUESTIONS, buyerEmailProblem, domainOfEmail, domainOfWebsite, emailLines, forBuyer, forTheBuyer, FREE_MAIL, QUESTION_KEYS, type QuestionKey } from "@verity/core";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { emailBuyer, type NotifyDeps } from "../notify.js";
@@ -17,7 +17,7 @@ const sendBody = z.object({
   intro: z.string().trim().max(1000).optional().nullable(),
   /** Selverity emails the link to the buyer, so one tap from their inbox counts. */
   emailIt: z.boolean().default(false),
-  items: z.array(z.object({ questionKey: qk.nullable(), askId: uuid.optional().nullable(), statement: z.string().trim().min(3).max(500) }).refine((i) => i.questionKey || i.askId)).min(1).max(10),
+  items: z.array(z.object({ questionKey: qk.nullable(), askId: uuid.optional().nullable(), kind: z.enum(["claim", "agreed", "question"]).default("claim"), statement: z.string().trim().min(3).max(500) }).refine((i) => i.questionKey || i.askId)).min(1).max(16).refine((x) => x.some((i) => i.kind !== "agreed"), "Ask them at least one thing"),
 });
 const answerBody = z.object({
   answers: z.array(z.object({ id: uuid, answer: z.enum(["confirmed", "corrected"]), correction: z.string().max(1000).optional().nullable() })).max(20),
@@ -25,6 +25,16 @@ const answerBody = z.object({
   /** From the emailed link, or from the code sent to the buyer. */
   key: token.optional().nullable(),
 });
+const passBody = z.object({
+  name: z.string().trim().min(1).max(120), title: z.string().trim().max(120).optional().nullable(), email: z.string().trim().email().max(200), key: token,
+});
+const PASS_PROBLEMS: Record<string, string> = {
+  not_checked: "Send your own answers first, so we know this is coming from you.",
+  other_company: "Use a work address at your own company.",
+  same_person: "That's your own address. Add a colleague's.",
+  already_sent: "They already have it.",
+  too_many: "This has been passed on five times. Ask for a new link to share it further.",
+};
 const codeBody = z.object({ code: z.string().trim().regex(/^\d{6}$/) });
 
 const cut = (s: string) => (s.length <= 500 ? s : `${s.slice(0, 497)}...`);
@@ -62,6 +72,15 @@ export async function confirmDraft(db: Db, dealId: string): Promise<{ questionKe
     ...asks.map((k) => ({ questionKey: null, askId: k.id, statement: cut(forBuyer(k.answer_text)) }))].slice(0, 10);
 }
 
+/** What the buyer already agreed to, to set the scene on their page, and what nobody has heard yet, as questions they can answer. */
+export async function agreedAndOpen(db: Db, dealId: string) {
+  const rows = (await db.query<{ question_key: string; status: string; quote: string | null; summary: string; speaker: string | null }>(
+    `SELECT DISTINCT ON (question_key) question_key, status, quote, summary, speaker FROM evidence WHERE deal_id = $1 ORDER BY question_key, occurred_at DESC, created_at DESC`, [dealId])).rows;
+  const agreed = rows.filter((x) => x.status === "verified" && forTheBuyer(x.question_key)).map((x) => ({ questionKey: x.question_key, statement: cut(agreedPoint(x)), by: x.speaker?.replace(/\s*\([^)]*\)$/, "") ?? null }));
+  const open = (Object.entries(BUYER_QUESTIONS) as [QuestionKey, string][]).filter(([k]) => !rows.some((x) => x.question_key === k)).map(([questionKey, statement]) => ({ questionKey, statement }));
+  return { agreed, open };
+}
+
 /** Our own email domains: nobody at one can stand for a buyer. */
 export async function ourDomains(db: Db): Promise<string[]> {
   return [...new Set((await db.query<{ email: string }>("SELECT email FROM users WHERE NOT is_system")).rows
@@ -89,7 +108,7 @@ export async function confirmFromReply(db: Db, msg: { subject: string; from: str
     `SELECT id, token, mail_key FROM confirm_requests WHERE created_by = app_user_id() AND lower(buyer_email) = lower($1) AND emailed_at <= $2
        AND completed_at IS NULL AND expires_at > now() ORDER BY emailed_at DESC LIMIT 1`, [msg.from, msg.at])).rows[0];
   if (!r) return 0;
-  const items = (await db.query<{ id: string }>("SELECT id FROM confirm_items WHERE request_id = $1 AND answer IS NULL", [r.id])).rows;
+  const items = (await db.query<{ id: string }>("SELECT id FROM confirm_items WHERE request_id = $1 AND answer IS NULL AND kind = 'claim'", [r.id])).rows;
   const done = (await db.query("SELECT confirm_answer($1, $2::jsonb, NULL, $3) AS r", [r.token, JSON.stringify(items.map((i) => ({ id: i.id, answer: "confirmed" }))), r.mail_key])).rows[0]?.r;
   return done?.confirmed ?? 0;
 }
@@ -102,10 +121,10 @@ export const confirmRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =
       const deal = (await db.query<{ id: string; owner_id: string }>("SELECT id, owner_id FROM deals WHERE id = $1", [req.params.id])).rows[0];
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
       const reqs = (await db.query<{ id: string; token: string; buyer_name: string; buyer_title: string | null; created_at: Date; opened_at: Date | null;
-        completed_at: Date | null; expired: boolean; buyer_note: string | null; created_by: string; buyer_email: string | null; emailed_at: Date | null; checked_at: Date | null }>(
-        "SELECT *, expires_at <= now() AS expired FROM confirm_requests WHERE deal_id = $1 ORDER BY created_at DESC LIMIT 10", [deal.id])).rows;
-      const items = reqs.length ? (await db.query<{ request_id: string; question_key: string | null; statement: string; answer: string | null; correction: string | null }>(
-        "SELECT request_id, question_key, statement, answer, correction FROM confirm_items WHERE request_id = ANY($1::uuid[]) ORDER BY position", [reqs.map((r) => r.id)])).rows : [];
+        completed_at: Date | null; expired: boolean; buyer_note: string | null; created_by: string; buyer_email: string | null; emailed_at: Date | null; checked_at: Date | null; passed_from: string | null }>(
+        "SELECT r.*, r.expires_at <= now() AS expired, p.buyer_name AS passed_from FROM confirm_requests r LEFT JOIN confirm_requests p ON p.id = r.passed_by WHERE r.deal_id = $1 ORDER BY r.created_at DESC LIMIT 10", [deal.id])).rows;
+      const items = reqs.length ? (await db.query<{ request_id: string; question_key: string | null; statement: string; kind: string; answer: string | null; correction: string | null }>(
+        "SELECT request_id, question_key, statement, kind, answer, correction FROM confirm_items WHERE request_id = ANY($1::uuid[]) ORDER BY position", [reqs.map((r) => r.id)])).rows : [];
       const mine = deal.owner_id === req.ctx.userId;
       const people = mine ? (await db.query<{ name: string; title: string | null; email: string | null }>(
         `SELECT s.name, s.title, s.email FROM plan_stakeholders s JOIN account_plans p ON p.id = s.plan_id JOIN deals d ON d.account_id = p.account_id WHERE d.id = $1 ORDER BY s.name`, [deal.id])).rows : [];
@@ -114,13 +133,14 @@ export const confirmRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =
         // Without email, nobody can show the answers came from the buyer, so they stay "To confirm".
         canCheck: !!notify?.email,
         draft: mine ? await confirmDraft(db, deal.id) : [],
+        ...(mine ? await agreedAndOpen(db, deal.id) : { agreed: [], open: [] }),
         requests: reqs.map((r) => ({
           id: r.id, buyerName: r.buyer_name, buyerTitle: r.buyer_title, createdAt: r.created_at, openedAt: r.opened_at, completedAt: r.completed_at,
-          email: r.buyer_email, emailedAt: r.emailed_at, checked: !!r.checked_at,
+          email: r.buyer_email, emailedAt: r.emailed_at, checked: !!r.checked_at, passedFrom: r.passed_from,
           expired: r.expired, note: r.buyer_note,
           // Only the sender gets the link back; anyone else who can see the deal sees the answers.
-          link: r.created_by === req.ctx.userId ? `/c/${r.token}` : null,
-          items: items.filter((i) => i.request_id === r.id).map((i) => ({ questionKey: i.question_key, statement: i.statement, answer: i.answer, correction: i.correction })),
+          link: r.created_by === req.ctx.userId && !r.passed_from ? `/c/${r.token}` : null,
+          items: items.filter((i) => i.request_id === r.id).map((i) => ({ questionKey: i.question_key, statement: i.statement, kind: i.kind, answer: i.answer, correction: i.correction })),
         })),
       };
     }),
@@ -143,21 +163,31 @@ export const confirmRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =
         `INSERT INTO confirm_requests (tenant_id, deal_id, buyer_name, buyer_title, buyer_email, intro, created_by, created_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, token, mail_key`,
         [req.ctx.tenantId, deal.id, x.buyerName, x.buyerTitle || null, x.buyerEmail || null, x.intro || null, req.ctx.userId, now()])).rows[0]!;
-      for (const [i, it] of x.items.entries())
-        await db.query("INSERT INTO confirm_items (tenant_id, request_id, position, question_key, statement, ask_id) VALUES ($1,$2,$3,$4,$5,(SELECT k.id FROM account_asks k JOIN deals d ON d.account_id = k.account_id WHERE k.id = $6 AND d.id = $7))",
-          [req.ctx.tenantId, r.id, i, it.questionKey, it.statement, it.askId ?? null, deal.id]);
+      // What was already agreed goes out in the buyer's own words, whatever the form sent, and says who said it when that's someone else.
+      const said = (await agreedAndOpen(db, deal.id)).agreed;
+      for (const [i, it] of x.items.entries()) {
+        const was = it.kind === "agreed" ? said.find((a) => a.questionKey === it.questionKey) : undefined;
+        if (it.kind === "agreed" && !was) continue;
+        await db.query("INSERT INTO confirm_items (tenant_id, request_id, position, question_key, statement, ask_id, kind, agreed_by) VALUES ($1,$2,$3,$4,$5,(SELECT k.id FROM account_asks k JOIN deals d ON d.account_id = k.account_id WHERE k.id = $6 AND d.id = $7),$8,$9)",
+          [req.ctx.tenantId, r.id, i, it.questionKey, was?.statement ?? it.statement, it.askId ?? null, deal.id, it.kind, was?.by && was.by.toLowerCase() !== x.buyerName.toLowerCase() ? was.by.slice(0, 120) : null]);
+      }
       await audit(db, req.ctx, { actorType: "user", action: "confirm.send", entityType: "deal", entityId: deal.id, details: { items: x.items.length, emailed: x.emailIt } });
       let emailed = false, emailProblem: string | null = null;
       if (x.emailIt && x.buyerEmail && notify) {
         const me = (await db.query<{ name: string; email: string }>("SELECT name, email FROM users WHERE id = app_user_id()")).rows[0]!;
         // A reply can only count when Selverity can see it in the rep's own mailbox.
         const reads = !!(await db.query("SELECT 1 FROM capture_connections WHERE user_id = app_user_id() AND provider IN ('google', 'microsoft') AND status = 'connected'")).rowCount;
+        const page = `${notify.publicUrl.replace(/\/$/, "")}/c/${r.token}`;
+        const saved = (await db.query<{ id: string; statement: string; kind: string }>("SELECT id, statement, kind FROM confirm_items WHERE request_id = $1 ORDER BY position", [r.id])).rows;
+        const claims = saved.filter((i) => i.kind === "claim"), questions = saved.filter((i) => i.kind === "question");
         emailProblem = await emailBuyer(notify, {
           to: x.buyerEmail, fromName: me.name, replyTo: me.email, subject: RECAP_SUBJECT,
           lines: [`Hi ${x.buyerName.split(" ")[0]},`, x.intro || "Here's what I took away from our conversation. A quick yes, or a correction in your own words, keeps us working from the same facts.",
-            ...x.items.map((i) => `- ${i.statement}`), ...(reads ? ["You can also reply \"yes\", or tell me what I got wrong."] : []), me.name],
+            // One or two things can be answered from the email itself; more than that reads better on the page.
+            ...claims.map((i) => ({ text: `- ${i.statement}`, links: claims.length <= 2 ? [{ label: "That's right", url: `${page}?i=${i.id}&a=yes#k=${r.mail_key}` }, { label: "Not quite", url: `${page}?i=${i.id}&a=no#k=${r.mail_key}` }] : [] })),
+            ...(questions.length ? [claims.length ? "I'd also like to ask:" : "I'd like to ask:", ...questions.map((i) => `- ${i.statement}`)] : []), ...(reads && !questions.length ? ["You can also reply \"yes\", or tell me what I got wrong."] : []), me.name],
           // After the #, so the key never reaches a server log.
-          button: { label: "Confirm or correct this", url: `${notify.publicUrl.replace(/\/$/, "")}/c/${r.token}#k=${r.mail_key}` },
+          button: { label: questions.length && !claims.length ? "Answer" : "Confirm or correct this", url: `${page}#k=${r.mail_key}` },
         });
         emailed = !emailProblem;
         if (emailed) await db.query("UPDATE confirm_requests SET emailed_at = $2 WHERE id = $1", [r.id, now()]);
@@ -206,6 +236,32 @@ export const publicConfirmRoutes: FastifyPluginAsync<{ pool: pg.Pool; notify?: N
     if (!b.success || !token.safeParse(req.params.token).success) return reply.code(400).send({ error: "Enter the 6-digit code" });
     const key = (await pool.query("SELECT confirm_code_check($1, $2) AS k", [req.params.token, b.data.code])).rows[0]?.k;
     return key ? { key } : reply.code(400).send({ error: "That code isn't right or has expired" });
+  });
+  /** A visit from the buyer's own mailbox. Whoever else holds the link isn't counted. */
+  app.post<{ Params: { token: string } }>("/c/:token/seen", async (req, reply) => {
+    const b = z.object({ key: token }).safeParse(req.body);
+    if (!b.success || !token.safeParse(req.params.token).success) return reply.code(400).send({ error: "Invalid" });
+    await pool.query("SELECT confirm_seen($1, $2)", [req.params.token, b.data.key]);
+    return { ok: true };
+  });
+  /** The buyer passes the page to a colleague, who answers for themselves from their own mailbox. */
+  app.post<{ Params: { token: string } }>("/c/:token/pass", async (req, reply) => {
+    const b = passBody.safeParse(req.body);
+    if (!b.success || !token.safeParse(req.params.token).success) return reply.code(400).send({ error: "Add your colleague's name and work email" });
+    if (!notify?.email) return reply.code(503).send({ error: "This server can't send email" });
+    const x = b.data;
+    const r = (await pool.query("SELECT confirm_pass($1, $2, $3, $4, $5) AS r", [req.params.token, x.key, x.name, x.title ?? "", x.email.toLowerCase()])).rows[0]?.r as
+      { problem?: string; token: string; key: string; from: string; company: string; rep: string; repEmail: string } | null;
+    if (!r) return reply.code(404).send({ error: "This link has expired or isn't valid" });
+    if (r.problem) return reply.code(400).send({ error: PASS_PROBLEMS[r.problem] ?? "That couldn't be sent" });
+    const failed = await emailBuyer(notify, {
+      to: x.email, fromName: r.company, replyTo: r.repEmail, subject: `${r.from} would like you to check this`,
+      lines: [`Hi ${x.name.split(" ")[0]},`, `${r.from} asked us to send you what they agreed with ${r.rep} at ${r.company}. Is it right from where you sit? It takes about a minute, and you can put anything right in your own words.`],
+      button: { label: "See what was agreed", url: `${notify.publicUrl.replace(/\/$/, "")}/c/${r.token}#k=${r.key}` },
+    });
+    await pool.query("SELECT confirm_passed($1, $2, $3)", [r.token, r.key, !failed]);
+    if (failed) { req.log.warn({ failed }, "colleague email not sent"); return reply.code(502).send({ error: "The email couldn't be sent. Try again in a minute." }); }
+    return { ok: true, name: x.name };
   });
   app.post<{ Params: { token: string } }>("/c/:token", async (req, reply) => {
     const b = answerBody.safeParse(req.body);

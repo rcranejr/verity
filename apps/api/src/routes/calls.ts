@@ -1,8 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { assignSides, parseVtt } from "@verity/core";
+import { assignSides, parseVtt, READ_BACK_PREFIX, readBacks } from "@verity/core";
 import { audit, type Db, type RequestContext } from "@verity/db";
 import { draftFollowUpAndUpdates, extractAndStoreEvidence, type AiGateway } from "@verity/ai";
+import { openClaims } from "./confirm.js";
 import type { InContext } from "../app.js";
 
 const MAX_LINES_PER_EXTRACTION = 250;
@@ -41,6 +42,13 @@ export async function importCall(db: Db, ctx: RequestContext, gateway: AiGateway
   }
   await audit(db, ctx, { actorType: "user", action: "call.import", entityType: "call", entityId: callId, details: { dealId: deal.id, source: b.source, lines: lines.length } });
 
+  // What the rep read back and the buyer agreed to. The words are matched by rule, so this works without Claude.
+  const agreed = readBacks(lines, await openClaims(db, deal.id));
+  for (const a of agreed) await db.query(
+    `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, quote, summary, occurred_at, created_by)
+     VALUES ($1,$2,$3,'verified','call',$4,$5,$6,$7,$8,'sync')`,
+    [ctx.tenantId, deal.id, a.claim.questionKey, `call:${callId}@${a.at}`, a.speaker, a.words, `${READ_BACK_PREFIX}${a.claim.statement}`, b.occurredAt]);
+
   let evidenceStored: number | null = null;
   if (gateway) {
     evidenceStored = 0;
@@ -70,7 +78,7 @@ export async function importCall(db: Db, ctx: RequestContext, gateway: AiGateway
   }
   return {
     callId, lines: lines.length, followUpId: followUp?.followUpId ?? null, crmProposals: followUp?.proposals ?? 0, buyerSpeakers: [...new Set(lines.filter((l) => l.side === "buyer").map((l) => l.speaker))],
-    evidenceStored,
+    evidenceStored, readBack: agreed.map((a) => a.claim.statement),
   };
 }
 

@@ -8,6 +8,7 @@ import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney } from "../ontology.js";
+import { intentForDeals } from "../intent.js";
 import { checkGates, loadDealRdf } from "../shacl.js";
 
 /** The deal as RDF data with its provenance. */
@@ -110,7 +111,8 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
           [deal.id, new Date(at.getTime() - 14 * 86_400_000), at])).rows[0]!.n,
       };
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
-      return { deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
+      const intent = (await intentForDeals(db, [deal.id], at)).get(deal.id)!;
+      return { intent, deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
     }),
   );
 
