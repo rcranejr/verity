@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { keptRecord, promiseState } from "@verity/core";
 import { api, moneyK, type ConfirmedHome, type TeamPaceData } from "../api";
 import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
+import { TeamStops } from "../components/Stops";
 import { PromiseForm, PromiseRow, today, type Promised } from "../components/Promises";
 import { Skeleton } from "../components/ui";
 
@@ -40,6 +41,8 @@ export function MondayReview({ meId }: { meId: string }) {
       <ConfirmedRevenue scope="team">
         {conf.data && conf.data.moved.length > 0 && <div style={{ fontSize: 14, color: "#cbd5e1" }}>Since Monday: {conf.data.moved.map((m) => `${m.name} ${m.up ? "joined" : "dropped out"} (${moneyK(m.amount)})`).join(", ")}.</div>}
       </ConfirmedRevenue>
+
+      <TeamStops />
 
       <h2 className="stephead"><span>2</span> What we said last time <em>3 minutes</em></h2>
       <section className="card">
@@ -80,7 +83,7 @@ export function MondayReview({ meId }: { meId: string }) {
         {reps.length === 0 && <div className="card empty">Nobody reports to you yet.</div>}
       </div>
 
-      <div className="note">Need more detail? <Link to="/coaching">Every deal to review</Link>, <Link to="/team-pace">next quarter&rsquo;s pace</Link> or <Link to="/team-forecast">the team forecast</Link>.</div>
+      <div className="note">Need more detail? <Link to="/coaching">Every deal to review</Link>, <Link to="/team-pace">next quarter&rsquo;s pace</Link>, <Link to="/team-forecast">the team forecast</Link> or <Link to="/forecast-check">the forecast check</Link>.</div>
     </>
   );
 }

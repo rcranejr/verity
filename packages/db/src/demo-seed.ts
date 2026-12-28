@@ -619,6 +619,13 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
     // Account personality: CRM company details, a draft vertical, and asks already in flight.
     await seedPersonalityDemo(db, tenantId, now, { jordan, sam, lena, alex });
+    // Two deals whose buyers went quiet, so "when to stop" has something to say.
+    for (const [name, buyers] of [["Sawtooth Haulers", ["cole@sawtooth.example", "renee@sawtooth.example"]], ["Glenwood Farms", ["ivy@glenwood.example", "hank@glenwood.example"]]] as const) {
+      for (const [i, ago] of [27, 24, 19, 13, 6].entries()) {
+        await db.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at, crm_id, from_buyer, buyer) SELECT tenant_id, owner_id, id, 'email', $3, $4, $5, false, $6 FROM deals WHERE tenant_id = $1 AND name = $2",
+          [tenantId, name, "Checking in", daysAgo(ago), `demo-quiet-${name}-${i}`, buyers[i % 2]]);
+      }
+    }
     // The CSM Workbench: Avery's book, with the inputs each customer's pulse is built from.
     await seedCustomerBook(db, tenantId, now, { avery, riley, sam, lena, jordan });
     return { created: true, tenantId };

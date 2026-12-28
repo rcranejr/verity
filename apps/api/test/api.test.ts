@@ -1361,6 +1361,53 @@ describe("buyer confirm", () => {
     expect((await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json().evidence).toContainEqual(expect.objectContaining({ question_key: "competition", status: "claimed", summary: "Only looking at doing nothing" }));
   });
 
+  it("says when to stop, takes the deal out of the moves, and notices when the buyer comes back", async () => {
+    const rep = await as("rep1"), admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const quiet = (await admin.query("INSERT INTO deals (tenant_id, owner_id, name, amount, stage, close_date, rep_category) VALUES ($1,$2,'Quiet Co',70000,'proposal',current_date + 1,'commit') RETURNING id", [s.tenantA, s.users.rep1])).rows[0].id;
+    const act = (days: number, fromBuyer: boolean, who: string) => admin.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, occurred_at, from_buyer, buyer) VALUES ($1,$2,$3,'email',now() - $4 * interval '1 day',$5,$6)", [s.tenantA, s.users.rep1, quiet, days, fromBuyer, who]);
+    for (const [i, d] of [40, 33, 25, 12, 4].entries()) await act(d, false, i % 2 ? "ann@quiet.test" : "bo@quiet.test");
+    const get = async (url: string, headers = rep) => (await app.inject({ url, headers })).json();
+    const stop = (what: string, headers = rep) => app.inject({ method: "POST", url: `/deals/${quiet}/stop`, headers, payload: { do: what } });
+    const inMoves = async () => (await get("/today")).actions.some((a: { dealId?: string }) => a.dealId === quiet);
+    expect((await get("/stops")).ask).toEqual([expect.objectContaining({ id: quiet, advice: "let_go", tries: 5, people: 2 })]);
+    expect((await get(`/deals/${quiet}`)).stop.advice).toBe("let_go");
+    expect(await inMoves()).toBe(false);
+    expect((await stop("let_go", await as("mgr1"))).statusCode).toBe(404);     // the owner's call
+    expect((await stop("keep")).statusCode).toBe(200);
+    expect((await get("/stops")).ask).toEqual([]);
+    expect((await stop("let_go")).statusCode).toBe(200);
+    expect((await stop("let_go")).statusCode).toBe(404);
+    expect(await get("/stops?scope=team", await as("mgr1"))).toMatchObject({ stopped: [expect.objectContaining({ id: quiet })], back: [] });
+    expect((await admin.query("SELECT rep_category, is_closed FROM deals WHERE id = $1", [quiet])).rows[0]).toEqual({ rep_category: "omit", is_closed: false });
+    await admin.query("UPDATE deals SET let_go_at = now() - interval '1 day' WHERE id = $1", [quiet]);
+    await act(0, true, "ann@quiet.test");
+    expect((await get("/stops")).back).toEqual([expect.objectContaining({ id: quiet, what: "ann@quiet.test wrote to you" })]);
+    expect((await stop("pick_up")).statusCode).toBe(200);
+    expect((await get("/stops")).ask).toEqual([]);
+
+    // Closing is recorded once, follows the CRM, and is taken back if the deal reopens.
+    const outcome = async () => (await admin.query("SELECT won, amount::int FROM deal_outcomes WHERE deal_id = $1", [quiet])).rows;
+    await admin.query("UPDATE deals SET is_closed = true, is_won = true WHERE id = $1", [quiet]);
+    expect(await outcome()).toEqual([{ won: true, amount: 70000 }]);
+    await admin.query("UPDATE deals SET amount = 65000 WHERE id = $1", [quiet]);
+    expect(await outcome()).toEqual([{ won: true, amount: 65000 }]);
+    await admin.query("UPDATE deals SET is_closed = false, is_won = false WHERE id = $1", [quiet]);
+    expect(await outcome()).toEqual([]);
+    await admin.query("DELETE FROM deals WHERE id = $1", [quiet]);
+    await admin.end();
+  });
+
+  it("checks how much of the forecast a buyer has confirmed, for leaders", async () => {
+    expect((await app.inject({ url: "/forecast-check", headers: await as("rep1") })).statusCode).toBe(403);
+    const r = (await app.inject({ url: "/forecast-check", headers: await as("mgr1") })).json();
+    const sum = (k: string) => r.list.filter((d: { group: string }) => d.group === k).reduce((a: number, d: { amount: number }) => a + d.amount, 0);
+    for (const k of ["confirmed", "some", "none"]) expect(r.groups[k].amount).toBe(sum(k));
+    expect(r.groups.confirmed.amount + r.groups.some.amount + r.groups.none.amount).toBe(r.total);
+    expect(r.list.every((d: { category: string }) => ["commit", "best_case"].includes(d.category))).toBe(true);
+    expect(r.wins).toMatchObject({ ready: false, needed: 20 });
+  });
+
   it("keeps promises both ways, and lets the buyer mark their own done from their mailbox", async () => {
     const rep = await as("rep1"), mgr = await as("mgr1"), app = mailApp(), deal = s.deals.rep1, due = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
     outbox.length = 0;

@@ -5,6 +5,7 @@ import { projectRunway } from "@verity/core";
 import { api, money, moneyK, type CrmUpdate, type MoveOutcome, type Runway, type TodayAction, type TodayData , type WaitingAsks } from "../api";
 import { Icon, Skeleton } from "../components/ui";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
+import { StopList } from "../components/Stops";
 import { MyPromises } from "../components/Promises";
 import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
 import { TeamMomentum } from "../components/TeamMomentum";
@@ -231,6 +232,7 @@ export function Today({ meId }: { meId: string }) {
       </section>
 
       <MyPromises meId={meId} />
+      <StopList />
 
       <section className="card" id="paperwork">
         <div className="card-head"><h2>Paperwork</h2><span className="note">{paper.length ? "Everything that isn't with a buyer" : "All clear"}</span>

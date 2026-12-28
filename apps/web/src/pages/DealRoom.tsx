@@ -9,6 +9,7 @@ import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/Eviden
 import { aboutQuestion, EvidenceItems } from "../components/EvidenceItems";
 import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
+import { StopCard } from "../components/Stops";
 import { DealPromises } from "../components/Promises";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
 
@@ -69,6 +70,7 @@ export function DealRoom({ me }: { me: Me }) {
         </div>
       </div>
 
+      {!deal.is_closed && <StopCard dealId={deal.id} stop={room.data.stop} letGoAt={deal.let_go_at} canAct={room.data.canAct} />}
       <DealNow room={room.data} />
 
       <div className="dealcards">

@@ -36,6 +36,7 @@ import { Proposals } from "./pages/Proposals";
 import { ProposalPage } from "./pages/Proposal";
 import { BuyerProposal } from "./pages/BuyerProposal";
 import { Capture } from "./pages/Capture";
+import { ForecastCheck } from "./pages/ForecastCheck";
 import { MondayReview } from "./pages/MondayReview";
 import { EvidenceReview } from "./pages/EvidenceReview";
 import { BuyerConfirm } from "./pages/BuyerConfirm";
@@ -101,6 +102,7 @@ function SignedInApp() {
         <Route path="/se" element={<SEWorkbench />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/customers/:id" element={<Customer />} />
+        <Route path="/forecast-check" element={<ForecastCheck />} />
         <Route path="/team-forecast" element={<TeamForecast />} />
         <Route path="/team-pace" element={<TeamPace />} />
         <Route path="/build-block" element={<BuildBlock />} />
