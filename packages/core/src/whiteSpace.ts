@@ -67,3 +67,10 @@ export function nameFromDomain(domain: string): string {
   const label = parts.length > 2 && parts[parts.length - 2]!.length <= 3 && parts[parts.length - 1]!.length === 2 ? parts[parts.length - 3]! : parts[parts.length - 2] ?? domain;
   return label.split("-").filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");
 }
+
+/** Winning a new client and growing one you have are different jobs. */
+export type Motion = "win" | "expand";
+/** Won before, already owns something, or is on the customer list: expand. Otherwise win. */
+export function inferMotion(i: { wonDeals: number; owned: number; isCustomer: boolean }): Motion {
+  return i.wonDeals > 0 || i.owned > 0 || i.isCustomer ? "expand" : "win";
+}

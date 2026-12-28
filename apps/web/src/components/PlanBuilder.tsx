@@ -1,9 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Fit, FitReason, Misfit, Motion, PathStep, SpaceStatus } from "@verity/core";
+import type { Fit, FitReason, Misfit, Motion, SpaceStatus } from "@verity/core";
 import { api, moneyK } from "../api";
-import { Icon, Pill, shortDate } from "./ui";
+import { Icon, Pill } from "./ui";
 
 export interface SpaceCell {
   unit: string; productId: string; product: string; status: SpaceStatus; amount: number; setByHand: boolean; fit: Fit; points: number; found: number; of: number;
@@ -13,91 +13,67 @@ export interface Build {
   account: { id: string; name: string; website: string | null }; hasPlan: boolean; motion: Motion; motionSet: boolean;
   profile: { id: string; name: string; products: { id: string; name: string; about: string; buyers: string[]; proof: { text: string; url: string | null }[] }[] } | null;
   profiles: { id: string; name: string }[]; research: Partial<Record<"company" | "people" | "signals" | "pasted", { at: string; sources: number }>>; pasted: string;
-  fitCheckedAt: string | null; fitStale: boolean; units: { name: string; note: string | null }[]; cells: SpaceCell[]; plays: { unit: string; productId: string }[]; path: PathStep[];
+  fitCheckedAt: string | null; fitStale: boolean; units: { name: string; note: string | null }[]; cells: SpaceCell[]; plays: { unit: string; productId: string }[];
   canEdit: boolean; claude: boolean;
 }
 
-/* ---- Running the build ----
- * Kept outside the page, so a build carries on (and can't be started twice) while the person looks at other screens. */
-type Phase = "company" | "people" | "signals" | "draft" | "fit" | "path";
-type State = "waiting" | "running" | "done" | "failed" | "skipped";
-interface Run { active: boolean; phases: Partial<Record<Phase, { state: State; error?: string }>> }
-const PHASES: [Phase, string][] = [["company", "Read their website, filings and news"], ["people", "Find the people who'd own this"], ["signals", "Look for signs they need what you sell"],
-  ["draft", "Write the plan"], ["fit", "Match what you sell to what was found"], ["path", "Choose the right next steps"]];
+/* ---- Running the research and the thinking ----
+ * Kept outside the page, so it carries on (and can't be started twice) while the person looks at other screens. */
+export type Phase = "company" | "people" | "signals" | "draft" | "learn" | "fit" | "bets" | "approach";
+export type PhaseState = "waiting" | "running" | "done" | "failed" | "skipped";
+export interface Run { active: boolean; phases: Partial<Record<Phase, { state: PhaseState; error?: string }>> }
+export const PHASES: [Phase, string][] = [["company", "Reading their website, filings and news"], ["people", "Finding the people who'd own this"], ["signals", "Looking for signs they need what you sell"],
+  ["draft", "Writing down the facts and the people"], ["learn", "Working out what matters, and what's missing"], ["fit", "Matching what you sell to what I found"], ["bets", "Weighing where to start"], ["approach", "Planning the way in"]];
+const RESEARCH: Phase[] = ["company", "people", "signals"];
 const IDLE: Run = { active: false, phases: {} };
 const runs = new Map<string, Run>();
+const tails = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 const setRun = (id: string, r: Run) => { runs.set(id, r); listeners.forEach((l) => l()); };
 export const useRun = (id: string) => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => runs.get(id) ?? IDLE);
+/** Whether any of these parts is under way or waiting its turn. */
+export const busy = (r: Run, ...which: Phase[]) => which.some((p) => ["running", "waiting"].includes(r.phases[p]?.state ?? ""));
 
-export async function runBuild(id: string, which: Phase[], refresh: () => void) {
-  if (runs.get(id)?.active) return;
-  setRun(id, { active: true, phases: Object.fromEntries(which.map((p) => [p, { state: "waiting" }])) });
-  const mark = (p: Phase, state: State, error?: string) => { const r = runs.get(id)!; setRun(id, { ...r, phases: { ...r.phases, [p]: { state, error } } }); };
-  const go = async (p: Phase) => {
+/** Runs the parts asked for, after anything already running on this account. Resolves when they're done. */
+export function runBuild(id: string, which: Phase[], refresh: () => Promise<unknown> | void, bet?: string): Promise<void> {
+  const before = runs.get(id);
+  setRun(id, { active: true, phases: { ...(before?.active ? before.phases : {}), ...Object.fromEntries(which.map((p) => [p, { state: "waiting" as const }])) } });
+  const next = (tails.get(id) ?? Promise.resolve()).then(() => go(id, which, refresh, bet));
+  tails.set(id, next);
+  void next.finally(() => { if (tails.get(id) === next) { tails.delete(id); setRun(id, { ...runs.get(id)!, active: false }); } });
+  return next;
+}
+async function go(id: string, which: Phase[], refresh: () => Promise<unknown> | void, bet?: string) {
+  const mark = (p: Phase, state: PhaseState, error?: string) => { const r = runs.get(id)!; setRun(id, { ...r, phases: { ...r.phases, [p]: { state, error } } }); };
+  const url = (p: Phase) => RESEARCH.includes(p) ? `build/research/${p}` : p === "learn" ? "guide/learn" : p === "bets" ? "guide/suggest" : p === "approach" ? `guide/bets/${encodeURIComponent(bet ?? "")}/approach` : `build/${p}`;
+  const run = async (p: Phase) => {
+    if (!which.includes(p)) return true;
     mark(p, "running");
-    try { await api(`/accounts/${id}/build/${["company", "people", "signals"].includes(p) ? `research/${p}` : p}`, { method: "POST" }); mark(p, "done"); refresh(); return true; }
-    catch (e) { mark(p, "failed", (e as Error).message); return false; }
+    try {
+      // The match is only worth repeating when the research or what's sold has changed since the last one.
+      if (p === "fit") { const b = await api<Build>(`/accounts/${id}/build`); if (b.fitCheckedAt && !b.fitStale) { mark(p, "done"); return true; } }
+      await api(`/accounts/${id}/${url(p)}`, { method: "POST" });
+      await refresh(); mark(p, "done"); return true;
+    } catch (e) { mark(p, "failed", (e as Error).message); return false; }
   };
-  const research = which.filter((p) => ["company", "people", "signals"].includes(p));
-  const found = await Promise.all(research.map(go));
-  // One good pass is enough to go on; with none, the rest would only guess.
-  let ok = !research.length || found.some(Boolean);
-  for (const p of (["draft", "fit", "path"] as const).filter((x) => which.includes(x))) {
-    if (!ok) { mark(p, "skipped"); continue; }
-    const done = await go(p);
-    if (p === "fit") ok = done;
-  }
-  setRun(id, { ...runs.get(id)!, active: false });
+  const research = which.filter((p) => RESEARCH.includes(p));
+  const found = await Promise.all(research.map(run));
+  // One good pass is enough to go on. With none, the rest would only guess.
+  if (research.length && !found.some(Boolean)) { for (const p of which.filter((x) => !RESEARCH.includes(x))) mark(p, "skipped"); return; }
+  await Promise.all([run("draft"), run("learn")]);
+  await run("fit");
+  await run("bets");
+  await run("approach");
 }
 
-const ALL: Phase[] = ["company", "people", "signals", "draft", "fit", "path"];
-const LOOK: Record<State, [string, string]> = { waiting: ["dot", "#7fa1c9"], running: ["spark", "#fff"], done: ["check", "#afce53"], failed: ["alert", "#fca5a5"], skipped: ["dash", "#7fa1c9"] };
-
-/** Research, writing and matching, with each part's progress. Also where a person pastes what they found themselves. */
-export function BuildCard({ b, refresh, wide }: { b: Build; refresh: () => void; wide?: boolean }) {
-  const run = useRun(b.account.id);
-  const [paste, setPaste] = useState(false);
-  const [notes, setNotes] = useState(b.pasted);
-  useEffect(() => setNotes(b.pasted), [b.pasted]);
-  const save = useMutation({ mutationFn: () => api(`/accounts/${b.account.id}/build/notes`, { method: "PUT", body: JSON.stringify({ notes }) }),
-    onSuccess: () => { refresh(); if (notes.trim() && b.claude) void runBuild(b.account.id, ["draft", "fit", "path"], refresh); } });
-  const researched = b.research.company?.at ?? b.research.signals?.at ?? b.research.people?.at;
-  const sources = (["company", "people", "signals"] as const).reduce((a, k) => a + (b.research[k]?.sources ?? 0), 0);
-  const failed = PHASES.filter(([p]) => run.phases[p]?.state === "failed").map(([p]) => p);
-  // A research pass that failed needs everything after it done again.
-  const retry: Phase[] = failed.some((p) => ["company", "people", "signals"].includes(p)) ? [...failed.filter((p) => ["company", "people", "signals"].includes(p)), "draft", "fit", "path"] : ALL.slice(ALL.indexOf(failed[0] ?? "path"));
-  const people = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(b.account.name)}`;
-  const company = `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(b.account.name)}`;
+const LOOK: Record<PhaseState, [string, string]> = { waiting: ["dot", "var(--muted)"], running: ["spark", "var(--ink)"], done: ["check", "var(--green)"], failed: ["alert", "var(--red)"], skipped: ["dash", "var(--muted)"] };
+export function RunList({ run, only }: { run: Run; only: Phase[] }) {
   return (
-    <section className="card dark builder" style={wide ? { flex: "1 1 100%" } : undefined}>
-      <div className="lbl" style={{ color: "#7fa1c9" }}>Build from their website</div>
-      {Object.keys(run.phases).length === 0 ? <>
-        <div className="builder-text">Selverity reads {b.account.website ?? "their website"} and the public web, finds the people to know, matches {b.profile ? <b>{b.profile.name}</b> : "what you sell"} to what it finds, and works out your next steps. Every fact links to its source, and nothing you wrote is changed.</div>
-        {researched && <div className="builder-dim">Last researched {shortDate(researched)} · {sources} sources</div>}
-      </> : (
-        <ol className="phases-list" aria-live="polite">
-          {PHASES.filter(([p]) => run.phases[p]).map(([p, label]) => { const s = run.phases[p]!; return (
-            <li key={p} style={{ color: LOOK[s.state][1] }} className={s.state}><Icon name={LOOK[s.state][0]} size={16} /><span>{label}{s.state === "failed" && <span className="builder-err">{s.error}</span>}{s.state === "skipped" && " (skipped)"}</span></li>
-          ); })}
-        </ol>
-      )}
-      {run.active && <div className="builder-dim">This takes a few minutes. You can use other screens, but keep this tab open.</div>}
-      {b.canEdit && b.claude && !run.active && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {failed.length > 0 && <button className="btn light" onClick={() => void runBuild(b.account.id, retry, refresh)}>Try the failed parts again</button>}
-        <button className={`btn ${failed.length ? "" : "light"}`} onClick={() => void runBuild(b.account.id, ALL, refresh)}><Icon name="spark" />{researched ? "Research again" : "Build the plan"}</button>
-      </div>}
-      {!b.claude && <div className="builder-dim">Claude is turned off on this server, so research can't run. You can fill in the plan and white space yourself.</div>}
-      {b.canEdit && <>
-        <button type="button" className="builder-link" aria-expanded={paste} onClick={() => setPaste(!paste)}>{paste ? "Hide" : b.pasted ? "Edit the LinkedIn and other notes you added" : "Add what you see on LinkedIn"}</button>
-        {paste && <>
-          <div className="builder-dim">LinkedIn doesn't let apps read it for you. Open <a href={company} target="_blank" rel="noreferrer">the company</a> or <a href={people} target="_blank" rel="noreferrer">its people</a>, then paste what matters here: profiles, posts, a Sales Navigator list, or your own notes.</div>
-          <textarea rows={6} value={notes} maxLength={30000} onChange={(e) => setNotes(e.target.value)} aria-label="LinkedIn and other notes" />
-          <button className="btn" disabled={save.isPending || run.active || notes === b.pasted} onClick={() => save.mutate()}>{b.claude ? "Save and update the plan" : "Save the notes"}</button>
-        </>}
-        {save.error && <div className="error">{(save.error as Error).message}</div>}
-      </>}
-    </section>
+    <ol className="phases-list" aria-live="polite">
+      {PHASES.filter(([p]) => run.phases[p] && only.includes(p)).map(([p, label]) => { const s = run.phases[p]!; return (
+        <li key={p} style={{ color: LOOK[s.state][1] }} className={s.state}><Icon name={LOOK[s.state][0]} size={16} /><span>{label}{s.state === "failed" && <span className="builder-err">{s.error}</span>}{s.state === "skipped" && " (skipped)"}</span></li>
+      ); })}
+    </ol>
   );
 }
 
@@ -119,61 +95,6 @@ export function MotionBar({ b, save }: { b: Build; save: Save }) {
       {m.error && <span className="error">{(m.error as Error).message}</span>}
     </div>
   );
-}
-
-/** The path: what to do now, then everything after it, and what already happened. */
-export function PathTab({ b, save, openTab }: { b: Build; save: Save; openTab: (t: "space") => void }) {
-  const [open, setOpen] = useState<string | null>(null);
-  const [added, setAdded] = useState<Set<string>>(new Set());
-  const mark = useMutation({ mutationFn: (v: { key: string; done: boolean }) => save("", "PATCH", { mark: v }) });
-  const commit = useMutation({ mutationFn: (key: string) => save(`/path/${key}/commit`, "POST"), onSuccess: (_r, key) => setAdded((s) => new Set(s).add(key)) });
-  const now = b.path.find((s) => s.state === "now");
-  const done = b.path.filter((s) => s.state === "done").length;
-  const play = b.plays[0] && b.cells.find((c) => c.unit === b.plays[0]!.unit && c.productId === b.plays[0]!.productId);
-  const actions = (s: PathStep) => b.canEdit && (
-    <div className="evbtns">
-      {s.state !== "done" && <button className={`btn ${s.state === "now" ? "primary" : ""}`} disabled={commit.isPending || added.has(s.key)} onClick={() => commit.mutate(s.key)}>{added.has(s.key) ? "Added to your plan of attack" : "Add to my plan of attack"}</button>}
-      {!s.buyerProof && <button className="btn" disabled={mark.isPending} onClick={() => mark.mutate({ key: s.key, done: s.state !== "done" })}>{s.state === "done" ? "Not done yet" : "Mark as done"}</button>}
-    </div>
-  );
-  const body = (s: PathStep) => <>
-    <p>{s.action}</p>
-    {s.who && <p className="note">Who: <b style={{ color: "var(--ink)" }}>{s.who}</b></p>}
-    {s.say && <div className="quote">{s.say}</div>}
-    <p className="note">Done when: {s.doneWhen.replace(/^./, (c) => c.toLowerCase())}{s.buyerProof && " Only the buyer's own words clear this step."}</p>
-  </>;
-  return <>
-    {(mark.error || commit.error) && <div className="error">{((mark.error ?? commit.error) as Error).message}</div>}
-    {now ? (
-      <section className="card path-now">
-        <div className="lbl" style={{ color: "var(--green)" }}>Do this next · step {b.path.indexOf(now) + 1} of {b.path.length}</div>
-        <h2>{now.title}</h2>{body(now)}<p className="note">{now.why}</p>{actions(now)}
-      </section>
-    ) : <div className="success">Every step on this path is done.</div>}
-    {play && (
-      <section className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div className="card-head" style={{ marginBottom: 0 }}><h2>Lead with {play.product}</h2><FitPill c={play} /></div>
-        <div className="note">{play.unit}{play.useCase ? `. ${play.useCase}` : ""}</div>
-        <Reasons c={play} foundOnly />
-        <button className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => openTab("space")}>See all the white space</button>
-      </section>
-    )}
-    <section className="card">
-      <div className="card-head"><h2>{b.motion === "win" ? "From prospect to client" : "From first purchase to the next"}</h2><span className="note">{done} of {b.path.length} done</span></div>
-      <ol className="path">
-        {b.path.map((s, i) => (
-          <li key={s.key} className={s.state}>
-            <button aria-expanded={open === s.key} onClick={() => setOpen(open === s.key ? null : s.key)}>
-              <span className="path-dot" aria-hidden="true">{s.state === "done" ? <Icon name="check" size={14} /> : i + 1}</span>
-              <span className="path-title">{s.title}</span>
-              {s.state === "done" ? <Pill kind="verified">Done</Pill> : s.state === "now" ? <Pill kind="commit">Now</Pill> : null}
-            </button>
-            {open === s.key && <div className="path-body">{body(s)}{actions(s)}</div>}
-          </li>
-        ))}
-      </ol>
-    </section>
-  </>;
 }
 
 const FIT_LABEL: Record<Fit, [string, string]> = { strong: ["verified", "Strong fit"], possible: ["claimed", "Possible fit"], weak: ["missing", "Poor fit"], unknown: ["missing", "Nothing found yet"] };
@@ -213,7 +134,7 @@ export function WhiteSpaceTab({ b, save, refresh }: { b: Build; save: Save; refr
   return <>
     {b.fitStale && !run.active && b.claude && b.canEdit && (
       <section className="card warm" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}><span style={{ flex: "1 1 300px", fontSize: 14 }}>{b.fitCheckedAt ? "What you sell, or the research, has changed since this was last checked." : `The research hasn't been checked against ${b.profile.name} yet.`}</span>
-        <button className="btn primary" onClick={() => void runBuild(b.account.id, ["fit", "path"], refresh)}>{b.fitCheckedAt ? "Check the fit again" : "Check the fit"}</button></section>
+        <button className="btn primary" onClick={() => void runBuild(b.account.id, ["fit"], refresh)}>{b.fitCheckedAt ? "Check the fit again" : "Check the fit"}</button></section>
     )}
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
       <div className="card-head" style={{ marginBottom: 0 }}><h2>Where {b.profile.name} fits</h2><span className="note">{open ? `${moneyK(open)} open` : "Add typical deal sizes to see it in dollars"}</span></div>
@@ -261,17 +182,17 @@ function CellDetail({ unit, product, c, b, save }: { unit: string; product: NonN
   );
 }
 
-/** Start a plan from nothing but a web address. */
-export function NewPlanForm({ onCreated, onCancel }: { onCreated: (id: string, existing: boolean) => void; onCancel: () => void }) {
+/** Start an account from nothing but a web address. */
+export function NewAccountForm({ onCreated, onCancel }: { onCreated: (id: string, existing: boolean) => void; onCancel: () => void }) {
   const qc = useQueryClient();
   const [website, setWebsite] = useState("");
   const m = useMutation({ mutationFn: () => api<{ id: string; existing: boolean }>("/accounts/from-website", { method: "POST", body: JSON.stringify({ website }) }),
-    onSuccess: (r) => { for (const k of ["accounts", "accounts-home", "accounts-overview"]) void qc.invalidateQueries({ queryKey: [k] }); onCreated(r.id, r.existing); } });
+    onSuccess: (r) => { for (const k of ["accounts", "accounts-today"]) void qc.invalidateQueries({ queryKey: [k] }); onCreated(r.id, r.existing); } });
   return (
-    <form className="card" style={{ display: "flex", flexDirection: "column", gap: 12, borderColor: "#afc5e0" }} onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
-      <div><h2>New account plan</h2><div className="note">Give their website. Selverity researches the company and builds the plan, the white space and your next steps.</div></div>
-      <div className="evbtns"><input autoFocus aria-label="Their website" placeholder="company.com" maxLength={300} value={website} onChange={(e) => setWebsite(e.target.value)} style={{ flex: "1 1 260px" }} />
-        <button className="btn primary" disabled={!website.trim() || m.isPending}>{m.isPending ? "Starting…" : "Build the plan"}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+    <form className="g-card" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+      <div><h2>Which company?</h2><p>Give me their website. I'll read up on them, then suggest where to start.</p></div>
+      <div className="g-btns"><input autoFocus aria-label="Their website" placeholder="company.com" maxLength={300} value={website} onChange={(e) => setWebsite(e.target.value)} style={{ flex: "1 1 260px" }} />
+        <button className="btn primary" disabled={!website.trim() || m.isPending}>{m.isPending ? "Starting…" : "Start the research"}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
       {m.error && <div className="error" role="alert">{(m.error as Error).message}</div>}
     </form>
   );

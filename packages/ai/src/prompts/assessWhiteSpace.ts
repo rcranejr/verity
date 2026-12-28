@@ -12,8 +12,8 @@ export interface AssessInput {
 }
 
 const text = z.string().trim();
-const optN = z.preprocess((v) => (typeof v === "string" ? Number(v.replace(/\D/g, "")) || null : v ?? null), z.number().nullable());
-const list = <T extends z.ZodTypeAny>(item: T, max: number) => z.preprocess((v) => (Array.isArray(v) ? v.slice(0, max) : []), z.array(item));
+export const optN = z.preprocess((v) => (typeof v === "string" ? Number(v.replace(/\D/g, "")) || null : v ?? null), z.number().nullable());
+export const list = <T extends z.ZodTypeAny>(item: T, max: number) => z.preprocess((v) => (Array.isArray(v) ? v.slice(0, max) : []), z.array(item));
 const shown = z.object({ quote: text, sourceN: optN, evidenceId: z.string().nullish() });
 
 const output = z.object({
@@ -55,18 +55,21 @@ export const assessWhiteSpaceV1: PromptDef<AssessInput, AssessOutput> = {
 
 export interface GroundedCell { unit: string; productKey: string; reasons: FitReason[]; misfit: Misfit | null; useCase: string | null; question: string | null }
 
+/** Where a quote is, when it really is in the notes or in what the buyer said. Null when it isn't. */
+export function findQuote(input: Pick<AssessInput, "notes" | "sources" | "evidence">, q: { quote: string; sourceN?: number | null; evidenceId?: string | null }): Misfit | null {
+  const ev = q.evidenceId ? input.evidence.find((e) => e.id === q.evidenceId) : null;
+  if (ev) return quotedIn(q.quote, ev.text) ? { quote: q.quote, url: null, title: ev.speaker ? `${ev.speaker}, on a call or in writing` : "Your calls and email" } : null;
+  if (!quotedIn(q.quote, input.notes)) return null;
+  const src = input.sources.find((s) => s.n === q.sourceN);
+  return { quote: q.quote, url: src?.url ?? null, title: src?.title ?? "Research notes" };
+}
+
 /**
  * Keeps only what can be checked: a real product, a real signal, and a quote that is in the notes or the evidence word
  * for word. The model is never trusted to say a signal is there.
  */
 export function groundCells(input: AssessInput, out: AssessOutput): { units: { name: string; note: string | null }[]; cells: GroundedCell[] } {
-  const place = (q: z.infer<typeof shown>): Misfit | null => {
-    const ev = q.evidenceId ? input.evidence.find((e) => e.id === q.evidenceId) : null;
-    if (ev) return quotedIn(q.quote, ev.text) ? { quote: q.quote, url: null, title: ev.speaker ? `${ev.speaker}, on a call or in writing` : "Your calls and email" } : null;
-    if (!quotedIn(q.quote, input.notes)) return null;
-    const src = input.sources.find((s) => s.n === q.sourceN);
-    return { quote: q.quote, url: src?.url ?? null, title: src?.title ?? "Research notes" };
-  };
+  const place = (q: z.infer<typeof shown>) => findQuote(input, q);
   const products = new Map(input.profile.products.filter((p) => p.active).map((p) => [p.key, p]));
   const cells: GroundedCell[] = [];
   for (const c of out.cells) {

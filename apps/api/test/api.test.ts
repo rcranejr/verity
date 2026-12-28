@@ -67,7 +67,7 @@ function fakeAsk(content: string) {
 
 const fakeModel = {
   messages: {
-    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("match what a seller offers") ? say(fakeFit) : req.system.includes("standard steps specific") ? say(fakePath) : req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
+    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("match what a seller offers") ? say(fakeFit) : req.system.includes("brief a salesperson on one company") ? say(fakeLearn) : req.system.includes("decide where to start at one company") ? say(fakeBets) : req.system.includes("one first conversation with one team") ? say(fakeApproach) : req.system.includes("send from their own mailbox") ? say(fakeEmail) : req.system.includes("then someone there talked") ? say(fakeReading) : req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
       content: [{ type: "text", text: JSON.stringify({
         recap: { subject: "Recap: business case", body: "Marcus, thanks for the time today.", nextSteps: [{ text: "Send the order form", owner: "rep1", due: null }] },
         crmUpdates: [
@@ -120,7 +120,15 @@ const fakeFit = { units: [{ name: "Freight", note: "Trucks" }], cells: [
     { signal: "graph_ai_suite-4", quote: "hiring an ontologist to connect fleet data", sourceN: 1 }, { signal: "graph_ai_suite-2", quote: "AI answers must be traceable to a source", sourceN: 1 }] },
   { unit: "Freight", product: "graphdb", signals: [{ signal: "graphdb-4", quote: "hiring an ontologist to connect fleet data", sourceN: 1 }] },
   { unit: "Freight", product: "m365", signals: [{ signal: "m365-2", quote: "they are rolling out Copilot everywhere", sourceN: 1 }] }] };
-const fakePath = { steps: [{ key: "meeting", action: "Write to Marcus about the ontologist role.", who: "Marcus Lee", say: "I read you're hiring an ontologist." }, { key: "problem", action: "Ask.", who: "Somebody Invented", say: null }, { key: "skip_ahead", action: "Close it" }] };
+const HIRING = { quote: "hiring an ontologist to connect fleet data", sourceN: 1 }, TRACE = { quote: "AI answers must be traceable to a source", sourceN: 1 };
+const fakeLearn = { found: [{ text: "Freight is hiring an ontologist.", ...HIRING }, { text: "They have a big budget.", quote: "a budget of ten million for graph software", sourceN: 1 }], missing: ["Who pays for data platforms"] };
+const fakeBets = { bets: [
+  { unit: "Freight", product: "graph_ai_suite", bet: "They may be building shared terms by hand.", whyNow: { text: "They're hiring now.", ...HIRING }, for: [{ text: "Answers have to be traceable.", ...TRACE }], against: [] },
+  { unit: "Rail", product: null, bet: "Invented.", whyNow: null, for: [{ text: "Made up", quote: "rail has already picked a graph database", sourceN: 1 }], against: [] },
+] };
+const fakeApproach = { people: [{ name: "Ana Ruiz", title: "Chief Data Officer", why: "She owns the data." }, { name: "Somebody Invented", why: "No." }], opener: "What happens to an ontology once it's built?", whyOpener: "It's about their work.", avoid: ["Don't pitch."], followUps: { share: "Send a story." } };
+const fakeEmail = { subject: "Your ontologist role", body: "Ana,\n\nI saw the role. Others save 45% here. Who will use it?\n\nRep2" };
+const fakeReading = { headline: "The hunch was half right", changes: ["They do it by hand."], question: "Is that worth fixing this year?", why: "She raised it." };
 const say = (o: unknown) => ({ content: [{ type: "text", text: JSON.stringify(o) }], usage: { input_tokens: 10, output_tokens: 5 } });
 let pool: pg.Pool;
 let s: Seed;
@@ -361,11 +369,9 @@ describe("account planning", () => {
 
 describe("prospect accounts and web research", () => {
   type Cell = { unit: string; product: string; productId: string; status: string; amount: number; fit: string; setByHand: boolean; coveredBy: string | null; found: number };
-  type Step = { key: string; state: string; action: string; who: string | null };
   const call = async (user: keyof Seed["users"], method: "GET" | "POST" | "PUT" | "PATCH", url: string, payload?: object) => app.inject({ method, url, headers: await as(user), ...(payload ? { payload } : {}) });
   let id = "";
   const cell = (b: { cells: Cell[] }, product: string) => b.cells.find((c) => c.product === product && c.unit === "Freight")!;
-  const step = (b: { path: Step[] }, key: string) => b.path.find((x) => x.key === key)!;
 
   it("only admins and RevOps set what we sell; everyone reads it", async () => {
     expect((await call("rep2", "POST", "/sell-profiles", { template: "graphwise" })).statusCode).toBe(403);
@@ -385,9 +391,8 @@ describe("prospect accounts and web research", () => {
     expect((await call("rep2", "POST", "/accounts/from-website", { website: "northwind-freight.example" })).json()).toEqual({ id, existing: true });
     const b = (await call("rep2", "GET", `/accounts/${id}/build`)).json();
     expect(b).toMatchObject({ account: { name: "Northwind Freight" }, motion: "win", motionSet: false, profile: { name: "Graphwise" }, canEdit: true, claude: true, cells: [] });
-    expect(step(b, "reason").state).toBe("now");
     expect((await call("rep1", "GET", `/accounts/${id}/build`)).statusCode).toBe(404);
-    for (const [m, u] of [["POST", "draft"], ["POST", "fit"], ["POST", "path"], ["POST", "research/company"]] as const) expect((await call("rep1", m, `/accounts/${id}/build/${u}`)).statusCode).toBe(404);
+    for (const [m, u] of [["POST", "draft"], ["POST", "fit"], ["POST", "research/company"]] as const) expect((await call("rep1", m, `/accounts/${id}/build/${u}`)).statusCode).toBe(404);
   });
 
   it("research fills the plan, and every match traces to a sentence and a link", async () => {
@@ -407,30 +412,12 @@ describe("prospect accounts and web research", () => {
     expect(b.fitStale).toBe(false);
   });
 
-  it("tailoring changes the words, not the steps, and only names people on the plan", async () => {
-    const before = (await call("rep2", "GET", `/accounts/${id}/build`)).json();
-    const b = (await call("rep2", "POST", `/accounts/${id}/build/path`)).json();
-    expect(b.path.map((x: Step) => x.key)).toEqual(before.path.map((x: Step) => x.key));
-    expect(step(b, "meeting")).toMatchObject({ action: "Write to Marcus about the ontologist role.", who: "Marcus Lee" });
-    expect(step(b, "problem").who).not.toBe("Somebody Invented");
-  });
-
-  it("a rep can't tick off what the buyer has to say, and can add a step to the plan once", async () => {
-    expect((await call("rep2", "PATCH", `/accounts/${id}/build`, { mark: { key: "problem", done: true } })).statusCode).toBe(400);
-    expect(step((await call("rep2", "PATCH", `/accounts/${id}/build`, { mark: { key: "people", done: true } })).json(), "people").state).toBe("done");
-    expect(step((await call("rep2", "PATCH", `/accounts/${id}/build`, { mark: { key: "people", done: false } })).json(), "people").state).not.toBe("done");
-    await call("rep2", "POST", `/accounts/${id}/build/path/meeting/commit`);
-    const p = (await call("rep2", "POST", `/accounts/${id}/build/path/meeting/commit`)).json();
-    expect(p.steps.filter((x: { text: string }) => x.text.startsWith("Get the first conversation"))).toHaveLength(1);
-  });
-
   it("changing what we sell changes the white space at once, but never what a rep set", async () => {
     let b = (await call("rep2", "GET", `/accounts/${id}/build`)).json();
     const ai = cell(b, "Graph AI Suite"), db = cell(b, "GraphDB");
     b = (await call("rep2", "PUT", `/accounts/${id}/build/cell`, { unit: "Freight", productId: db.productId, status: "owned" })).json();
     expect(cell(b, "GraphDB")).toMatchObject({ status: "owned", setByHand: true });
     expect(b.motion).toBe("expand"); // they own something, so this is an expansion
-    expect(step(b, "owned").state).toBe("done");
     const profile = (await call("admin", "GET", "/sell-profiles")).json().profiles[0];
     const product = profile.products.find((x: { id: string }) => x.id === ai.productId);
     const { id: pid, key: _key, ...body } = product;
@@ -461,6 +448,97 @@ describe("prospect accounts and web research", () => {
   it("keeps pasted LinkedIn notes, and clears them when emptied", async () => {
     expect((await call("rep2", "PUT", `/accounts/${id}/build/notes`, { notes: "Ana posted about Copilot" })).json()).toMatchObject({ pasted: "Ana posted about Copilot", fitStale: true });
     expect((await call("rep2", "PUT", `/accounts/${id}/build/notes`, { notes: " " })).json().pasted).toBe("");
+  });
+});
+
+describe("the guided plan", () => {
+  type G = { bets: { id: string; unit: string; label: string; stage: string; person: string | null; statement: string; reasons: { url: string }[]; approach: { tailored: boolean; opener: string; people: { name: string }[] }; touches: { id: string; canUndo: boolean }[]; said: { confirmed: boolean }[]; changed: { headline: string } | null; next: { ask: string } | null; deal: { id: string } | null }[]; learned: { found: { text: string; url: string }[]; missing: string[] }; chosenId: string | null; move: { step: string }; openDeals: { id: string }[]; parkedAt: string | null };
+  const call = async (user: keyof Seed["users"], method: "GET" | "POST" | "PATCH" | "DELETE", url: string, payload?: object) => app.inject({ method, url, headers: await as(user), ...(payload ? { payload } : {}) });
+  let id = "", bet = "";
+  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  beforeAll(async () => { await admin.connect(); });
+  afterAll(async () => { await admin.end(); });
+  const g = async (): Promise<G> => (await call("rep2", "GET", `/accounts/${id}/guide`)).json();
+  const freight = (x: G) => x.bets.find((b) => b.unit === "Freight")!;
+
+  it("starts cold with one move: learn", async () => {
+    id = (await call("rep2", "POST", "/accounts/from-website", { website: "https://cold-freight.example" })).json().id;
+    expect(await g()).toMatchObject({ bets: [], move: { step: "learn" }, learned: null, claude: true, canEdit: true });
+    expect((await call("rep2", "POST", `/accounts/${id}/guide/suggest`)).statusCode).not.toBe(500);
+    for (const f of ["company", "people", "signals"]) await call("rep2", "POST", `/accounts/${id}/build/research/${f}`);
+    expect((await call("rep2", "POST", `/accounts/${id}/guide/learn`)).statusCode).toBe(200);
+    const x = await g();
+    expect(x.learned.found.map((f) => f.text)).toEqual(["Freight is hiring an ontologist."]); // the invented one is gone
+    expect(x.learned.missing).toEqual(["Who pays for data platforms"]);
+  });
+
+  it("suggests only bets with a real sentence behind them, and labels them itself", async () => {
+    const r = await call("rep2", "POST", `/accounts/${id}/guide/suggest`);
+    expect(r.statusCode).toBe(200);
+    const x: G = r.json();
+    expect(x.bets.map((b) => b.unit)).toEqual(["Freight"]);
+    expect(freight(x)).toMatchObject({ label: "go", stage: "hunch", reasons: [{ url: "https://ridgeline.example/about" }] });
+    bet = freight(x).id;
+    expect((await call("rep2", "PATCH", `/accounts/${id}/guide`, { chosen: bet })).json()).toMatchObject({ chosenId: bet, move: { step: "get_in" } });
+  });
+
+  it("plans the way in with people it can trace, and flags a number nobody gave it", async () => {
+    const x: G = (await call("rep2", "POST", `/accounts/${id}/guide/bets/${bet}/approach`)).json();
+    expect(freight(x).approach).toMatchObject({ tailored: true, people: [{ name: "Ana Ruiz" }] });
+    expect(freight(x).approach.people).toHaveLength(1);
+    const mail = (await call("rep2", "POST", `/accounts/${id}/guide/bets/${bet}/email`, { kind: "first", person: "Ana Ruiz" })).json();
+    expect(mail).toMatchObject({ subject: "Your ontologist role", unsourced: ["45%"], to: { name: "Ana Ruiz" } });
+  });
+
+  it("keeps track of what was sent, and lets it be undone", async () => {
+    const tally = async () => Number((await admin.query("SELECT count(*) FROM build_block_outcomes WHERE account_id = $1", [id])).rows[0].count);
+    const x: G = (await call("rep2", "POST", `/accounts/${id}/guide/bets/${bet}/touches`, { kind: "sent", person: "Ana Ruiz" })).json();
+    expect(x).toMatchObject({ move: { step: "get_in", due: false } });
+    expect(await tally()).toBe(1);
+    expect((await call("rep2", "DELETE", `/accounts/${id}/guide/touches/${freight(x).touches[0]!.id}`)).statusCode).toBe(200);
+    expect(await tally()).toBe(0);
+    expect(freight(await g()).touches).toEqual([]);
+  });
+
+  it("a reply makes a bet Heard, never Confirmed, and reaches the deal as something to confirm", async () => {
+    expect((await call("rep2", "POST", `/accounts/${id}/guide/bets/${bet}/touches`, { kind: "replied", person: "Ana Ruiz", outcome: "talked" })).statusCode).toBe(400); // what did they say?
+    let x: G = (await call("rep2", "POST", `/accounts/${id}/guide/bets/${bet}/touches`, { kind: "replied", person: "Ana Ruiz", outcome: "talked", note: "They match terms by hand in spreadsheets." })).json();
+    expect(freight(x)).toMatchObject({ stage: "heard", said: [{ confirmed: false }], changed: { headline: "The hunch was half right" }, next: { ask: "Is that worth fixing this year?" } });
+    expect(x.move.step).toBe("prove");
+    const deal = (await admin.query("INSERT INTO deals (tenant_id, account_id, owner_id, name, stage, amount) SELECT tenant_id, id, owner_id, 'Freight graph', 'discovery', 50000 FROM accounts WHERE id = $1 RETURNING id", [id])).rows[0].id;
+    x = (await call("rep2", "PATCH", `/accounts/${id}/guide/bets/${bet}`, { dealId: deal })).json();
+    expect(freight(x)).toMatchObject({ stage: "heard", deal: { id: deal } });
+    expect((await admin.query("SELECT DISTINCT status, source_type FROM evidence WHERE deal_id = $1", [deal])).rows).toEqual([{ status: "claimed", source_type: "rep_entry" }]);
+    expect((await call("rep2", "DELETE", `/accounts/${id}/guide/touches/${freight(x).touches[0]!.id}`)).statusCode).toBe(409);
+  });
+
+  it("keeps the bet you're working on when it looks for others, and doesn't bring back a dropped one", async () => {
+    let x: G = (await call("rep2", "POST", `/accounts/${id}/guide/bets`, { unit: "Rail", statement: "They may want this too." })).json();
+    expect(x.bets.map((b) => b.unit)).toEqual(["Freight", "Rail"]);
+    expect((await call("rep2", "POST", `/accounts/${id}/guide/bets`, { unit: "Rail", statement: "Again" })).statusCode).toBe(409);
+    await call("rep2", "PATCH", `/accounts/${id}/guide/bets/${x.bets[1]!.id}`, { dropped: true });
+    x = (await call("rep2", "POST", `/accounts/${id}/guide/suggest`)).json();
+    expect(x.bets.map((b) => [b.unit, b.id])).toEqual([["Freight", bet]]);
+  });
+
+  it("nobody else can read or change it", async () => {
+    expect((await call("rep1", "GET", `/accounts/${id}/guide`)).statusCode).toBe(404);
+    for (const [m, u, p] of [["PATCH", "", { parked: true }], ["POST", "/learn", {}], ["POST", "/suggest", {}], ["POST", "/bets", { unit: "X", statement: "Y" }], ["PATCH", `/bets/${bet}`, { statement: "Z" }], ["POST", `/bets/${bet}/approach`, {}],
+      ["POST", `/bets/${bet}/touches`, { kind: "sent" }], ["POST", `/bets/${bet}/email`, { kind: "first" }]] as const) expect([u, (await call("rep1", m, `/accounts/${id}/guide${u}`, p)).statusCode]).toEqual([u, 404]);
+  });
+
+  it("the accounts page gives each account one move, and rests a parked one", async () => {
+    const today = async (u: "rep1" | "rep2", q = "") => (await call(u, "GET", `/accounts/today${q}`)).json() as { scope: string; today: string[]; accounts: { id: string; move: string; why: string; parked: boolean }[] };
+    let t = await today("rep2", "?scope=all");
+    expect(t.scope).toBe("mine"); // reps only get their own accounts
+    expect(t.accounts.every((a) => a.move && a.why)).toBe(true);
+    expect(t.today.length).toBeLessThanOrEqual(3);
+    expect(t.today).toContain(id); // someone replied and is waiting
+    expect((await today("rep1")).accounts.some((a) => a.id === id)).toBe(false);
+    expect((await call("rep2", "PATCH", `/accounts/${id}/guide`, { parked: true })).json().parkedAt).toBeTruthy();
+    t = await today("rep2");
+    expect(t.today).not.toContain(id);
+    expect(t.accounts.find((a) => a.id === id)).toMatchObject({ parked: true });
   });
 });
 
@@ -1443,17 +1521,6 @@ describe("proposal builder: branding, sections, forecast", () => {
 });
 
 describe("accounts and deals landing pages", () => {
-  it("the accounts home sorts accounts by what to do and only shows what the user can see", async () => {
-    const r = (await app.inject({ url: "/home/accounts", headers: await as("rep1") })).json();
-    expect(r.scope).toBe("mine");
-    expect(r.stats.accounts).toBe(r.accounts.length);
-    for (const a of r.accounts) expect(["press", "build", "protect", "park"]).toContain(a.zone);
-    const rep2 = (await app.inject({ url: "/home/accounts?scope=all", headers: await as("rep2") })).json();
-    expect(rep2.scope).toBe("mine"); // reps only get their own territory
-    const mine = new Set(r.accounts.map((a: { id: string }) => a.id));
-    expect(rep2.accounts.some((a: { id: string; name: string }) => mine.has(a.id) && a.name === "Cockpit Co")).toBe(false);
-  });
-
   it("the deals home compares the call with the evidence, by category", async () => {
     const r = (await app.inject({ url: "/home/deals", headers: await as("rep1") })).json();
     expect(r.cats.map((c: { key: string }) => c.key)).toEqual(["commit", "best_case", "pipeline"]);

@@ -371,7 +371,7 @@ export function Today() {
                   <div style={{ fontSize: 14, lineHeight: 1.45 }}>{a.text}</div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button className="btn primary" style={{ padding: "5px 10px", fontSize: 13 }} onClick={() => { void navigator.clipboard?.writeText(a.nudge); }}>Copy the nudge</button>
-                    <Link to={`/accounts/${a.accountId}`} className="btn" style={{ padding: "5px 10px", fontSize: 13 }}>Log their answer</Link>
+                    <Link to={`/accounts/${a.accountId}/details?section=answers`} className="btn" style={{ padding: "5px 10px", fontSize: 13 }}>Log their answer</Link>
                   </div>
                 </div>
               ))}

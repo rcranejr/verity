@@ -1,4 +1,4 @@
-import type { ProposalFacts, ResolvedSection } from "@verity/core";
+import type { Against, AheadStep, Backed, BetLabel, BetStage, GuideStep, Motion, OutreachKey, ProposalFacts, ResolvedSection } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
 /** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
@@ -280,12 +280,27 @@ export interface BuyerProposal {
 }
 export interface BrandingData extends Brand { discountLimit: number; sendLine: number; library: { id: string; kind: "story" | "security" | "team" | "terms" | "custom"; title: string; body: string; stat: string | null; required: boolean }[] }
 
-export type Zone = "press" | "protect" | "build" | "park";
-export interface AccountsHome {
-  scope: "mine" | "all"; isLead: boolean; headline: string;
-  stats: { whiteSpace: number; accounts: number; truth: number; truthChange: number; trend: number[]; moved: number; singleThreaded: number };
-  accounts: { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: Zone; quietDays: number | null; customer: boolean; trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }[];
-  moving: { accountId: string; account: string; tag: string; tone: "accent" | "amber" | "red" | "green"; text: string }[];
+export interface AccountsToday {
+  scope: "mine" | "all"; isLead: boolean; today: string[]; letGo: string | null;
+  accounts: { id: string; name: string; owner: string | null; stage: BetStage | null; client: boolean; parked: boolean; openAmount: number;
+    step: GuideStep; move: string; why: string; due: boolean; letGo: { tries: number; people: number } | null }[];
+}
+export interface BetPerson { name: string; title: string | null; why: string; contacted: boolean; email: string | null; url: string | null }
+export interface GuideBet {
+  id: string; unit: string; statement: string; whyNow: Backed | null; reasons: Backed[]; against: Against[]; label: BetLabel; stage: BetStage; byHand: boolean; saved: boolean;
+  product: { id: string; name: string } | null; deal: { id: string; name: string; amount: number; mine: boolean } | null; person: string | null; titles: string[];
+  approach: { tailored: boolean; people: BetPerson[]; opener: string; whyOpener: string; avoid: string[]; followUps: { share?: string; second?: string; change?: string } };
+  outreach: { step: OutreachKey; sent: number; dueAt: string | null; due: boolean; wrote: boolean; startedAt: string | null; days: { step: OutreachKey; day: number }[] };
+  touches: { id: string; kind: "sent" | "warm" | "replied"; outcome: "talked" | "referred" | "no" | null; person: string | null; referredTo: string | null; note: string | null; at: string; canUndo: boolean }[];
+  said: { who: string | null; text: string; at: string; confirmed: boolean }[]; changed: { headline: string; changes: string[] } | null; contradicted: boolean;
+  ahead: AheadStep[]; next: { key: string; ask: string; why: string } | null;
+}
+export interface Guide {
+  account: { id: string; name: string; website: string | null }; motion: Motion; profile: { id: string; name: string; products: { id: string; name: string }[] } | null; profiles: { id: string; name: string }[];
+  owned: { product: string; unit: string }[]; research: Partial<Record<"company" | "people" | "signals" | "pasted", { at: string; sources: number }>>; pasted: string;
+  learned: { found: Backed[]; missing: string[] } | null; fitStale: boolean; parkedAt: string | null; bets: GuideBet[]; chosenId: string | null; currentId: string | null; openDeals: { id: string; name: string }[];
+  people: { name: string; title: string | null; contacted: boolean }[]; move: { step: GuideStep; move: string; why: string; letGo: { tries: number; people: number } | null };
+  canSetWebsite: boolean; canEdit: boolean; claude: boolean;
 }
 export interface DealsHome {
   scope: "mine" | "quarter" | "team"; isLead: boolean; headline: string; total: number;
