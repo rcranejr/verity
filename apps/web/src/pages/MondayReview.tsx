@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { keptRecord, promiseState } from "@verity/core";
+import { promiseTally } from "@verity/core";
 import { api, moneyK, type ConfirmedHome, type TeamPaceData } from "../api";
 import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
 import { TeamStops } from "../components/Stops";
@@ -26,8 +26,8 @@ export function MondayReview({ meId }: { meId: string }) {
   // Made before this Monday: what we said last time. Made since: this week's.
   const isNew = (p: Promised) => p.createdAt.slice(0, 10) >= monday;
   const before = ours.filter((p) => !isNew(p)), fresh = ours.filter(isNew);
-  const late = before.filter((p) => promiseState(p, day) === "late").length;
-  const rec = keptRecord(before, day);
+  // Agreed and finished in the same week: show it with the rest, so "Done" on a check-in counts straight away.
+  const doneNow = fresh.filter((p) => p.keptOn);
   const set = reps.filter((r) => fresh.some((p) => p.ownerId === r.id));
 
   return (
@@ -46,9 +46,10 @@ export function MondayReview({ meId }: { meId: string }) {
 
       <h2 className="stephead"><span>2</span> What we said last time <em>3 minutes</em></h2>
       <section className="card">
-        {before.length === 0 ? <div className="note">No earlier promises. Make the first ones below, and this is where you&rsquo;ll check them next Monday.</div> : <>
-          <div className="note">{rec.due ? `${rec.kept} of ${rec.due} promises that came due were kept on time.` : "None are due yet."}{late ? ` ${late} ${late === 1 ? "is" : "are"} late.` : ""}</div>
+        {before.length + doneNow.length === 0 ? <div className="note">No earlier promises. Make the first ones below, and this is where you&rsquo;ll check them next Monday.</div> : <>
+          <div className="note">{promiseTally([...before, ...doneNow], day)}.</div>
           {[...before].sort((a, b) => Number(!!a.keptOn) - Number(!!b.keptOn) || a.due.localeCompare(b.due)).slice(0, 20).map((p) => <PromiseRow key={p.id} p={p} showDeal />)}
+          {doneNow.length > 0 && <><h3 style={{ margin: "10px 0 0", fontSize: 14 }}>Agreed and done this week</h3>{doneNow.map((p) => <PromiseRow key={p.id} p={p} showDeal />)}</>}
         </>}
       </section>
 
