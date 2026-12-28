@@ -1443,6 +1443,14 @@ describe("buyer confirm", () => {
     expect((await app.inject({ method: "POST", url: `/promises/${mine}`, headers: await as("rep2"), payload: { kept: true } })).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: `/promises/${mine}`, headers: rep, payload: { kept: true } })).statusCode).toBe(200);
 
+    // On the Monday call the manager closes what the rep promised, but not what the buyer did, and a rep can't close their manager's or a peer's.
+    const reps = (await add(rep, { text: "Ask who signs" })).json().id, mgrs = (await add(mgr, { text: "Call their CFO" })).json().id;
+    const keep = async (who: Record<string, string>, id: string) => (await app.inject({ method: "POST", url: `/promises/${id}`, headers: who, payload: { kept: true } })).statusCode;
+    const team = (await app.inject({ url: "/promises/team", headers: mgr })).json();
+    expect(team).toContainEqual(expect.objectContaining({ id: reps, canChange: true }));
+    expect(team).toContainEqual(expect.objectContaining({ id: theirs, canChange: false }));
+    expect([await keep(await as("rep2"), reps), await keep(mgr, reps), await keep(mgr, theirs), await keep(rep, mgrs)]).toEqual([404, 200, 404, 404]);
+
     // The buyer sees only what's on their page, and only their mailbox can change theirs.
     const { link } = (await app.inject({ method: "POST", url: `/deals/${deal}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", buyerEmail: "dana@buyer-co.test", emailIt: true, items: [{ questionKey: "why_now", statement: "You need this by April" }] } })).json();
     const key = outbox[0]!.text.match(/#k=([0-9a-f]{64})/)![1];

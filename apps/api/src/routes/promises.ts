@@ -13,7 +13,7 @@ const change = z.object({ kept: z.boolean().optional(), due: z.string().date().o
 
 const FIELDS = `p.id, p.deal_id AS "dealId", d.name AS deal, p.owner_id AS "ownerId", coalesce(p.buyer_name, u.name) AS who, p.buyer_name IS NOT NULL AS buyer, p.with_id AS "withId", p.text,
   p.due::text AS due, p.first_due::text AS "firstDue", (p.kept_at AT TIME ZONE 'UTC')::date::text AS "keptOn", p.kept_by AS "keptBy", p.on_page AS "onPage", p.created_at AS "createdAt",
-  (p.owner_id = app_user_id() OR p.created_by = app_user_id() OR d.owner_id = app_user_id()) AS "canChange"`;
+  coalesce(p.owner_id = app_user_id() OR p.created_by = app_user_id() OR d.owner_id = app_user_id() OR p.owner_id IN (SELECT app_visible_user_ids()), false) AS "canChange"`;
 const FROM = "FROM promises p LEFT JOIN users u ON u.id = p.owner_id LEFT JOIN deals d ON d.id = p.deal_id WHERE p.dropped_at IS NULL";
 
 export const promiseRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
