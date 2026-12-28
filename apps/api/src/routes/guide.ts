@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { aheadOf, FOLLOW_UPS, notePoints, outreach, rankBets, type Backed, type QuestionKey } from "@verity/core";
+import { agreedPoint, aheadOf, FOLLOW_UPS, notePoints, outreach, rankBets, type Backed, type QuestionKey } from "@verity/core";
 import { audit, type Db, type RequestContext } from "@verity/db";
 import {
   chooseBetsV1, groundBets, groundLearned, groundPeople, learnAccountV1, planApproachV1, readReplyV1, unsourcedNumbers, writeOutreachV1,
@@ -87,7 +87,7 @@ function betView(l: Loaded, x: Bet, now: Date) {
     outreach: { ...o, wrote: !!first, startedAt: started?.at ?? null, days: FOLLOW_UPS },
     touches: x.touches.map((t) => ({ id: t.id, kind: t.kind, outcome: t.outcome, person: t.person_name, referredTo: t.referred_to, note: t.note, at: t.at, canUndo: !t.evidence_saved })),
     // The buyer's own words first, then what the rep wrote down.
-    said: [...x.evidence.filter((e) => e.status === "verified").slice(-3).reverse().map((e) => ({ who: e.speaker, text: e.quote ?? e.summary, at: e.occurred_at, confirmed: true })),
+    said: [...x.evidence.filter((e) => e.status === "verified").slice(-3).reverse().map((e) => ({ who: e.speaker, text: agreedPoint(e), at: e.occurred_at, confirmed: true })),
       ...x.touches.filter((t) => t.outcome === "talked").reverse().slice(0, 3).map((t) => ({ who: t.person_name, text: t.note!, at: t.at, confirmed: false }))],
     changed: reading ? { headline: reading.headline, changes: reading.changes } : null, contradicted: x.contradicted,
     ahead: ahead.steps,

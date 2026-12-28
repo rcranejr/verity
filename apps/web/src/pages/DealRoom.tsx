@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DEFAULT_ASKS, GAP_PRIORITY, QUESTIONS } from "@verity/core";
+import { DEFAULT_ASKS, GAP_PRIORITY, INTENT_LABELS, QUESTIONS, type Intent } from "@verity/core";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
@@ -186,6 +186,7 @@ export function DealRoom({ me }: { me: Me }) {
               <div style={{ fontSize: 12, color: "#7fa1c9" }}>From the default playbook · editable in Playbook Studio</div>
             </section>
           )}
+          {!deal.is_closed && <IntentCard intent={room.data.intent} />}
           {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
           {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
           <details className="card" style={{ padding: "12px 16px" }}>
@@ -239,6 +240,20 @@ export function DealRoom({ me }: { me: Me }) {
   );
 }
 
+/** What the buyer has done lately. Actions show they're working on it; only their words confirm anything. */
+function IntentCard({ intent }: { intent: Intent }) {
+  return (
+    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }} aria-label="Buyer activity">
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+        <h2>What the buyer is doing</h2>
+        <Pill kind={intent.state === "working" ? "verified" : intent.state === "looking" ? "claimed" : "missing"}>{INTENT_LABELS[intent.state]}</Pill>
+      </div>
+      <div className="note">{intent.line}</div>
+      {intent.actions.map((a, i) => <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 14 }}><span>{a.text}</span><span className="note" style={{ whiteSpace: "nowrap" }}>{shortDate(a.at)}</span></div>)}
+    </section>
+  );
+}
+
 const REVIEW: Record<string, string> = { holds: "Evidence holds", coach: "Let's talk about this one", move_call: "The call should move" };
 
 /** The latest note from the weekly evidence review, so the rep sees what their manager decided. */
@@ -281,7 +296,7 @@ function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: (
   const [file, setFile] = useState<File | null>(null);
   const [source, setSource] = useState("zoom");
   const m = useMutation({
-    mutationFn: async () => api<{ lines: number; buyerSpeakers: string[]; evidenceStored: number | null }>(`/deals/${dealId}/calls`, {
+    mutationFn: async () => api<{ lines: number; buyerSpeakers: string[]; evidenceStored: number | null; readBack: string[] }>(`/deals/${dealId}/calls`, {
       method: "POST",
       body: JSON.stringify({ source, title: file!.name.replace(/\.vtt$/i, ""), occurredAt: new Date(file!.lastModified).toISOString(), vtt: await file!.text() }),
     }),
@@ -296,7 +311,7 @@ function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: (
         <Icon name="upload" />{file ? file.name : "Choose a .vtt file"}
         <input type="file" accept=".vtt,text/vtt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       </label>
-      {m.data && <div className="success">Read {m.data.lines} lines. {m.data.evidenceStored === null ? "AI extraction is off on this server." : `${m.data.evidenceStored} pieces of evidence added.`}</div>}
+      {m.data && <div className="success">Read {m.data.lines} lines. {m.data.evidenceStored === null ? "AI extraction is off on this server." : `${m.data.evidenceStored} pieces of evidence added.`}{m.data.readBack.length > 0 && ` The buyer agreed to ${m.data.readBack.length} thing${m.data.readBack.length === 1 ? "" : "s"} you read back.`}</div>}
       {m.error && <div className="error">{(m.error as Error).message}</div>}
       <button className="btn primary" disabled={!file || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Reading…" : "Upload transcript"}</button>
       {calls.length > 0 && (

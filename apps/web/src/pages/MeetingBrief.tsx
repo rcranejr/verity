@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { readBackLine } from "@verity/core";
 import { api, money, ROLE_LABELS, type MeetingBriefData } from "../api";
 import { Avatar, Pill, ScoreRing, shortDate, Skeleton } from "../components/ui";
 
@@ -35,11 +36,11 @@ export function MeetingBrief() {
             </section>
             {b.toConfirm.length > 0 && (
               <section className="card">
-                <div className="card-head"><h2>Check these with them</h2><span className="note">You heard these, and the buyer hasn&rsquo;t confirmed them yet</span></div>
+                <div className="card-head"><h2>Check these with them</h2><span className="note">Say each one back. A plain yes on a recorded call confirms it.</span></div>
                 {b.toConfirm.map((x, i) => (
                   <div key={i} style={{ padding: "10px 0", borderTop: i ? "1px solid var(--line)" : undefined }}>
                     <div className="lbl">{x.label}</div>
-                    <div style={{ fontSize: 16, lineHeight: 1.5, marginTop: 4 }}>&ldquo;{x.statement}&rdquo;</div>
+                    <div style={{ fontSize: 16, lineHeight: 1.5, marginTop: 4 }}>&ldquo;{readBackLine(x.statement)}&rdquo;</div>
                     {x.sentAt && <div className="note">Sent to them {shortDate(x.sentAt)}, no answer yet</div>}
                   </div>
                 ))}

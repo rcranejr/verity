@@ -1290,6 +1290,71 @@ describe("buyer confirm", () => {
     expect((await app.inject({ method: "POST", url: `${two}/check`, payload: { code: c2 } })).statusCode).toBe(400);
     await app.close();
   });
+
+  it("shows what was agreed, takes answers to open questions, and lets the buyer pass it to a colleague", async () => {
+    const rep = await as("rep1"), app = mailApp(), deal = s.deals.rep1;
+    outbox.length = 0;
+    const offered = (await app.inject({ url: `/deals/${deal}/confirm`, headers: rep })).json();
+    expect(offered.agreed.length).toBeGreaterThan(0);
+    // Who is on our side and who else they're looking at never go in by themselves.
+    expect([...offered.agreed, ...offered.open].some((x: { questionKey: string }) => ["champion", "competition"].includes(x.questionKey))).toBe(false);
+    const items = [{ kind: "agreed", questionKey: "why_change", statement: "Dispatchers re-route by hand" }, { questionKey: "worth", statement: "Late loads cost you $1.2M a year" },
+      { kind: "question", questionKey: "criteria", statement: "What will you judge this on?" }];
+    const send = (x: object[]) => app.inject({ method: "POST", url: `/deals/${deal}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", buyerEmail: "dana@buyer-co.test", emailIt: true, items: x } });
+    expect((await send([items[0]!])).statusCode).toBe(400);   // nothing to answer
+    const { link } = (await send(items)).json();
+    // Answering from the email opens the page on that answer; opening it sends nothing.
+    expect(outbox[0]!.text).toMatch(/That's right: https:\/\/app\.test\/c\/[0-9a-f]{64}\?i=[0-9a-f-]+&a=yes#k=/);
+    const key = outbox[0]!.text.match(/#k=([0-9a-f]{64})/)![1];
+    const page = (await app.inject({ url: link })).json();
+    expect(page.items.map((i: { kind: string }) => i.kind)).toEqual(["agreed", "claim", "question"]);
+
+    const pass = (payload: object, to = link) => app.inject({ method: "POST", url: `${to}/pass`, payload });
+    const sam = { name: "Sam Reed", title: "CFO", email: "sam@buyer-co.test" };
+    expect((await pass({ ...sam, key: "0".repeat(64) })).statusCode).toBe(400);   // holding the link isn't enough
+    expect((await pass({ ...sam, email: "sam@elsewhere.test", key })).json().error).toContain("your own company");
+
+    // A visit counts once from the mailbox and never from the link alone.
+    for (const k of ["0".repeat(64), key, key]) await app.inject({ method: "POST", url: `${link}/seen`, payload: { key: k } });
+    const room = async () => (await app.inject({ url: `/deals/${deal}`, headers: rep })).json();
+    expect((await room()).intent.actions).toContainEqual(expect.objectContaining({ kind: "opened", text: "Dana Ortiz opened what you agreed" }));
+
+    const [, claim, question] = page.items;
+    // A bare yes to a question isn't an answer.
+    expect((await app.inject({ method: "POST", url: link, payload: { answers: [{ id: question.id, answer: "confirmed" }], key } })).json()).toMatchObject({ confirmed: 0, answered: 0 });
+    expect((await app.inject({ method: "POST", url: link, payload: { answers: [{ id: claim.id, answer: "corrected", correction: "Closer to $1.1M a year" }, { id: question.id, answer: "corrected", correction: "Time to go live" }], key } })).json())
+      .toMatchObject({ corrected: 1, answered: 1, open: 0, checked: true });
+    expect((await room()).evidence).toContainEqual(expect.objectContaining({ question_key: "criteria", status: "verified", quote: "Time to go live", summary: "Answered by the buyer. We asked: What will you judge this on?" }));
+
+    // The colleague gets their own link and answers for themselves, starting from Dana's version.
+    expect((await pass({ ...sam, key })).json()).toEqual({ ok: true, name: "Sam Reed" });
+    expect((await pass({ ...sam, key })).json().error).toContain("already have it");
+    const mail = outbox.at(-1)!;
+    expect(mail).toMatchObject({ to: ["sam@buyer-co.test"], subject: "Dana Ortiz would like you to check this" });
+    const [, samLink, samKey] = mail.text.match(/(\/c\/[0-9a-f]{64})#k=([0-9a-f]{64})/)!;
+    const theirs = (await app.inject({ url: samLink })).json();
+    expect(theirs).toMatchObject({ passedBy: "Dana Ortiz", buyer: { name: "Sam Reed", title: "CFO" } });
+    expect(theirs.items[1]).toMatchObject({ kind: "claim", statement: "Closer to $1.1M a year", agreedBy: "Dana Ortiz", answer: null });
+    expect((await app.inject({ url: "/moments", headers: rep })).json().items[0]).toMatchObject({ kind: "forwarded" });
+    // The rep sees it was passed on, without a link to answer it with.
+    const listed = (await app.inject({ url: `/deals/${deal}/confirm`, headers: rep })).json().requests[0];
+    expect(listed).toMatchObject({ buyerName: "Sam Reed", passedFrom: "Dana Ortiz", link: null });
+    expect((await app.inject({ method: "POST", url: samLink, payload: { answers: [{ id: theirs.items[1].id, answer: "confirmed" }], key: samKey } })).json()).toMatchObject({ confirmed: 1, checked: true });
+    expect((await room()).evidence).toContainEqual(expect.objectContaining({ question_key: "worth", status: "verified", speaker: "Sam Reed (CFO)" }));
+    expect((await room()).intent).toMatchObject({ state: "working" });
+    await app.close();
+  });
+
+  it("confirms what the rep read back when the buyer said yes on the call", async () => {
+    const rep = await as("rep2"), deal = s.deals.rep2;
+    await app.inject({ method: "POST", url: `/deals/${deal}/entries`, headers: rep, payload: { questionKey: "process", summary: "Security review takes 3 weeks before signature" } });
+    const say = (yes: string) => app.inject({ method: "POST", url: `/deals/${deal}/calls`, headers: rep, payload: { source: "zoom", title: "Check-in", occurredAt: new Date().toISOString(),
+      vtt: `WEBVTT\n\n00:00:03.500 --> 00:00:07.000\n<v rep2>Let me make sure I have this right: security review takes three weeks before signature. Is that right?</v>\n\n00:00:08.000 --> 00:00:10.000\n<v Marcus Lee>${yes}</v>\n` } });
+    expect((await say("I'd need to check with legal.")).json().readBack).toEqual([]);
+    expect((await say("Yes, that's right.")).json().readBack).toHaveLength(1);
+    const ev = (await app.inject({ url: `/deals/${deal}`, headers: rep })).json().evidence;
+    expect(ev).toContainEqual(expect.objectContaining({ question_key: "process", status: "verified", source_type: "call", speaker: "Marcus Lee", quote: "Yes, that's right.", summary: expect.stringContaining("Security review takes 3 weeks") }));
+  });
 });
 
 describe("capture: calendar, email and recorder", () => {

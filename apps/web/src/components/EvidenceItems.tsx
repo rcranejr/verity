@@ -1,3 +1,4 @@
+import { READ_BACK_PREFIX } from "@verity/core";
 import type { Evidence } from "../api";
 import { EvidenceMenu, StatusLabel, useOpenEvidence } from "./EvidenceActions";
 import { shortDate } from "./ui";
@@ -26,6 +27,7 @@ export function EvidenceItems({ items, cited }: { items: Evidence[]; cited?: str
   return shown.map((e) => (
     <div key={e.id} className={`quote ${e.status === "contradicted" ? "bad" : e.source_type === "rep_entry" ? "rep" : ""}${cited?.includes(e.id) ? " cited" : ""}`}>
       <div>{e.quote ? <>&ldquo;{e.quote}&rdquo;</> : e.summary}</div>
+      {e.summary.startsWith(READ_BACK_PREFIX) && <div style={{ fontSize: 13 }}>{e.summary}</div>}
       <div className="note" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 2 }}>
         {sourceLine(e)}{e.status !== "verified" && <StatusLabel id={e.id} status={e.status} />}
       </div>
