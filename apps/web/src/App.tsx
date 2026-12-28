@@ -19,13 +19,13 @@ import { FollowUp } from "./pages/FollowUp";
 import { Users } from "./pages/Users";
 import { ComingSoon } from "./pages/ComingSoon";
 import { Accounts } from "./pages/Accounts";
-import { AccountPlanPage } from "./pages/AccountPlan";
+import { AccountDetails } from "./pages/AccountDetails";
 import { Modules } from "./pages/Modules";
 import { BuildBlock } from "./pages/BuildBlock";
 import { VerticalStudio } from "./pages/VerticalStudio";
 import { PersonalityEngine } from "./pages/PersonalityEngine";
 import { TeamPace } from "./pages/TeamPace";
-import { AccountCockpit } from "./pages/AccountCockpit";
+import { AccountGuide } from "./pages/AccountGuide";
 import { MutualPlan } from "./pages/MutualPlan";
 import { CSMWorkbench } from "./pages/CSMWorkbench";
 import { OrgToday } from "./pages/OrgToday";
@@ -92,8 +92,9 @@ function SignedInApp() {
         <Route path="/meetings/:id" element={<MeetingBrief />} />
         <Route path="/follow-ups/:id" element={<FollowUp />} />
         <Route path="/accounts" element={<Accounts />} />
-        <Route path="/accounts/:id" element={<AccountCockpit />} />
-        <Route path="/accounts/:id/edit" element={<AccountPlanPage />} />
+        <Route path="/accounts/:id" element={<AccountGuide />} />
+        <Route path="/accounts/:id/details" element={<AccountDetails />} />
+        <Route path="/accounts/:id/edit" element={<Navigate to="../details" relative="path" replace />} />
         <Route path="/accounts/:id/mutual-plan" element={<MutualPlan />} />
         <Route path="/se" element={<SEWorkbench />} />
         <Route path="/customers" element={<Customers />} />

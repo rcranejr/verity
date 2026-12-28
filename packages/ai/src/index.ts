@@ -11,5 +11,6 @@ export * from "./prompts/draftVertical.js";
 export * from "./prompts/buildJourney.js";
 export * from "./prompts/draftPlay.js";
 export * from "./prompts/ask.js";
-export * from "./prompts/assessWhiteSpace.js";
-export * from "./prompts/tailorPath.js";
+export { assessWhiteSpaceV1, findQuote, groundCells, type AssessInput, type AssessOutput, type GroundedCell } from "./prompts/assessWhiteSpace.js";
+export * from "./prompts/chooseBets.js";
+export * from "./prompts/outreach.js";

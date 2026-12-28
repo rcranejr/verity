@@ -3,87 +3,79 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, ApiError, money, ROLE_LABELS, SOURCE_LABELS, type AccountPlan, type Capability, type PlanRole, type PlanSource,
-  type PlanStep, type Stakeholder, type ValueItem, type ProposalContent, type SectionStatus, PROPOSAL_SECTIONS,
+  type MovesData, type PlanStep, type Stakeholder, type ValueItem, type ProposalContent, type SectionStatus, PROPOSAL_SECTIONS,
 } from "../api";
-import { BuildCard, MotionBar, PathTab, runBuild, WhiteSpaceTab, type Build } from "../components/PlanBuilder";
+import { AccountMoves, PersonalityBar } from "../components/AccountMoves";
+import { CustomFields } from "../components/CustomFields";
+import { MotionBar, WhiteSpaceTab, type Build } from "../components/PlanBuilder";
 import { Icon, Pill, ScoreRing, Skeleton, shortDate } from "../components/ui";
 
-const STEPS = ["Next steps", "White space", "Snapshot", "Buying team", "Vision", "Value", "Plan of attack"] as const;
+/** Each part of the record, by the name in its address. The last five have a checklist of what good looks like. */
+const SECTIONS = [["white-space", "White space"], ["answers", "Questions and answers"], ["company", "Company"], ["people", "People"], ["vision", "Vision"], ["value", "Value"], ["steps", "Steps and dates"]] as const;
 const ROLES = Object.keys(ROLE_LABELS) as PlanRole[];
 const SOURCES = Object.keys(SOURCE_LABELS) as PlanSource[];
 
-export function AccountPlanPage() {
+/** Everything behind the guided plan: the full record, for when someone wants to check or change a part of it. */
+export function AccountDetails() {
   const { id } = useParams();
   const qc = useQueryClient();
   const key = ["plan", id];
   const q = useQuery({ queryKey: key, queryFn: () => api<AccountPlan>(`/accounts/${id}/plan`) });
-  const [step, setStep] = useState(0);
-  const [params, setParams] = useSearchParams();
   const build = useQuery({ queryKey: ["build", id], queryFn: () => api<Build>(`/accounts/${id}/build`) });
-  const refresh = () => { for (const k of [key, ["build", id], ["cockpit", id], ["moves", id], ["proposal-content", id], ["accounts"], ["accounts-home"], ["accounts-overview"]]) void qc.invalidateQueries({ queryKey: k }); };
+  const guide = useQuery({ queryKey: ["guide", id], queryFn: () => api<{ canSetWebsite: boolean }>(`/accounts/${id}/guide`) });
+  const [params, setParams] = useSearchParams();
+  const step = Math.max(0, SECTIONS.findIndex(([k]) => k === (params.get("section") ?? (params.get("move") ? "answers" : ""))));
+  const refresh = () => { for (const k of [key, ["build", id], ["guide", id], ["cockpit", id], ["moves", id], ["proposal-content", id], ["accounts"], ["accounts-today"]]) void qc.invalidateQueries({ queryKey: k }); };
   const saveBuild = (path: string, method: string, body?: unknown) => api(`/accounts/${id}/build${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => { refresh(); return r; });
-  // A new account starts building by itself, once.
-  const start = !!params.get("research") && !!build.data;
-  useEffect(() => {
-    if (!start) return;
-    setParams({}, { replace: true });
-    if (build.data!.claude && build.data!.canEdit) void runBuild(id!, ["company", "people", "signals", "draft", "fit", "path"], refresh);
-  }, [start]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = (path: string, method: string, body?: unknown) =>
     api<AccountPlan>(`/accounts/${id}/plan${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) })
-      .then((p) => { qc.setQueryData(key, p); for (const k of [["accounts"], ["accounts-overview"], ["cockpit", id], ["build", id]]) qc.invalidateQueries({ queryKey: k }); return p; });
+      .then((p) => { qc.setQueryData(key, p); for (const k of [["accounts"], ["accounts-today"], ["guide", id], ["cockpit", id], ["build", id]]) void qc.invalidateQueries({ queryKey: k }); return p; });
   const create = useMutation({ mutationFn: () => save("", "POST") });
   const ready = useMutation({ mutationFn: () => save("/ready", "POST") });
 
   if (q.isLoading || build.isLoading) return <><Skeleton height={80} /><Skeleton height={400} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Account not found"}</div>;
   if (!build.data) return <div className="error">{(build.error as Error)?.message}</div>;
-  const p = q.data, b = build.data;
+  const p = q.data, b = build.data, needsPlan = step > 1 && !p.plan;
 
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="crumb"><Link to="/accounts">Accounts</Link> / <Link to={`/accounts/${id}`}>{p.account.name}</Link> / Plan details</div>
-          <h1>Account plan: {p.account.name}</h1>
+          <div className="crumb"><Link to="/accounts">Accounts</Link> / <Link to={`/accounts/${id}`}>{p.account.name}</Link> / Everything behind the plan</div>
+          <h1>{p.account.name}: everything behind the plan</h1>
           <div className="meta">
             {p.plan && <span className="chip">{p.plan.status === "ready" ? <><Icon name="check" size={14} />Ready</> : "Draft"} · updated {shortDate(p.plan.updated_at)}</span>}
             {p.deals.filter((d) => !d.is_closed).map((d) => <Link key={d.id} to={`/deals/${d.id}`} className="chip">{d.name} · {money(d.amount)}</Link>)}
+            <Link to={`/accounts/${id}/mutual-plan`} className="chip">Mutual plan</Link>
           </div>
         </div>
+        <Link to={`/accounts/${id}`} className="btn primary">Back to the plan</Link>
       </div>
-      {p.plan && <MotionBar b={b} save={saveBuild} />}
-
-      {!p.plan ? (
-        <div className="row">
-          <section className="card" style={{ flex: "1 1 400px", display: "flex", flexDirection: "column", gap: 12 }}>
-            <h2>No plan yet</h2>
-            <div className="note">Build it from their website, or start empty and fill it in yourself.</div>
-            <button className="btn" onClick={() => create.mutate()} disabled={create.isPending || !b.canEdit}>Start an empty plan</button>
-          </section>
-          <div style={{ flex: "1 1 400px" }}><BuildCard b={b} refresh={refresh} /></div>
-        </div>
-      ) : (
+      <div className="seg" role="tablist" aria-label="Parts of the plan" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
+        {SECTIONS.map(([k, label], i) => <button key={k} role="tab" aria-selected={step === i} onClick={() => setParams({ section: k }, { replace: true })}>{label}</button>)}
+      </div>
+      {step === 0 && <><MotionBar b={b} save={saveBuild} /><WhiteSpaceTab b={b} save={saveBuild} refresh={refresh} /></>}
+      {step === 1 && <AccountMoves accountId={id!} />}
+      {needsPlan && (
+        <section className="card" style={{ display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start" }}>
+          <h2>Nothing here yet</h2><div className="note">Research on the plan fills this in. You can also start it empty and write it yourself.</div>
+          <div className="evbtns"><button className="btn" onClick={() => create.mutate()} disabled={create.isPending || !b.canEdit}>Start it empty</button><Link className="btn" to={`/accounts/${id}`}>Go to the plan</Link></div>
+          {create.error && <div className="error">{(create.error as Error).message}</div>}
+        </section>
+      )}
+      {step === 2 && <Company id={id!} website={p.account.website ?? null} canSet={!!guide.data?.canSetWebsite} />}
+      {step > 1 && p.plan && (
         <div className="row">
           <div className="col" style={{ flex: "999 1 600px", minWidth: 0 }}>
-            <div className="seg" role="tablist" aria-label="Plan steps" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
-              {STEPS.map((s, i) => <button key={s} role="tab" aria-selected={step === i} onClick={() => setStep(i)}>{i + 1} · {s}</button>)}
-            </div>
-            {step === 0 && <PathTab b={b} save={saveBuild} openTab={() => setStep(1)} />}
-            {step === 1 && <WhiteSpaceTab b={b} save={saveBuild} refresh={refresh} />}
-            {step > 1 && <Guide step={step - 2} p={p} />}
+            <Guide step={step - 2} p={p} />
             {step === 2 && <SnapshotStep p={p} save={save} />}
             {step === 3 && <TeamStep p={p} save={save} />}
             {step === 4 && <VisionStep p={p} save={save} />}
             {step === 5 && <ValueStep p={p} save={save} />}
             {step === 6 && <StepsStep p={p} save={save} />}
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <button className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
-              <button className="btn primary" disabled={step === STEPS.length - 1} onClick={() => setStep(step + 1)}>Next step</button>
-            </div>
           </div>
           <aside className="col" style={{ flex: "1 1 320px", minWidth: 0 }}>
-            <BuildCard b={b} refresh={refresh} />
             <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div className="lbl">Plan readiness</div>
               <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><span className="big">{p.readiness!.pct}%</span><span className="note">complete and sourced</span></div>
@@ -102,10 +94,43 @@ export function AccountPlanPage() {
               <ScoreCard title="Vision" score={p.vision!.score} reasons={p.vision!.reasons} />
             </div>
             <ProposalFeed accountId={id!} version={p.plan.updated_at} />
-                      </aside>
+          </aside>
         </div>
       )}
     </>
+  );
+}
+
+/** The company's industry and website, and the fields this customer added. */
+function Company({ id, website, canSet }: { id: string; website: string | null; canSet: boolean }) {
+  const mv = useQuery({ queryKey: ["moves", id], queryFn: () => api<MovesData>(`/accounts/${id}/moves`) });
+  return (
+    <>
+      <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <Website key={website} id={id} website={website} canSet={canSet} />
+        {mv.data && <PersonalityBar data={mv.data} accountId={id} isLeader={mv.data.canSeeEngine} />}
+      </section>
+      <CustomFields concept="account" id={id} />
+    </>
+  );
+}
+
+/** The account's website. It decides whose email counts as the buyer's, so only a leader who isn't on the deal changes it. */
+function Website({ id, website, canSet }: { id: string; website: string | null; canSet: boolean }) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => api(`/accounts/${id}/website`, { method: "PUT", body: JSON.stringify({ website: value }) }),
+    onSuccess: () => { setValue(null); void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "ask" && q.queryKey[0] !== "me" }); },
+  });
+  if (value === null) return <div className="note">{website ?? "No website yet"}{canSet && <> <button className="linkbtn" onClick={() => { save.reset(); setValue(website ?? ""); }}>{website ? "Change website" : "Add website"}</button></>}</div>;
+  return (
+    <form className="evact" style={{ maxWidth: 460 }} onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <label className="field">Website<input autoFocus maxLength={300} value={value} placeholder="ridgeline.com" onChange={(e) => setValue(e.target.value)} /></label>
+      <p className="note">Only people with an email address at this website can confirm evidence for the buyer from now on. Open Buyer Confirm links sent to any other address are withdrawn. What's already confirmed stays.</p>
+      {save.error && <div className="error" role="alert">{(save.error as Error).message}</div>}
+      <div className="evbtns"><button className="btn primary" disabled={!value.trim() || value.trim() === website || save.isPending}>{save.isPending ? "Saving…" : "Save the website"}</button><button type="button" className="btn" onClick={() => setValue(null)}>Cancel</button></div>
+    </form>
   );
 }
 
@@ -221,7 +246,7 @@ function SnapshotStep({ p, save }: { p: AccountPlan; save: Save }) {
         <div style={{ display: "grid", gridTemplateColumns: "180px minmax(0,1fr) auto", gap: "10px 16px", fontSize: 14 }}>
           {p.plan!.snapshot.map((f, i) => <Fragment key={i}><span className="note">{f.label}</span><span>{f.value}</span>{f.url ? <a className="chip" style={{ fontSize: 11, padding: "2px 8px" }} href={f.url} target="_blank" rel="noreferrer">Source</a> : <span className="chip" style={{ fontSize: 11, padding: "2px 8px" }}>{f.source === "crm" ? "CRM" : "Research"}</span>}</Fragment>)}
         </div>
-      ) : <div className="note">No facts yet. Build the plan from their website to fill this in.</div>}
+      ) : <div className="note">No facts yet. Research on the plan fills this in.</div>}
       {p.plan!.research_sources.length > 0 && <details><summary className="note" style={{ cursor: "pointer" }}>{p.plan!.research_sources.length} web sources used</summary>
         <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 13, lineHeight: 1.7 }}>{p.plan!.research_sources.map((src) => <li key={src.n}><a href={src.url} target="_blank" rel="noreferrer">{src.title}</a></li>)}</ol></details>}
       <label style={field}>Annual revenue ($)<input value={d.annualRevenue} onChange={(e) => set({ ...d, annualRevenue: e.target.value })} inputMode="numeric" placeholder="Used to sanity-check value claims" /></label>

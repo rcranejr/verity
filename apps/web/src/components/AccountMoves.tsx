@@ -106,7 +106,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
   const verify = useMutation({ mutationFn: (id: string) => api<MovesData & { toConfirm?: { dealId: string | null; from: string } }>(`/asks/${id}/verify`, { method: "POST" }), onSuccess: set });
   const reopen = useMutation({ mutationFn: (id: string) => api<MovesData>(`/asks/${id}/reopen`, { method: "POST" }), onSuccess: set });
   const times = useMemo(slots, []);
-  // Other parts of the page (Signals check, the chapters) open a move here with ?move=<key>.
+  // A link can open one of these with ?move=<key>.
   const [params] = useSearchParams();
   const asked = params.get("move");
   useEffect(() => {
@@ -177,7 +177,7 @@ export function AccountMoves({ accountId }: { accountId: string }) {
               ) : (
                 <>
                   <Step n={1} done={false} title="Who to ask">
-                    {d.people.length === 0 ? <div className="note">No buying group mapped yet. <Link to={`/accounts/${accountId}/edit`}>Add people to the plan</Link>.</div> : (
+                    {d.people.length === 0 ? <div className="note">No buying group mapped yet. <Link to={`/accounts/${accountId}/details?section=people`}>Add people to the plan</Link>.</div> : (
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         {d.people.map((p) => (
                           <button key={p.name} onClick={() => setWho({ ...who, [cur.key]: p.name })} aria-pressed={p.name === personName}

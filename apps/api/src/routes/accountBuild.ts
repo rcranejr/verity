@@ -1,11 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
-  accountPath, combineResearch, domainOfWebsite, inferMotion, nameFromDomain, scoreFit, websiteProblem,
-  type FitReason, type Misfit, type Motion, type QuestionKey, type ResearchPart,
+  combineResearch, domainOfWebsite, inferMotion, nameFromDomain, scoreFit, websiteProblem,
+  type FitReason, type Misfit, type Motion, type ResearchPart,
 } from "@verity/core";
 import { audit, type Db, type RequestContext } from "@verity/db";
-import { assessWhiteSpaceV1, groundCells, tailorPathV1, type AiGateway, type ResearchFocus, type SellingContext } from "@verity/ai";
+import { assessWhiteSpaceV1, groundCells, type AiGateway, type ResearchFocus, type SellingContext } from "@verity/ai";
 import type { InContext } from "../app.js";
 import { loadPlan, runDraft, type Researcher } from "./accounts.js";
 import { canEdit } from "./cockpit.js";
@@ -16,26 +16,36 @@ const uuid = z.string().uuid();
 const FOCUS_LABEL: Record<string, string> = { company: "Company", people: "People", signals: "Signals that they need what we sell", pasted: "Notes a person added" };
 const STATUS = z.enum(["owned", "in_pipeline", "open", "not_fit", "unknown"]);
 const fromUrl = z.object({ website: z.string().trim().min(1).max(300), name: z.string().trim().max(200).nullish(), profileId: uuid.nullish(), motion: z.enum(["win", "expand"]).nullish() });
-const settings = z.object({ profileId: uuid, motion: z.enum(["win", "expand"]).nullable(), mark: z.object({ key: z.string().max(40), done: z.boolean() }) }).partial();
+const settings = z.object({ profileId: uuid, motion: z.enum(["win", "expand"]).nullable() }).partial();
 const cellBody = z.object({ unit: z.string().trim().min(1).max(80), productId: uuid, status: STATUS, amount: z.number().nonnegative().max(1e10).nullish() });
 
 interface Row { id: string; business_unit: string; unit_note: string | null; product_id: string; status: string; amount: string; origin: string; reasons: FitReason[]; misfit: Misfit | null; use_case: string | null; question: string | null }
 
-async function research(db: Db, accountId: string) {
+/** Everything researched or pasted for one account, as one set of notes with numbered sources. */
+export async function research(db: Db, accountId: string) {
   const rows = (await db.query<{ focus: string; notes: string; sources: ResearchPart["sources"]; created_at: Date }>(
     "SELECT focus, notes, sources, created_at FROM account_research WHERE account_id = $1 ORDER BY array_position(ARRAY['company','people','signals','pasted'], focus)", [accountId])).rows;
   return { rows, ...combineResearch(rows.map((r) => ({ ...r, focus: FOCUS_LABEL[r.focus]! }))) };
 }
 
 /** The profile this plan sells from: the one picked for the plan, otherwise the company's default. */
-const profileFor = (profiles: StoredProfile[], id: string | null | undefined) => profiles.find((p) => p.id === id) ?? profiles.find((p) => p.isDefault) ?? profiles[0] ?? null;
+export const profileFor = (profiles: StoredProfile[], id: string | null | undefined) => profiles.find((p) => p.id === id) ?? profiles.find((p) => p.isDefault) ?? profiles[0] ?? null;
 
 const cells = (db: Db, accountId: string, profileId: string) => db.query<Row>(
   "SELECT id, business_unit, unit_note, product_id, status, amount, origin, reasons, misfit, use_case, question FROM white_space WHERE account_id = $1 AND profile_id = $2 AND product_id IS NOT NULL ORDER BY business_unit", [accountId, profileId]).then((r) => r.rows);
 
 const FIT_ORDER = { strong: 0, possible: 1, unknown: 2, weak: 3 };
 
-/** Everything the plan's builder shows: what we sell, what was researched, the white space and the path. */
+/** What the buyer has said on this account's deals, newest first. */
+export async function buyerWords(db: Db, accountId: string) {
+  const deals = (await db.query<{ id: string }>("SELECT id FROM deals WHERE account_id = $1", [accountId])).rows.map((d) => d.id);
+  const rows = (await db.query<{ id: string; speaker: string | null; text: string }>(
+    "SELECT id, speaker, COALESCE(quote, summary) AS text FROM evidence WHERE deal_id = ANY($1::uuid[]) AND source_type <> 'rep_entry' ORDER BY occurred_at DESC LIMIT 60", [deals])).rows;
+  return { deals, rows };
+}
+export const ensurePlan = (db: Db, ctx: RequestContext, id: string) => db.query("INSERT INTO account_plans (tenant_id, account_id) VALUES ($1, $2) ON CONFLICT (tenant_id, account_id) DO NOTHING", [ctx.tenantId, id]);
+
+/** What the plan is built from: what we sell, what was researched and the white space. */
 export async function loadBuild(db: Db, accountId: string) {
   const p = await loadPlan(db, accountId);
   if (!p) return null;
@@ -65,20 +75,6 @@ export async function loadBuild(db: Db, accountId: string) {
   const wonDeals = (await db.query("SELECT 1 FROM deals WHERE account_id = $1 AND is_won", [accountId])).rowCount!;
   const guessed = inferMotion({ wonDeals, owned: owned.length, isCustomer: !!customer });
   const motion: Motion = plan?.motion ?? guessed;
-  // A buyer who confirmed something and later contradicted it hasn't confirmed it, so the latest word wins.
-  const verified = new Set((await db.query<{ question_key: QuestionKey }>(
-    `SELECT question_key FROM (SELECT DISTINCT ON (e.question_key) e.question_key, e.status FROM evidence e JOIN deals d ON d.id = e.deal_id
-       WHERE d.account_id = $1 AND NOT d.is_closed AND e.status IN ('verified', 'contradicted') ORDER BY e.question_key, e.occurred_at DESC) x WHERE status = 'verified'`, [accountId])).rows.map((x) => x.question_key));
-  const top = plays[0] ?? null;
-  const topProduct = top ? products.find((x) => x.id === top.productId)! : null;
-  const people = p.stakeholders.map((s) => ({ name: s.name as string, title: s.title as string | null, role: (s.confirmed_role ?? null) as string | null, contacted: s.contacted as boolean }));
-  const playbook = (plan?.playbook ?? {}) as { marks?: Record<string, string>; tailored?: Partial<Record<Motion, Record<string, { action?: string | null; who?: string | null; say?: string | null }>>> };
-  const path = accountPath({
-    motion, accountName: p.account.name, proofStep: profile?.proofStep || null, owned, verified, people,
-    play: top && topProduct ? { product: top.product, unit: top.unit, useCase: top.useCase, question: top.question, buyers: topProduct.buyers, quote: top.signals.find((s) => s.found)?.found?.quote ?? null } : null,
-    hasOpenDeal: p.deals.some((d) => !d.is_closed), buyerConfirmedValue: p.valueItems.some((v) => v.buyer_confirmed), renewalDate: customer?.renewal ?? null,
-    marks: playbook.marks ?? {}, tailored: playbook.tailored?.[motion] ?? {},
-  });
   return {
     account: { id: p.account.id as string, name: p.account.name as string, website: p.account.website as string | null }, hasPlan: !!plan,
     motion, motionSet: !!plan?.motion,
@@ -90,16 +86,15 @@ export async function loadBuild(db: Db, accountId: string) {
     // There's research that hasn't been matched to this profile, or what we sell or the research has changed since.
     fitStale: !!profile && r.rows.length > 0 && (!plan?.fit_checked_at || profile.updatedAt > plan.fit_checked_at || r.rows.some((x) => x.created_at > plan.fit_checked_at)),
     units: [...new Set(space.map((x) => x.c.business_unit))].map((name) => ({ name, note: space.find((x) => x.c.business_unit === name)?.c.unit_note ?? null })),
-    cells: view, plays: plays.slice(0, 3).map((x) => ({ unit: x.unit, productId: x.productId })), path,
+    cells: view, plays: plays.slice(0, 3).map((x) => ({ unit: x.unit, productId: x.productId })),
   };
 }
 
-/** Builds an account plan from a website: research in three passes, then the plan, the white space and the path. */
+/** Builds an account plan from a website: research in three passes, then the plan and the white space. */
 export const accountBuildRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway; research?: Researcher }> = async (app, { inContext, gateway, research: researcher }) => {
   const OFF = { error: "Claude is turned off on this server, so it can't research. You can still fill in the plan and the white space yourself." };
   const MISSING = { error: "Account not found, or it isn't yours" };
   const editable = async (db: Db, id: string) => uuid.safeParse(id).success && (await canEdit(db, id));
-  const ensurePlan = (db: Db, ctx: RequestContext, id: string) => db.query("INSERT INTO account_plans (tenant_id, account_id) VALUES ($1, $2) ON CONFLICT (tenant_id, account_id) DO NOTHING", [ctx.tenantId, id]);
   const planProfile = async (db: Db, id: string) =>
     profileFor(await loadProfiles(db), (await db.query<{ profile_id: string | null }>("SELECT profile_id FROM account_plans WHERE account_id = $1", [id])).rows[0]?.profile_id);
 
@@ -128,7 +123,7 @@ export const accountBuildRoutes: FastifyPluginAsync<{ inContext: InContext; gate
       return v ? { ...v, canEdit: await canEdit(db, req.params.id), claude: !!gateway && !!researcher } : reply.code(404).send({ error: "Account not found" });
     }));
 
-  /** What we're selling them, whether it's a win or an expansion, and steps ticked off by hand. */
+  /** What we're selling them, and whether it's a win or an expansion. */
   app.patch<{ Params: { id: string } }>("/accounts/:id/build", (req, reply) =>
     inContext(req, async (db) => {
       const b = settings.safeParse(req.body);
@@ -136,21 +131,13 @@ export const accountBuildRoutes: FastifyPluginAsync<{ inContext: InContext; gate
       const id = req.params.id;
       if (!(await editable(db, id))) return reply.code(404).send(MISSING);
       await ensurePlan(db, req.ctx, id);
-      const { profileId, motion, mark } = b.data;
+      const { profileId, motion } = b.data;
       if (profileId) {
         if (!(await db.query("SELECT 1 FROM sell_profiles WHERE id = $1", [profileId])).rowCount) return reply.code(400).send({ error: "Pick what you're selling" });
-        // The words were written for the other products, and those products haven't been checked here.
-        await db.query("UPDATE account_plans SET profile_id = $2, playbook = playbook - 'tailored', fit_checked_at = NULL WHERE account_id = $1 AND profile_id IS DISTINCT FROM $2", [id, profileId]);
+        // The new products haven't been checked against this account yet.
+        await db.query("UPDATE account_plans SET profile_id = $2, fit_checked_at = NULL WHERE account_id = $1 AND profile_id IS DISTINCT FROM $2", [id, profileId]);
       }
       if (motion !== undefined) await db.query("UPDATE account_plans SET motion = $2 WHERE account_id = $1", [id, motion]);
-      if (mark) {
-        const step = (await loadBuild(db, id))!.path.find((s) => s.key === mark.key);
-        if (!step) return reply.code(400).send({ error: "That step isn't on this plan" });
-        if (step.buyerProof) return reply.code(400).send({ error: "Only the buyer's own words can clear this step. Log what they said on the deal, or send them a Buyer Confirm." });
-        await db.query(
-          mark.done ? "UPDATE account_plans SET playbook = jsonb_set(playbook, '{marks}', coalesce(playbook->'marks', '{}') || jsonb_build_object($2::text, now())) WHERE account_id = $1"
-            : "UPDATE account_plans SET playbook = playbook #- ARRAY['marks', $2::text] WHERE account_id = $1", [id, mark.key]);
-      }
       await audit(db, req.ctx, { actorType: "user", action: "plan.build_settings", entityType: "account", entityId: id, details: b.data });
       return loadBuild(db, id);
     }));
@@ -243,32 +230,6 @@ export const accountBuildRoutes: FastifyPluginAsync<{ inContext: InContext; gate
       return loadBuild(db, id);
     }));
 
-  /** Rewrites the path's words for this account. The steps, their order and what clears them don't change. */
-  app.post<{ Params: { id: string } }>("/accounts/:id/build/path", (req, reply) =>
-    inContext(req, async (db) => {
-      const id = req.params.id;
-      if (!(await editable(db, id))) return reply.code(404).send(MISSING);
-      if (!gateway) return reply.code(503).send(OFF);
-      await ensurePlan(db, req.ctx, id);
-      // Start from the standard words, not from what Claude wrote last time.
-      await db.query("UPDATE account_plans SET playbook = playbook - 'tailored' WHERE account_id = $1", [id]);
-      const v = (await loadBuild(db, id))!;
-      const profile = await planProfile(db, id);
-      const people = (await loadPlan(db, id))!.stakeholders.map((s) => ({ name: s.name as string, title: s.title as string | null, role: s.confirmed_role as string | null, contacted: s.contacted as boolean }));
-      const plays = v.plays.map((x) => v.cells.find((c) => c.unit === x.unit && c.productId === x.productId)!);
-      const deals = (await db.query<{ id: string }>("SELECT id FROM deals WHERE account_id = $1", [id])).rows;
-      const { output } = await gateway.run(db, req.ctx, tailorPathV1, {
-        accountName: v.account.name, seller: profile?.name ?? "our products", pitch: profile?.pitch ?? "", motion: v.motion, steps: v.path, people,
-        plays: plays.map((c) => ({ product: c.product, unit: c.unit, useCase: c.useCase, quotes: c.signals.flatMap((s) => (s.found ? [s.found.quote] : [])) })),
-        proof: v.profile?.products.filter((p) => plays.some((c) => c.productId === p.id)).flatMap((p) => p.proof.map((x) => x.text)) ?? [],
-        notes: (await research(db, id)).notes.slice(0, 40000),
-      }, deals.map((d) => ({ dealId: d.id, ref: `account:${id}` })));
-      const tailored = Object.fromEntries(output.steps.filter((s) => v.path.some((x) => x.key === s.key)).map((s) => [s.key, {
-        action: s.action, say: s.say, who: people.find((x) => x.name.toLowerCase() === s.who?.toLowerCase())?.name ?? null }]));
-      await db.query("UPDATE account_plans SET playbook = jsonb_set(playbook, '{tailored}', jsonb_build_object($2::text, $3::jsonb)) WHERE account_id = $1", [id, v.motion, JSON.stringify(tailored)]);
-      return loadBuild(db, id);
-    }));
-
   /** A person sets a cell: they own it, it's being sold, it's open, or it doesn't fit. A new unit name adds a row. */
   app.put<{ Params: { id: string } }>("/accounts/:id/build/cell", (req, reply) =>
     inContext(req, async (db) => {
@@ -288,28 +249,4 @@ export const accountBuildRoutes: FastifyPluginAsync<{ inContext: InContext; gate
       await audit(db, req.ctx, { actorType: "user", action: "white_space.set", entityType: "account", entityId: req.params.id, details: { ...b.data, product: p.product.name } });
       return loadBuild(db, req.params.id);
     }));
-
-  /** Puts a step from the path on the plan of attack, where it gets an owner and a date. */
-  app.post<{ Params: { id: string; key: string } }>("/accounts/:id/build/path/:key/commit", (req, reply) =>
-    inContext(req, async (db) => {
-      if (!(await editable(db, req.params.id))) return reply.code(404).send(MISSING);
-      const s = (await loadBuild(db, req.params.id))!.path.find((x) => x.key === req.params.key);
-      if (!s) return reply.code(404).send({ error: "That step isn't on this plan" });
-      await ensurePlan(db, req.ctx, req.params.id);
-      const planId = (await db.query<{ id: string }>("SELECT id FROM account_plans WHERE account_id = $1", [req.params.id])).rows[0]!.id;
-      const text = `${s.title}: ${s.action}`.slice(0, 500);
-      if (!(await db.query("SELECT 1 FROM plan_steps WHERE plan_id = $1 AND text = $2", [planId, text])).rowCount) {
-        await db.query("INSERT INTO plan_steps (tenant_id, plan_id, position, text, owner_name, committed) SELECT $1, $2, coalesce(max(position), -1) + 1, $3, $4, true FROM plan_steps WHERE plan_id = $2", [req.ctx.tenantId, planId, text, s.who]);
-        await db.query("UPDATE account_plans SET updated_at = now(), status = 'draft', ready_at = NULL WHERE id = $1", [planId]);
-        await audit(db, req.ctx, { actorType: "user", action: "plan.steps", entityType: "account_plan", entityId: planId, details: { added: s.key } });
-      }
-      return loadPlan(db, req.params.id);
-    }));
-
-  async function buyerWords(db: Db, accountId: string) {
-    const deals = (await db.query<{ id: string }>("SELECT id FROM deals WHERE account_id = $1", [accountId])).rows.map((d) => d.id);
-    const rows = (await db.query<{ id: string; speaker: string | null; text: string }>(
-      "SELECT id, speaker, COALESCE(quote, summary) AS text FROM evidence WHERE deal_id = ANY($1::uuid[]) AND source_type <> 'rep_entry' ORDER BY occurred_at DESC LIMIT 60", [deals])).rows;
-    return { deals, rows };
-  }
 };

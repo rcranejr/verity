@@ -34,6 +34,7 @@ import { confirmRoutes, publicConfirmRoutes } from "./routes/confirm.js";
 import type { NotifyDeps } from "./notify.js";
 import { accountRoutes, type Researcher } from "./routes/accounts.js";
 import { accountBuildRoutes } from "./routes/accountBuild.js";
+import { guideRoutes } from "./routes/guide.js";
 import { sellProfileRoutes } from "./routes/sellProfiles.js";
 import { moduleRoutes } from "./routes/modules.js";
 import { proposalRoutes, publicProposalRoutes } from "./routes/proposals.js";
@@ -203,6 +204,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(accountRoutes, { inContext, gateway: deps.gateway });
       secured.register(sellProfileRoutes, { inContext });
       secured.register(accountBuildRoutes, { inContext, gateway: deps.gateway, research: deps.research });
+      secured.register(guideRoutes, { inContext, gateway: deps.gateway, now });
       secured.register(integrationRoutes, { inContext, pool: deps.pool, crm: deps.crm });
     });
   }, { prefix });

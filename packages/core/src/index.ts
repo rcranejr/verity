@@ -28,5 +28,5 @@ export * from "./askActions.js";
 export * from "./vibe.js";
 export * from "./callNote.js";
 export * from "./whiteSpace.js";
-export * from "./accountPath.js";
+export * from "./bets.js";
 export * from "./sellTemplates.js";
