@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DEFAULT_ASKS, GAP_PRIORITY, INTENT_LABELS, QUESTIONS, type Intent } from "@verity/core";
+import { DEFAULT_ASKS, INTENT_LABELS, openGaps, QUESTIONS, agreedPoint, type Intent, type QuestionKey } from "@verity/core";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
 import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
@@ -12,8 +12,6 @@ import { CustomFields } from "../components/CustomFields";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
 
 
-const ASK: Record<string, string> = DEFAULT_ASKS;
-const PRIORITY: string[] = GAP_PRIORITY;
 
 /** Methodology element names that map onto each Deal Proof question, for the lens switch. */
 function lensLabels(m: MethodologyScore | undefined): Record<string, string> {
@@ -41,7 +39,6 @@ export function DealRoom({ me }: { me: Me }) {
   const techEmpty = !connected.technical.items.length && !connected.technical.team.length && !connected.technical.requests.length;
   const count = (s: string) => truth.questions.filter((q) => q.status === s).length;
   const isOwner = deal.owner_id === me.id;
-  const next = PRIORITY.map((k) => truth.questions.find((q) => q.key === k)!).find((q) => q.status === "at_risk" || q.status === "missing");
 
   // Reality check: rep entries compared with what buyers said on the same question.
   const checks = evidence.filter((e) => e.source_type === "rep_entry").map((rep) => {
@@ -71,6 +68,57 @@ export function DealRoom({ me }: { me: Me }) {
         </div>
       </div>
 
+      <DealNow room={room.data} />
+
+      <div className="dealcards">
+          {!deal.is_closed && <IntentCard intent={room.data.intent} />}
+          {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
+          <div className="col">{isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
+          <details className="card" style={{ padding: "12px 16px" }}>
+            <summary className="note" style={{ cursor: "pointer" }}>Upload a transcript by hand</summary>
+            <div style={{ marginTop: 10 }}><TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} /></div>
+          </details></div>
+      </div>
+
+      <details className="card fold">
+        <summary><h2>All the evidence</h2> <span className="note">Every question, with the words behind it</span></summary>
+        <section style={{ marginTop: 14 }}>
+            <div className="card-head">
+              <h2>What we know, and how we know it</h2>
+              <label className="note" style={{ display: "flex", gap: 8, alignItems: "center" }}>Shown as
+                <select value={lens} onChange={(e) => setLens(e.target.value)} aria-label="Methodology lens">{["Deal Proof", ...lensMethods.map((m) => m.name)].map((l) => <option key={l}>{l}</option>)}</select>
+              </label>
+            </div>
+            {planOnly.length > 0 && (
+              <div className="note" style={{ padding: "10px 12px", background: "var(--accent-soft)", borderRadius: 9, marginBottom: 4 }}>
+                From the account plan: {planOnly.map((e) => `${e.element} ${e.score}`).join(" · ")}
+              </div>
+            )}
+            <EvidenceActions deal={room.data.canAct ? { id: deal.id, name: deal.name } : null}>{truth.questions.map((q) => {
+              const items = evidence.filter((e) => e.question_key === q.key);
+              // Evidence is newest first. A rep's update never outranks the buyer, so show that it's in and what it waits for.
+              const waiting = q.status === "at_risk" && items[0]?.source_type === "rep_entry";
+              return (
+                <div key={q.key} className="knowrow" style={{ padding: "16px 0", borderTop: "1px solid var(--line-soft)" }}>
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{lens === "Deal Proof" ? QUESTION_LABELS[q.key] : labels[q.key]}</div>
+                    {lens !== "Deal Proof" && <div className="note">{QUESTION_LABELS[q.key]}</div>}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    <EvidenceItems items={items} />
+                    <EvidenceMenu id={`q:${q.key}`} about={aboutQuestion(room.data, q)} />
+                  </div>
+                  <div><StatusLabel id={`q:${q.key}`} status={q.status} />{waiting && <div className="note" style={{ marginTop: 6 }}>Newer note saved. Waiting for the buyer to confirm it.</div>}</div>
+                </div>
+              );
+            })}</EvidenceActions>
+          </section>
+      </details>
+
+
+      <details className="card fold">
+        <summary><h2>The rest of this deal</h2> <span className="note">Forecast call, buyer journey, your notes against the buyer&rsquo;s words, custom fields and scores</span></summary>
+        <div className="col" style={{ marginTop: 14 }}>
       <section className="card" style={{ padding: "14px 20px", display: "flex", flexWrap: "wrap", gap: "14px 28px", alignItems: "flex-start" }}>
         <div>
           <div className="lbl">Forecast call</div>
@@ -124,44 +172,6 @@ export function DealRoom({ me }: { me: Me }) {
       </div>
 
       <BuyerJourney dealId={deal.id} />
-
-
-
-
-      <div className="row">
-        <div className="col" style={{ flex: "999 1 560px", minWidth: 0 }}>
-          <section className="card">
-            <div className="card-head">
-              <h2>What we know, and how we know it</h2>
-              <div className="seg" role="tablist" aria-label="Methodology lens">
-                {["Deal Proof", ...lensMethods.map((m) => m.name)].map((l) => <button key={l} role="tab" aria-selected={lens === l} onClick={() => setLens(l)}>{l}</button>)}
-              </div>
-            </div>
-            {planOnly.length > 0 && (
-              <div className="note" style={{ padding: "10px 12px", background: "var(--accent-soft)", borderRadius: 9, marginBottom: 4 }}>
-                From the account plan: {planOnly.map((e) => `${e.element} ${e.score}`).join(" · ")}
-              </div>
-            )}
-            <EvidenceActions deal={room.data.canAct ? { id: deal.id, name: deal.name } : null}>{truth.questions.map((q) => {
-              const items = evidence.filter((e) => e.question_key === q.key);
-              // Evidence is newest first. A rep's update never outranks the buyer, so show that it's in and what it waits for.
-              const waiting = q.status === "at_risk" && items[0]?.source_type === "rep_entry";
-              return (
-                <div key={q.key} className="knowrow" style={{ padding: "16px 0", borderTop: "1px solid var(--line-soft)" }}>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>{lens === "Deal Proof" ? QUESTION_LABELS[q.key] : labels[q.key]}</div>
-                    {lens !== "Deal Proof" && <div className="note">{QUESTION_LABELS[q.key]}</div>}
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <EvidenceItems items={items} />
-                    <EvidenceMenu id={`q:${q.key}`} about={aboutQuestion(room.data, q)} />
-                  </div>
-                  <div><StatusLabel id={`q:${q.key}`} status={q.status} />{waiting && <div className="note" style={{ marginTop: 6 }}>Newer note saved. Waiting for the buyer to confirm it.</div>}</div>
-                </div>
-              );
-            })}</EvidenceActions>
-          </section>
-
           {checks.length > 0 && (
             <section className="card warm">
               <div className="card-head"><h2>Reality check: what the rep entered vs. what the buyer said</h2></div>
@@ -175,27 +185,6 @@ export function DealRoom({ me }: { me: Me }) {
               <div className="note" style={{ marginTop: 8 }}>Selverity doesn't judge intent. It flags entries it can't trace to the buyer, so the rep can confirm them or use the buyer's own words.</div>
             </section>
           )}
-        </div>
-
-        <aside className="col" style={{ flex: "1 1 320px", minWidth: 0 }}>
-          {next && (
-            <section className="card dark" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div className="lbl" style={{ color: "#7fa1c9" }}>Next best action</div>
-              <div style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.4 }}>{next.status === "at_risk" ? "Resolve" : "Close the gap on"}: {QUESTION_LABELS[next.key]}</div>
-              <div style={{ fontSize: 14, lineHeight: 1.55, color: "#cbd5e1" }}>Ask on your next call: &ldquo;{ASK[next.key]}&rdquo;</div>
-              <div style={{ fontSize: 12, color: "#7fa1c9" }}>From the default playbook · editable in Playbook Studio</div>
-            </section>
-          )}
-          {!deal.is_closed && <IntentCard intent={room.data.intent} />}
-          {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
-          {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
-          <details className="card" style={{ padding: "12px 16px" }}>
-            <summary className="note" style={{ cursor: "pointer" }}>Upload a transcript by hand</summary>
-            <div style={{ marginTop: 10 }}><TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} /></div>
-          </details>
-        </aside>
-      </div>
-
       <CustomFields concept="deal" id={deal.id} />
       {!techEmpty && <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />}
       <details className="card more-scores">
@@ -236,7 +225,44 @@ export function DealRoom({ me }: { me: Me }) {
           {techEmpty && <TechnicalWin dealId={deal.id} t={connected.technical} isOwner={isOwner} />}
         </div>
       </details>
+        </div>
+      </details>
     </>
+  );
+}
+
+/** The deal in one look: what the buyer agreed to, what's still open, and the one thing to do next. */
+function DealNow({ room }: { room: Room }) {
+  const { truth, evidence, deal } = room;
+  const agreed = truth.questions.filter((q) => q.status === "verified");
+  const open = openGaps(truth.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status })));
+  const next = open[0];
+  const said = (key: string) => evidence.find((e) => e.question_key === key && e.status === "verified");
+  const heard = next?.status === "claimed" ? evidence.find((e) => e.question_key === next.key && e.status === "claimed") : undefined;
+  return (
+    <section className="dealnow" aria-label="Where this deal is">
+      <div className="card">
+        <h2>What&rsquo;s agreed</h2>
+        {agreed.length ? agreed.map((q) => { const e = said(q.key); return <div key={q.key} className="line"><b>{QUESTION_LABELS[q.key]}</b>{e && <span>&ldquo;{agreedPoint(e)}&rdquo;{e.speaker && <span className="note"> {e.speaker.replace(/\s*\([^)]*\)$/, "")}</span>}</span>}</div>; })
+          : <div className="note">The buyer hasn&rsquo;t confirmed anything yet.</div>}
+      </div>
+      <div className="col">
+      {!deal.is_closed && (
+        <div className="card dark">
+          <div className="lbl" style={{ color: "#7fa1c9" }}>Next step</div>
+          {!next ? <div className="do">Every question is confirmed. Agree the signing date.</div> : heard ? (
+            <><div className="do">Get the buyer to confirm: &ldquo;{heard.summary}&rdquo;</div><div className="why">You heard it, and only their word makes it count. Send it to them below.</div></>
+          ) : (
+            <><div className="do">Ask: &ldquo;{DEFAULT_ASKS[next.key]}&rdquo;</div><div className="why">{next.status === "at_risk" ? "What the buyer said goes against what we have on this." : `Nobody has told you the answer to "${QUESTION_LABELS[next.key]}" yet.`}</div></>
+          )}
+        </div>
+      )}
+      <div className="card">
+        <h2>What&rsquo;s open</h2>
+        {open.length ? <EvidenceActions deal={room.canAct ? { id: deal.id, name: deal.name } : null}>{open.map((q) => <div key={q.key}><div className="line flat"><span>{QUESTION_LABELS[q.key]}</span><StatusLabel id={`now:${q.key}`} status={q.status} /></div><EvidenceMenu id={`now:${q.key}`} about={aboutQuestion(room, q)} /></div>)}</EvidenceActions> : <div className="note">Nothing. The buyer has confirmed all eight.</div>}
+      </div>
+      </div>
+    </section>
   );
 }
 
@@ -327,5 +353,5 @@ function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: (
 function ProposalChip({ dealId }: { dealId: string }) {
   const nav = useNavigate();
   const m = useMutation({ mutationFn: () => api<{ id: string }>(`/deals/${dealId}/proposal`, { method: "POST" }), onSuccess: (r) => nav(`/proposals/${r.id}`) });
-  return <button className="chip" style={{ cursor: "pointer", font: "inherit" }} disabled={m.isPending} onClick={() => m.mutate()}><Icon name="proposals" size={14} />Proposal</button>;
+  return <button className="chip" style={{ cursor: "pointer", fontFamily: "inherit" }} disabled={m.isPending} onClick={() => m.mutate()}><Icon name="proposals" size={14} />Proposal</button>;
 }

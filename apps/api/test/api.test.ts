@@ -1345,6 +1345,22 @@ describe("buyer confirm", () => {
     await app.close();
   });
 
+  it("gives one Confirmed Revenue figure: the deals whose buyer confirmed the problem, the worth and who signs", async () => {
+    const get = async (who: "rep1" | "mgr1", scope: string) => (await app.inject({ url: `/home/confirmed?scope=${scope}`, headers: await as(who) })).json();
+    const r = await get("rep1", "team");
+    expect(r.scope).toBe("mine");   // a rep never gets the team's
+    const room = (await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json();
+    const all3 = ["why_change", "worth", "decider"].every((k) => room.truth.questions.find((q: { key: string }) => q.key === k).status === "verified");
+    expect(r.confirmed).toBe(all3 ? Number(room.deal.amount) : 0);
+    const team = await get("mgr1", "team");
+    expect(team.scope).toBe("team");
+    expect(team.confirmed).toBeGreaterThanOrEqual(r.confirmed);
+    expect(team.openDeals).toBeGreaterThan(r.openDeals);
+    // What the rep types when a buyer answers is kept in their words, to confirm.
+    await app.inject({ method: "POST", url: "/moves/outcome", headers: await as("rep1"), payload: { dealId: s.deals.rep1, actionKind: "close_gap", questionKey: "competition", outcome: "answered", note: "Only looking at doing nothing" } });
+    expect((await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json().evidence).toContainEqual(expect.objectContaining({ question_key: "competition", status: "claimed", summary: "Only looking at doing nothing" }));
+  });
+
   it("confirms what the rep read back when the buyer said yes on the call", async () => {
     const rep = await as("rep2"), deal = s.deals.rep2;
     await app.inject({ method: "POST", url: `/deals/${deal}/entries`, headers: rep, payload: { questionKey: "process", summary: "Security review takes 3 weeks before signature" } });

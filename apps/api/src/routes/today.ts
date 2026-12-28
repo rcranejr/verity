@@ -183,12 +183,14 @@ export async function todayFor(db: Db, userId: string, at: Date, tz: string) {
   const visionCount = forecastDeals.filter((d) => truth.get(d.id)!.questions.find((q) => q.key === "why_change")?.status === "verified").length;
   const closingSoon = open.filter((d) => { const c = meta.get(d.id)!.close_date; return c && new Date(c).getTime() - at.getTime() <= 30 * 86_400_000; }).length;
   const withDone = actions.map((a) => ({ ...a, done: done.get(moveKey(a)) ?? null }));
+  // Three moves with a buyer come first. The forecast call, recaps and CRM fields are paperwork and wait in one list.
+  const buyerMoves = withDone.filter((a) => a.kind === "close_gap" || a.kind === "re_engage").slice(0, 3);
   const nextUp = withDone.find((a) => !a.done);
   const evidenceBacked = Math.max(f.evidence.commit - ctx.closedWon, 0);
 
   return {
     name: me.name, dateLabel: day.label, timeZone: tz,
-    actions: withDone.slice(0, 3), alsoToday: withDone.slice(3, 6),
+    actions: buyerMoves, alsoToday: withDone.filter((a) => a.kind === "submit_forecast" || a.kind === "plan").slice(0, 4),
     meetings: withGoals,
     momentum: {
       dial: { quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked, toGo: ctx.quota === null ? null : Math.max(ctx.quota - ctx.closedWon - evidenceBacked, 0) },
@@ -317,7 +319,7 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
          VALUES ($1, app_user_id(), $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
         [req.ctx.tenantId, b.data.dealId ?? null, b.data.actionKind, b.data.questionKey ?? null, b.data.outcome, b.data.outcome === "answered" ? b.data.worth ?? 0 : 0, b.data.note ?? null, at])).rows[0]!;
       if (b.data.outcome === "answered" && b.data.dealId && b.data.questionKey) {
-        await recordClaim(db, req.ctx, b.data.dealId, b.data.questionKey, "Rep logged that the buyer answered. Waiting for the buyer's own words.", at);
+        await recordClaim(db, req.ctx, b.data.dealId, b.data.questionKey, b.data.note?.trim() || "Rep logged that the buyer answered. Waiting for the buyer's own words.", at);
       }
       await audit(db, req.ctx, { actorType: "user", action: "move.outcome", entityType: "move_outcome", entityId: row.id, details: { ...b.data } });
       return reply.code(201).send({ id: row.id });

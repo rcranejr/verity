@@ -3,6 +3,7 @@ import { DEFAULT_ASKS, QUESTIONS, evidenceCategory, type QuestionKey } from "@ve
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
+import { confirmedRevenueFor } from "../confirmedRevenue.js";
 import { buildCockpit } from "./cockpit.js";
 
 const DAY = 86_400_000;
@@ -19,6 +20,14 @@ const quarterEnd = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), Math.flo
 
 export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   const isLead = async (db: Db) => (await db.query<{ role: string }>("SELECT role FROM users WHERE id = app_user_id()")).rows[0]!.role !== "rep";
+
+  /** Confirmed Revenue: one figure, read by every screen that shows it. */
+  app.get<{ Querystring: { scope?: string } }>("/home/confirmed", (req) =>
+    inContext(req, async (db) => {
+      const team = req.query.scope === "team" && (await isLead(db));
+      return { scope: team ? "team" : "mine", ...(await confirmedRevenueFor(db, team ? "team" : "mine", now())) };
+    }),
+  );
 
   /** The accounts landing page: how the territory is moving, the map, what moved this week, and the list by what to do. */
   app.get<{ Querystring: { scope?: string } }>("/home/accounts", (req) =>

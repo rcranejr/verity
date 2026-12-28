@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, CATEGORY_LABELS, money, moneyK, type Numbers, type TeamForecast as TF, type TeamReport } from "../api";
+import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
+import { ForecastTabs } from "../components/ForecastTabs";
 import { Avatar, Bar, Icon, Pill, Skeleton, scoreColor } from "../components/ui";
 
 const CHECKPOINTS = [1, 4, 8];
@@ -99,6 +101,7 @@ export function TeamForecast() {
           <h1>{t.isMe ? "Team forecast" : `${first(t.manager.name)}'s team`}</h1>
           {t.rollsUpTo && <div className="note" style={{ marginTop: 4 }}>Rolls up to {t.rollsUpTo}</div>}
         </div>
+        {t.isMe && <ForecastTabs />}
         <div className="seg" role="tablist" aria-label="Checkpoint">
           {CHECKPOINTS.map((w) => {
             const state = w === t.checkpoint ? (t.myCalls.some((c) => c.week === w) ? "submitted" : "open") : w < t.checkpoint ? "locked" : "not yet";
@@ -106,6 +109,8 @@ export function TeamForecast() {
           })}
         </div>
       </div>
+
+      {t.isMe && <ConfirmedRevenue scope="team" />}
 
       <div className="grid4">
         <Tile label="Reps' roll-up" n={repTotal} sub={live && missing.length ? `${t.totals.submitted} of ${t.reports.length} submitted this week` : undefined} />
