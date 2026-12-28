@@ -610,3 +610,11 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; 
   .shell:not(.asking) .nav > details.navgroup:not([open]) { grid-column: span 2; }
 }
 @media (max-width: 480px) { .askbar { padding: 10px 14px; gap: 12px; } .askbar .logo { width: 92px; } .askbar .ways a { padding: 0 9px; gap: 5px; } }
+/* The leader's numbers on Today: the logo's green, light enough to read on, next to the navy Confirmed Revenue. */
+.numbers { background: linear-gradient(150deg, #f3fadf 0%, #dfeeb5 100%); border: 1px solid #cfe39a; border-radius: 18px; padding: 20px 26px 24px; } .numbers .note { color: #41522b; }
+.numbers .track { height: 10px; border-radius: 5px; background: rgba(255, 255, 255, .85); overflow: hidden; } .numbers .track > div { height: 100%; border-radius: 5px; }
+.numbers-top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 30px; margin-top: 16px; } .numbers-gap { display: flex; flex-direction: column; gap: 8px; border-left: 1px solid #bcd481; padding-left: 28px; }
+.numbers-gates { border-top: 1px solid #bcd481; margin-top: 20px; padding-top: 16px; } .numbers-gates h3 { margin: 0 0 2px; font-size: 16px; }
+.numbers .gate { display: grid; grid-template-columns: 130px minmax(0, 1fr) 170px; gap: 14px; align-items: center; font-size: 13px; padding: 4px 0; }
+@media (max-width: 760px) { .numbers { padding: 18px; } .numbers-top { grid-template-columns: minmax(0, 1fr); gap: 18px; } .numbers-gap { border-left: 0; padding-left: 0; } .numbers .gate { grid-template-columns: 1fr auto; gap: 5px 10px; } .numbers .gate .track { grid-row: 2; grid-column: 1 / -1; } }
+@media (max-width: 760px) { .row > .col { flex-basis: 100% !important; } .col > .card:has(> table) { overflow-x: auto; } }

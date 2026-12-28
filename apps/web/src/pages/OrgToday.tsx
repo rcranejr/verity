@@ -53,8 +53,38 @@ export function OrgToday() {
 
       <ConfirmedRevenue scope="team" />
 
+      <details className="fold numbers" open>
+        <summary><h2>Quota, the call and where deals are</h2> <span className="note">{moneyK(n.call)} called, {moneyK(n.won)} won{n.quota ? `, quota ${moneyK(n.quota)}` : ""}</span></summary>
+        <div className="numbers-top">
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="note">{company ? "Company number" : "Team number"}{n.quota ? `, against a quota of ${moneyK(n.quota)}` : ""}</div>
+            <Bar label="The call" value={n.call} of={n.quota || n.best} color="#0f2a4a" note={pct(n.call) !== null ? `${pct(n.call)}%` : ""} />
+            <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#5b8c14" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
+            <Bar label="Won so far" value={n.won} of={n.quota || n.best} color="#14b8a6" note={pct(n.won) !== null ? `${pct(n.won)}%` : ""} />
+          </div>
+          <div className="numbers-gap">
+            <div className="note">The gap</div>
+            <div style={{ fontFamily: "var(--display)", fontSize: 34, fontWeight: 700, lineHeight: 1.1 }}>{moneyK(Math.max(0, n.gap))}</div>
+            <div style={{ fontSize: 14 }}>{n.gap > 0 ? "is in Commit without a buyer-confirmed close plan. That\u2019s where to coach." : "Every Commit dollar has buyer evidence behind it."}</div>
+            <div className="note">Average proof on open deals: <b>{n.truth ?? "\u2014"}{n.truth !== null ? "%" : ""}</b> across {n.openCount} deals</div>
+          </div>
+        </div>
+        <div className="numbers-gates">
+          <h3>Where deals are</h3>
+          <div className="note" style={{ marginBottom: 10 }}>By the buyer step each open deal hasn&rsquo;t cleared yet, not the CRM stage.</div>
+          {d.gates.map((g) => (
+            <div key={g.gate} className="gate">
+              <b>{g.gate}. {g.name}</b>
+              <div className="track"><div style={{ width: `${(g.amount / max) * 100}%`, background: "#0f2a4a" }} /></div>
+              <span className="note">{g.count === 0 ? "No deals" : `${g.count} ${g.count === 1 ? "deal" : "deals"}, ${moneyK(g.amount)}${g.medianDays !== null ? `, ${g.medianDays} days` : ""}`}</span>
+            </div>
+          ))}
+          {d.pattern && <div style={{ marginTop: 10, fontSize: 14 }}>Most money is waiting at <b>{d.pattern.gate}</b>: {d.pattern.count} deal{d.pattern.count === 1 ? "" : "s"}, {moneyK(d.pattern.amount)}.</div>}
+        </div>
+      </details>
+
       <div className="row">
-        <div className="col" style={{ flex: "2 1 520px" }}>
+        <div className="col" style={{ flex: "2 1 520px", minWidth: 0 }}>
           {!company && (
             <div className="card">
               <div className="lbl">Coach today</div>
@@ -159,40 +189,6 @@ export function OrgToday() {
           </div>
         </div>
       </div>
-
-      <details className="card fold">
-        <summary><h2>Quota, the call and where deals are</h2> <span className="note">{moneyK(n.call)} called, {moneyK(n.won)} won{n.quota ? `, quota ${moneyK(n.quota)}` : ""}</span></summary>
-        <div className="col" style={{ marginTop: 14 }}>
-      <div className="hero" style={{ alignItems: "stretch" }}>
-        <div style={{ flex: "1 1 260px", display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="hero-sub">{company ? "Company number" : "Team number"}{n.quota ? ` · quota ${moneyK(n.quota)}` : ""}</div>
-          <Bar label="The call" value={n.call} of={n.quota || n.best} color="#7fa1c9" note={pct(n.call) !== null ? `${pct(n.call)}%` : ""} />
-          <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#c6de80" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
-          <Bar label="Won so far" value={n.won} of={n.quota || n.best} color="#ffffff" note="" />
-        </div>
-        <div className="streak" style={{ flex: "1 1 220px" }}>
-          <div className="hero-sub">The gap</div>
-          <div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>{moneyK(Math.max(0, n.gap))}</div>
-          <div className="hero-sub">{n.gap > 0 ? "is in Commit without a buyer-confirmed close plan. That’s where to coach." : "Every Commit dollar has buyer evidence behind it."}</div>
-          <div className="hero-sub">Average proof on open deals: <b style={{ color: "#fff" }}>{n.truth ?? "—"}{n.truth !== null ? "%" : ""}</b> across {n.openCount} deals</div>
-        </div>
-      </div>
-          <div className="card">
-            <div className="lbl">Where deals are</div>
-            <div className="note" style={{ marginBottom: 10 }}>By the buyer step each open deal hasn&rsquo;t cleared yet, not the CRM stage.</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {d.gates.map((g) => (
-                <div key={g.gate} style={{ display: "grid", gridTemplateColumns: "140px 1fr 150px", gap: 10, alignItems: "center", fontSize: 13 }}>
-                  <span><b>{g.gate}. {g.name}</b></span>
-                  <div className="bar"><div style={{ width: `${(g.amount / max) * 100}%`, background: "#0f2a4a" }} /></div>
-                  <span className="note">{g.count} · {moneyK(g.amount)}{g.medianDays !== null ? ` · ${g.medianDays}d` : ""}</span>
-                </div>
-              ))}
-            </div>
-            {d.pattern && <div className="note" style={{ marginTop: 10 }}>Most money is waiting at <b>{d.pattern.gate}</b>: {d.pattern.count} deal{d.pattern.count === 1 ? "" : "s"}, {moneyK(d.pattern.amount)}.</div>}
-          </div>
-        </div>
-      </details>
     </>
   );
 }
@@ -200,8 +196,8 @@ export function OrgToday() {
 function Bar({ label, value, of, color, note }: { label: string; value: number; of: number; color: string; note: string }) {
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span>{label}</span><b>{moneyK(value)} <span className="hero-sub">{note}</span></b></div>
-      <div style={{ height: 8, background: "#1e4976", borderRadius: 4, overflow: "hidden", marginTop: 4 }}><div style={{ width: `${Math.min(100, (value / Math.max(1, of)) * 100)}%`, height: "100%", background: color }} /></div>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span>{label}</span><b>{moneyK(value)} <span className="note">{note}</span></b></div>
+      <div className="track" style={{ marginTop: 5 }}><div style={{ width: `${Math.min(100, (value / Math.max(1, of)) * 100)}%`, background: color }} /></div>
     </div>
   );
 }
