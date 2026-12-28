@@ -5,9 +5,10 @@ import {
   api, ApiError, money, ROLE_LABELS, SOURCE_LABELS, type AccountPlan, type Capability, type PlanRole, type PlanSource,
   type PlanStep, type Stakeholder, type ValueItem, type ProposalContent, type SectionStatus, PROPOSAL_SECTIONS,
 } from "../api";
+import { BuildCard, MotionBar, PathTab, runBuild, WhiteSpaceTab, type Build } from "../components/PlanBuilder";
 import { Icon, Pill, ScoreRing, Skeleton, shortDate } from "../components/ui";
 
-const STEPS = ["Snapshot", "Buying team", "Vision", "Value", "Plan of attack"] as const;
+const STEPS = ["Next steps", "White space", "Snapshot", "Buying team", "Vision", "Value", "Plan of attack"] as const;
 const ROLES = Object.keys(ROLE_LABELS) as PlanRole[];
 const SOURCES = Object.keys(SOURCE_LABELS) as PlanSource[];
 
@@ -18,20 +19,26 @@ export function AccountPlanPage() {
   const q = useQuery({ queryKey: key, queryFn: () => api<AccountPlan>(`/accounts/${id}/plan`) });
   const [step, setStep] = useState(0);
   const [params, setParams] = useSearchParams();
-  const research = useMutation({
-    mutationFn: () => save("/research", "POST"),
-    onSettled: () => { qc.invalidateQueries({ queryKey: ["proposal-content", id] }); if (params.get("research")) setParams({}, { replace: true }); },
-  });
-  useEffect(() => { if (params.get("research") && !research.isPending && !research.isSuccess && !research.isError) research.mutate(); }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
+  const build = useQuery({ queryKey: ["build", id], queryFn: () => api<Build>(`/accounts/${id}/build`) });
+  const refresh = () => { for (const k of [key, ["build", id], ["cockpit", id], ["moves", id], ["proposal-content", id], ["accounts"], ["accounts-home"], ["accounts-overview"]]) void qc.invalidateQueries({ queryKey: k }); };
+  const saveBuild = (path: string, method: string, body?: unknown) => api(`/accounts/${id}/build${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => { refresh(); return r; });
+  // A new account starts building by itself, once.
+  const start = !!params.get("research") && !!build.data;
+  useEffect(() => {
+    if (!start) return;
+    setParams({}, { replace: true });
+    if (build.data!.claude && build.data!.canEdit) void runBuild(id!, ["company", "people", "signals", "draft", "fit", "path"], refresh);
+  }, [start]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = (path: string, method: string, body?: unknown) =>
     api<AccountPlan>(`/accounts/${id}/plan${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) })
-      .then((p) => { qc.setQueryData(key, p); for (const k of [["accounts"], ["accounts-overview"], ["cockpit", id]]) qc.invalidateQueries({ queryKey: k }); return p; });
+      .then((p) => { qc.setQueryData(key, p); for (const k of [["accounts"], ["accounts-overview"], ["cockpit", id], ["build", id]]) qc.invalidateQueries({ queryKey: k }); return p; });
   const create = useMutation({ mutationFn: () => save("", "POST") });
   const ready = useMutation({ mutationFn: () => save("/ready", "POST") });
 
-  if (q.isLoading) return <><Skeleton height={80} /><Skeleton height={400} /></>;
+  if (q.isLoading || build.isLoading) return <><Skeleton height={80} /><Skeleton height={400} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Account not found"}</div>;
-  const p = q.data;
+  if (!build.data) return <div className="error">{(build.error as Error)?.message}</div>;
+  const p = q.data, b = build.data;
 
   return (
     <>
@@ -45,15 +52,16 @@ export function AccountPlanPage() {
           </div>
         </div>
       </div>
+      {p.plan && <MotionBar b={b} save={saveBuild} />}
 
       {!p.plan ? (
         <div className="row">
           <section className="card" style={{ flex: "1 1 400px", display: "flex", flexDirection: "column", gap: 12 }}>
             <h2>No plan yet</h2>
-            <div className="note">Start empty, or let Selverity draft it from this account's deal evidence and your research notes.</div>
-            <button className="btn" onClick={() => create.mutate()} disabled={create.isPending}>Start an empty plan</button>
+            <div className="note">Build it from their website, or start empty and fill it in yourself.</div>
+            <button className="btn" onClick={() => create.mutate()} disabled={create.isPending || !b.canEdit}>Start an empty plan</button>
           </section>
-          <ResearchCard name={p.account.name} website={p.account.website} research={research} accountId={id!} onDone={(d) => qc.setQueryData(key, d)} />
+          <div style={{ flex: "1 1 400px" }}><BuildCard b={b} refresh={refresh} /></div>
         </div>
       ) : (
         <div className="row">
@@ -61,20 +69,21 @@ export function AccountPlanPage() {
             <div className="seg" role="tablist" aria-label="Plan steps" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
               {STEPS.map((s, i) => <button key={s} role="tab" aria-selected={step === i} onClick={() => setStep(i)}>{i + 1} · {s}</button>)}
             </div>
-            {research.isPending && <div className="card dark" style={{ display: "flex", gap: 12, alignItems: "center" }}><Icon name="spark" /><span>Researching {p.account.name} on the web and drafting the plan. This takes about a minute…</span></div>}
-            {research.error && <div className="error">{(research.error as Error).message}</div>}
-            <Guide step={step} p={p} />
-            {step === 0 && <SnapshotStep p={p} save={save} />}
-            {step === 1 && <TeamStep p={p} save={save} />}
-            {step === 2 && <VisionStep p={p} save={save} />}
-            {step === 3 && <ValueStep p={p} save={save} />}
-            {step === 4 && <StepsStep p={p} save={save} />}
+            {step === 0 && <PathTab b={b} save={saveBuild} openTab={() => setStep(1)} />}
+            {step === 1 && <WhiteSpaceTab b={b} save={saveBuild} refresh={refresh} />}
+            {step > 1 && <Guide step={step - 2} p={p} />}
+            {step === 2 && <SnapshotStep p={p} save={save} />}
+            {step === 3 && <TeamStep p={p} save={save} />}
+            {step === 4 && <VisionStep p={p} save={save} />}
+            {step === 5 && <ValueStep p={p} save={save} />}
+            {step === 6 && <StepsStep p={p} save={save} />}
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <button className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
               <button className="btn primary" disabled={step === STEPS.length - 1} onClick={() => setStep(step + 1)}>Next step</button>
             </div>
           </div>
           <aside className="col" style={{ flex: "1 1 320px", minWidth: 0 }}>
+            <BuildCard b={b} refresh={refresh} />
             <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div className="lbl">Plan readiness</div>
               <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><span className="big">{p.readiness!.pct}%</span><span className="note">complete and sourced</span></div>
@@ -93,8 +102,7 @@ export function AccountPlanPage() {
               <ScoreCard title="Vision" score={p.vision!.score} reasons={p.vision!.reasons} />
             </div>
             <ProposalFeed accountId={id!} version={p.plan.updated_at} />
-            <ResearchCard name={p.account.name} website={p.account.website} research={research} accountId={id!} onDone={(d) => qc.setQueryData(key, d)} compact researchedAt={p.plan.researched_at} />
-          </aside>
+                      </aside>
         </div>
       )}
     </>
@@ -107,37 +115,6 @@ function ScoreCard({ title, score, reasons }: { title: string; score: number; re
       <div className="lbl">{title}</div>
       <ScoreRing score={score} size={84} stroke={8} label={title} />
       <div className="note" style={{ textAlign: "center" }}>{reasons[0]}</div>
-    </section>
-  );
-}
-
-function ResearchCard({ name, website, research, accountId, onDone, compact, researchedAt }: {
-  name: string; website: string | null; research: { mutate: () => void; isPending: boolean }; accountId: string;
-  onDone: (p: AccountPlan) => void; compact?: boolean; researchedAt?: string | null;
-}) {
-  const [notes, setNotes] = useState("");
-  const [showPaste, setShowPaste] = useState(false);
-  const draft = useMutation({
-    mutationFn: () => api<AccountPlan>(`/accounts/${accountId}/plan/draft`, { method: "POST", body: JSON.stringify({ researchNotes: notes }) }),
-    onSuccess: (p) => { setNotes(""); onDone(p); },
-  });
-  return (
-    <section className="card dark" style={{ flex: compact ? "0 0 auto" : "1 1 400px", display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="lbl" style={{ color: "#7fa1c9" }}>Research and draft</div>
-      <div style={{ fontSize: 14, lineHeight: 1.5, color: "#cbd5e1" }}>
-        Selverity researches {name}{website ? ` (${website})` : ""} on the web: annual reports, earnings calls, news, leadership and job posts. It combines that with your calls and emails and fills the empty sections, with a source link for every fact. Nothing you entered is overwritten.
-      </div>
-      {researchedAt && <div style={{ fontSize: 12, color: "#7fa1c9" }}>Last researched {shortDate(researchedAt)}</div>}
-      <button className="btn light" onClick={() => research.mutate()} disabled={research.isPending}><Icon name="spark" />{research.isPending ? "Researching…" : researchedAt ? "Research again" : `Research ${name}`}</button>
-      <button type="button" onClick={() => setShowPaste(!showPaste)} style={{ background: "none", border: 0, color: "#7fa1c9", fontSize: 13, textAlign: "left", padding: 0 }}>
-        {showPaste ? "Hide" : "Or paste your own research (Sales Navigator, notes)"}
-      </button>
-      {showPaste && <>
-        <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Research notes"
-          placeholder="Paste LinkedIn profiles, notes from a call, anything public…" style={{ background: "#163a60", color: "#fff", borderColor: "#2e5a8e" }} />
-        <button className="btn" onClick={() => draft.mutate()} disabled={draft.isPending || !notes.trim()}>{draft.isPending ? "Drafting…" : "Draft from these notes"}</button>
-      </>}
-      {draft.error && <div className="error">{(draft.error as Error).message}</div>}
     </section>
   );
 }
@@ -244,7 +221,7 @@ function SnapshotStep({ p, save }: { p: AccountPlan; save: Save }) {
         <div style={{ display: "grid", gridTemplateColumns: "180px minmax(0,1fr) auto", gap: "10px 16px", fontSize: 14 }}>
           {p.plan!.snapshot.map((f, i) => <Fragment key={i}><span className="note">{f.label}</span><span>{f.value}</span>{f.url ? <a className="chip" style={{ fontSize: 11, padding: "2px 8px" }} href={f.url} target="_blank" rel="noreferrer">Source</a> : <span className="chip" style={{ fontSize: 11, padding: "2px 8px" }}>{f.source === "crm" ? "CRM" : "Research"}</span>}</Fragment>)}
         </div>
-      ) : <div className="note">No facts yet. Use "Draft the plan" with research notes to fill this in.</div>}
+      ) : <div className="note">No facts yet. Build the plan from their website to fill this in.</div>}
       {p.plan!.research_sources.length > 0 && <details><summary className="note" style={{ cursor: "pointer" }}>{p.plan!.research_sources.length} web sources used</summary>
         <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 13, lineHeight: 1.7 }}>{p.plan!.research_sources.map((src) => <li key={src.n}><a href={src.url} target="_blank" rel="noreferrer">{src.title}</a></li>)}</ol></details>}
       <label style={field}>Annual revenue ($)<input value={d.annualRevenue} onChange={(e) => set({ ...d, annualRevenue: e.target.value })} inputMode="numeric" placeholder="Used to sanity-check value claims" /></label>
@@ -273,6 +250,8 @@ function TeamStep({ p, save }: { p: AccountPlan; save: Save }) {
             <button className="btn" style={{ padding: 6 }} aria-label={`Remove ${s.name}`} onClick={() => set(rows.filter((_, j) => j !== i))}>×</button>
             <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8 }}>
               {s.contacted ? <Pill kind="verified">Spoken with</Pill> : <Pill kind="missing">No contact recorded</Pill>}
+              {s.source_url && <a className="note" style={{ textDecoration: "underline" }} href={s.source_url} target="_blank" rel="noreferrer">Where we found them</a>}
+              {s.name && <a className="note" style={{ textDecoration: "underline" }} href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${s.name} ${p.account.name}`)}`} target="_blank" rel="noreferrer">Find on LinkedIn</a>}
               {conflict && <span className="note" style={{ color: "var(--red)" }}>No calls or emails with {s.name || "this person"}. Mark Unknown until you've made contact.</span>}
             </div>
           </div>

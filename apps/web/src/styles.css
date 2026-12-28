@@ -508,3 +508,52 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .evbtns { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Stacked, a question's label comes before its evidence, so its choices open below it. */
 @media (max-width: 640px) { .knowrow > :nth-child(2), .proofrow > :nth-child(2) { order: 1; } }
+
+/* Account plan builder */
+.builder { display: flex; flex-direction: column; gap: 10px; }
+.builder-text { font-size: 14px; line-height: 1.55; color: #cbd5e1; }
+.builder-dim { font-size: 13px; line-height: 1.5; color: #afc5e0; }
+.builder-dim a { color: #fff; text-decoration: underline; }
+.builder-link { background: none; border: 0; padding: 0; color: #afc5e0; font-size: 13px; text-align: left; text-decoration: underline; }
+.builder textarea { background: #163a60; color: #fff; border-color: #2e5a8e; }
+.builder-err { display: block; font-size: 12px; }
+.phases-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.phases-list li { display: flex; gap: 10px; align-items: flex-start; }
+.phases-list li.running span { font-weight: 600; }
+.path-now { border-color: #99f6e4; background: #f0fdfa; display: flex; flex-direction: column; gap: 10px; }
+.path-now h2 { font-family: var(--display); font-size: 22px; }
+.path-now p, .path-body p { margin: 0; font-size: 15px; line-height: 1.55; }
+.path-now p.note, .path-body p.note { font-size: 13px; }
+.path { list-style: none; margin: 0; padding: 0; }
+.path li { border-top: 1px solid var(--line-soft); }
+.path li > button { width: 100%; display: flex; gap: 12px; align-items: center; padding: 12px 4px; background: none; border: 0; text-align: left; font-size: 14px; color: var(--ink); }
+.path-title { flex: 1; font-weight: 600; }
+.path li.later .path-title { font-weight: 500; color: var(--ink-2); }
+.path-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--grey-bg); color: var(--grey); flex-shrink: 0; }
+.path li.done .path-dot { background: var(--green-bg); color: var(--green); }
+.path li.now .path-dot { background: var(--accent); color: #fff; }
+.path-body { padding: 0 4px 16px 42px; display: flex; flex-direction: column; gap: 10px; }
+.reasons { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: var(--muted); }
+.reasons li { display: flex; gap: 8px; align-items: flex-start; }
+.reasons li svg { flex-shrink: 0; margin-top: 2px; }
+.reasons li.found { color: var(--ink); } .reasons li.found svg { color: var(--green); }
+.reasons li.against { color: var(--red); }
+.reasons .note a { text-decoration: underline; }
+.space-scroll { overflow-x: auto; }
+.space { min-width: 640px; table-layout: fixed; border-collapse: separate; border-spacing: 6px; margin: -6px; }
+.space th, .space td { padding: 0; border: 0; }
+.space tbody tr:hover td { background: none; }
+.space th:first-child { width: 116px; }
+.space thead th { white-space: normal; vertical-align: bottom; letter-spacing: 0; text-transform: none; font-size: 12px; }
+.space tbody th { white-space: normal; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.space tbody th .note { display: block; font-size: 11px; font-weight: 400; }
+.cell { width: 100%; min-height: 48px; border-radius: 9px; border: 0; font-size: 12px; font-weight: 600; background: var(--grey-bg); color: var(--grey); padding: 4px; }
+.cell small { display: block; font-weight: 500; }
+.cell.strong { background: #b45309; color: #fff; } .cell.possible { background: #fde68a; color: var(--ink); }
+.cell.in_pipeline { background: var(--accent); color: #fff; } .cell.owned { background: var(--green); color: #fff; }
+.cell[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cell-edit { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; border-top: 1px solid var(--line-soft); padding-top: 14px; }
+fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.product-form { background: #f8fafc; border-radius: 12px; padding: 16px; margin-top: 12px; display: flex; flex-direction: column; gap: 14px; }
+.signal-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 40px; gap: 8px; }
+@media (max-width: 760px) { .signal-row { grid-template-columns: minmax(0, 1fr) 40px; } .signal-row input { grid-column: 1 / -1; } .path-body { padding-left: 4px; } }

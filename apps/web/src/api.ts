@@ -51,7 +51,7 @@ export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: 
 export type PlanRole = "champion" | "economic_buyer" | "influencer" | "blocker" | "unknown";
 export type PlanSource = "call" | "meeting" | "email" | "document" | "guess";
 export interface AccountSummary { id: string; name: string; ownerName: string | null; openAmount: number; openDeals: number; planStatus: "none" | "draft" | "ready"; value: number | null; vision: number | null; readiness: number | null }
-export interface Stakeholder { id?: string; name: string; title: string | null; source: string; suggested_role: PlanRole | null; confirmed_role: PlanRole | null; vision_confirmed: boolean; contacted?: boolean }
+export interface Stakeholder { id?: string; name: string; title: string | null; source: string; suggested_role: PlanRole | null; confirmed_role: PlanRole | null; vision_confirmed: boolean; contacted?: boolean; source_url?: string | null }
 export interface ValueItem { id?: string; kind: "annual" | "ongoing"; label: string; amount: number; calculation: string | null; source_ref: string | null; buyer_confirmed: boolean }
 export interface Capability { id?: string; capability: string; coverage: "full" | "partial" | "none" | "unknown"; source_ref: string | null }
 export interface PlanStep { id?: string; text: string; owner_name: string | null; due_date: string | null; committed: boolean }
