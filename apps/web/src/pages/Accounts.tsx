@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, moneyK, type AccountsHome, type Zone } from "../api";
 import { Skeleton } from "../components/ui";
+import { NewPlanForm } from "../components/PlanBuilder";
 
 export const ZONES: Record<Zone, { name: string; sub: string; dot: string; bg: string; ink: string; soft: string }> = {
   press: { name: "Press these", sub: "known and moving", dot: "#0D9488", bg: "#F0FDFA", ink: "#0F766E", soft: "#CCFBF1" },
@@ -122,6 +123,7 @@ const savedChart = (): ChartKind => { try { const v = localStorage.getItem("veri
 
 export function Accounts() {
   const nav = useNavigate();
+  const [adding, setAdding] = useState(false);
   const [scope, setScope] = useState<"mine" | "all" | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [group, setGroup] = useState<"zone" | "az">("zone");
@@ -139,8 +141,10 @@ export function Accounts() {
         <div className="crumb">Accounts · your territory</div>
         <h1>{h.headline}</h1>
       </div>
-        {h.isLead && <div className="seg" role="tablist" aria-label="Whose accounts">{([["all", "My team"], ["mine", "Mine"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={h.scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>}
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button className="btn primary" onClick={() => setAdding(true)}>New account plan</button>
+        {h.isLead && <div className="seg" role="tablist" aria-label="Whose accounts">{([["all", "My team"], ["mine", "Mine"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={h.scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>}</div>
       </div>
+      {adding && <NewPlanForm onCancel={() => setAdding(false)} onCreated={(id, existing) => nav(`/accounts/${id}/edit${existing ? "" : "?research=1"}`)} />}
 
       <section className="hero" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 20 }}>
         <div><div className="lbl" style={{ color: "#94a3b8" }}>Room to grow</div><div className="big" style={{ color: "#c6de80" }}>{moneyK(h.stats.whiteSpace)}</div><div className="hero-sub">white space across {h.stats.accounts} accounts</div></div>

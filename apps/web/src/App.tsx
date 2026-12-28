@@ -38,6 +38,7 @@ import { BuyerProposal } from "./pages/BuyerProposal";
 import { Capture } from "./pages/Capture";
 import { EvidenceReview } from "./pages/EvidenceReview";
 import { BuyerConfirm } from "./pages/BuyerConfirm";
+import { SellProfiles } from "./pages/SellProfiles";
 import { Branding } from "./pages/Branding";
 
 export function App() {
@@ -74,6 +75,7 @@ function SignedInApp() {
         <Route path="/forecast" element={<Forecast />} />
         <Route path="/admin/users" element={<Users me={me.data} />} />
         <Route path="/admin/modules" element={<Modules me={me.data} />} />
+        <Route path="/what-we-sell" element={<SellProfiles />} />
         <Route path="/admin/branding" element={<Branding />} />
         <Route path="/admin/journey" element={<Journey features={me.data.features ?? []} />} />
         <Route path="/vibe" element={me.data.vibe_access ? <Vibe /> : <div className="error">You need Vibe access for this page. An admin can give it to you on the Users page.</div>} />

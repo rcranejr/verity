@@ -15,7 +15,7 @@ const LOOK: Record<ClaimStatus, { line: string; color: string; pill: string; lab
 const SOURCE_COLOR: Record<string, string> = { linkedin: "#0a66c2", news: "#d97706", jobs: "#8b5cf6", filing: "#64748b", web: "#0f2a4a", call: "#0f766e", email: "#0f766e" };
 const SOURCE_LABEL: Record<string, string> = { linkedin: "LinkedIn", news: "News", jobs: "Jobs", filing: "Filings", call: "Your calls" };
 const barColor = (pct: number, pub: boolean) => (pub ? "#94a3b8" : pct >= 100 ? "var(--green)" : pct > 0 ? "#d97706" : "var(--red)");
-const HEAT: Record<string, [string, string]> = { in_pipeline: ["#0f2a4a", "#fff"], not_fit: ["#f1f5f9", "#64748b"], unknown: ["#f1f5f9", "#64748b"] };
+const HEAT: Record<string, [string, string]> = { in_pipeline: ["#0f2a4a", "#fff"], owned: ["#115e59", "#fff"], not_fit: ["#f1f5f9", "#64748b"], unknown: ["#f1f5f9", "#64748b"] };
 const heat = (status: string, amount: number, max: number): [string, string] =>
   HEAT[status] ?? (amount >= max * 0.66 ? ["#b45309", "#fff"] : amount >= max * 0.33 ? ["#f59e0b", "#0a1d33"] : ["#fde68a", "#0a1d33"]);
 
@@ -254,7 +254,7 @@ export function AccountCockpit() {
         <section className="card" style={{ flex: "1 1 440px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="card-head" style={{ marginBottom: 0 }}><h2>White space</h2><span className="note">Darker = bigger</span></div>
           {d.whiteSpace.cells.length === 0 ? <div className="note">No white space mapped yet.</div> : (
-            <div style={{ display: "grid", gridTemplateColumns: `110px repeat(${d.whiteSpace.products.length}, minmax(0, 1fr))`, gap: 6, fontSize: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: `110px repeat(${d.whiteSpace.products.length}, minmax(84px, 1fr))`, gap: 6, fontSize: 12, overflowX: "auto" }}>
               <div />{d.whiteSpace.products.map((p) => <div key={p} className="lbl" style={{ fontSize: 10 }}>{p}</div>)}
               {d.whiteSpace.units.map((u) => [
                 <div key={u.name} style={{ fontWeight: 600, fontSize: 13, display: "flex", flexDirection: "column", justifyContent: "center" }}>{u.name}{u.note && <span className="note" style={{ fontSize: 11, fontWeight: 400 }}>{u.note}</span>}</div>,
@@ -263,13 +263,14 @@ export function AccountCockpit() {
                   const [bg, fg] = heat(cell?.status ?? "unknown", cell?.amount ?? 0, maxCell);
                   return <div key={`${u.name}${p}`} title={cell ? `${cell.status.replace("_", " ")}${cell.amount ? `, ${moneyK(cell.amount)}` : ""}` : "unknown"}
                     style={{ borderRadius: 8, minHeight: 40, display: "flex", alignItems: "center", justifyContent: "center", background: bg, color: fg, fontWeight: 600 }}>
-                    {cell?.status === "unknown" ? "?" : cell?.amount ? moneyK(cell.amount) : ""}
+                    {cell?.status === "unknown" ? "?" : cell?.amount ? moneyK(cell.amount) : cell?.status === "owned" ? "Owned" : cell?.status === "open" ? "Open" : ""}
                   </div>;
                 }),
               ])}
             </div>
           )}
           <div style={{ display: "flex", gap: 14, fontSize: 12, color: "var(--muted)", flexWrap: "wrap" }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: "#115e59" }} />They own it</span>
             <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: "#0f2a4a" }} />In pipeline</span>
             <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: "#f59e0b" }} />Open</span>
             <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: "#f1f5f9" }} />Not a fit</span>

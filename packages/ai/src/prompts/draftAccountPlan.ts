@@ -23,6 +23,7 @@ const oneOf = <T extends string>(values: readonly [T, ...T[]], fallback: T) =>
   z.preprocess((v) => (typeof v === "string" && (values as readonly string[]).includes(v) ? v : fallback), z.enum(values));
 
 const output = z.object({
+  companyName: optStr.optional(),
   snapshot: list(z.object({
     label: z.string(), value: z.string(),
     source: oneOf(["research_notes", "crm"] as const, "research_notes"),
@@ -33,6 +34,7 @@ const output = z.object({
     name: z.string(), title: optStr,
     suggestedRole: oneOf(["champion", "economic_buyer", "influencer", "blocker", "unknown"] as const, "unknown"),
     source: oneOf(["evidence", "research_notes", "crm"] as const, "research_notes"),
+    sourceN: z.preprocess((v) => (v === undefined || v === "" ? null : v), num.nullable()).optional(),
   }), 20),
   priority: optSourced,
   currentState: optSourced,
@@ -49,8 +51,8 @@ export type DraftPlanOutput = z.infer<typeof output>;
 /** v1: drafts an account plan from deal evidence and research notes. Every claim must cite an evidence ID or be marked unsourced. */
 export const draftAccountPlanV1: PromptDef<DraftPlanInput, DraftPlanOutput> = {
   id: "draft_account_plan",
-  version: 2,
-  maxTokens: 6000,
+  version: 3,
+  maxTokens: 16000,
   system: [
     "You draft a B2B sales account plan from evidence. The rep will review and confirm everything.",
     "Use ONLY the evidence list, the CRM deals and the research notes. Never use outside knowledge about the company.",
@@ -59,13 +61,15 @@ export const draftAccountPlanV1: PromptDef<DraftPlanInput, DraftPlanOutput> = {
     "Value items: only include amounts the evidence or notes actually support; show the arithmetic in 'calculation'. Do not invent numbers.",
     "Stakeholders: people named in the evidence, notes or CRM. Suggest a role only when the evidence supports it; otherwise 'unknown'.",
     "Steps: 3-6 concrete next actions that close the biggest gaps.",
-    "Research notes may mark cited facts with [n]. For each snapshot fact taken from the notes, set sourceN to that number.",
+    "Research notes may mark cited facts with [n]. For each snapshot fact and each person taken from the notes, set sourceN to that number.",
+    "companyName is the name the company uses for itself, from the notes, or null.",
     "If the sources say little about something, leave it empty (null or []). An empty field is better than a guess.",
     "Reply with one JSON object only, no other text, in exactly this shape:",
     JSON.stringify({
+      companyName: "Example Freight",
       snapshot: [{ label: "Revenue", value: "$1.4B (2025)", source: "research_notes", sourceN: 1 }],
       annualRevenue: 1400000000,
-      stakeholders: [{ name: "Dana Ortiz", title: "VP Operations", suggestedRole: "champion", source: "evidence" }],
+      stakeholders: [{ name: "Dana Ortiz", title: "VP Operations", suggestedRole: "champion", source: "evidence", sourceN: null }],
       priority: { text: "...", evidenceId: "ev-id-or-null" },
       currentState: { text: "...", evidenceId: null },
       futureState: { text: "...", evidenceId: null },

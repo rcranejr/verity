@@ -32,6 +32,7 @@ const LEAD: Item[] = [
   { to: "/admin/users", label: "Users", icon: "users", roles: ["admin"] },
   { to: "/admin/modules", label: "Methodologies", icon: "knowledge", roles: ["admin"] },
   { to: "/admin/journey", label: "Buyer journey", icon: "forecast", vibe: true },
+  { to: "/what-we-sell", label: "What you sell", icon: "deals", roles: ["admin", "revops"] },
   { to: "/admin/verticals", label: "Vertical Studio", icon: "accounts", roles: ["admin", "revops"] },
   { to: "/admin/branding", label: "Proposal branding", icon: "proposals", roles: ["admin"] },
   { to: "/admin/integrations", label: "CRM connection", icon: "upload", roles: ["admin", "revops"], feature: "crm_sync" },

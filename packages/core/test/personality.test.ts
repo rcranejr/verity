@@ -39,3 +39,13 @@ describe("account personality", () => {
     expect(personalityWarnings(r, inh.norms, "Regional carrier", { closeDate: "2027-11-20", startedAt: new Date("2027-10-01") }).map((w) => w.kind)).toEqual(["cycle"]);
   });
 });
+
+describe("classifying from research", () => {
+  const node = (key: string, name: string, synonyms: string[]) => ({ id: key, parentId: null, key, name, level: "vertical", naics: [], synonyms, sizeUnit: null, norms: {}, status: "published" }) as unknown as VNode;
+  const nodes = [node("legal", "Legal", ["legal", "law firm", "attorneys"])];
+  const account = { name: "Omterra", industry: null, website: "omterra.com" };
+  it("one passing word doesn't decide the industry, two different ones do", () => {
+    expect(classify({ ...account, text: "Its legal name is Siemens Energy AG" }, nodes).nodeId).toBeNull();
+    expect(classify({ ...account, text: "A law firm with 300 attorneys" }, nodes).nodeId).toBe("legal");
+  });
+});
