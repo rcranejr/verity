@@ -47,6 +47,7 @@ export function OrgToday() {
             <button role="tab" aria-selected={period === "next"} onClick={() => setPeriod("next")}>Next quarter</button>
           </div>
           <Link to="/today/mine" className="btn">My own deals</Link>
+          <Link to="/monday" className="btn primary">Monday review</Link>
         </div>
       </div>
 
@@ -152,7 +153,6 @@ export function OrgToday() {
             <div className="lbl" style={{ marginBottom: 6 }}>Go deeper</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <Link to="/team-forecast" className="linkish">Team forecast</Link>
-              <Link to="/team-pace" className="linkish">Team pace</Link>
               <Link to="/csm" className="linkish">CSM Workbench</Link>
             </div>
             {company && <div className="note" style={{ marginTop: 10 }}>Forecast accuracy by quarter appears once a full quarter has closed in Selverity.</div>}

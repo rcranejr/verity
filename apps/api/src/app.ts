@@ -38,6 +38,7 @@ import { guideRoutes } from "./routes/guide.js";
 import { sellProfileRoutes } from "./routes/sellProfiles.js";
 import { moduleRoutes } from "./routes/modules.js";
 import { proposalRoutes, publicProposalRoutes } from "./routes/proposals.js";
+import { promiseRoutes } from "./routes/promises.js";
 import { homeRoutes } from "./routes/homes.js";
 import { personalityRoutes } from "./routes/personality.js";
 import { csmRoutes } from "./routes/csm.js";
@@ -181,6 +182,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(momentumRoutes, { inContext, now });
       secured.register(cockpitRoutes, { inContext, now });
       secured.register(homeRoutes, { inContext, now });
+      secured.register(promiseRoutes, { inContext, now });
       secured.register(csmRoutes, { inContext, now });
       secured.register(orgTodayRoutes, { inContext, now });
       secured.register(personalityRoutes, { inContext, now, gateway: deps.gateway, crm: deps.crm });

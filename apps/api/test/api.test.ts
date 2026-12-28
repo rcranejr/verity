@@ -1361,6 +1361,44 @@ describe("buyer confirm", () => {
     expect((await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json().evidence).toContainEqual(expect.objectContaining({ question_key: "competition", status: "claimed", summary: "Only looking at doing nothing" }));
   });
 
+  it("keeps promises both ways, and lets the buyer mark their own done from their mailbox", async () => {
+    const rep = await as("rep1"), mgr = await as("mgr1"), app = mailApp(), deal = s.deals.rep1, due = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    outbox.length = 0;
+    const add = (headers: Record<string, string>, payload: object) => app.inject({ method: "POST", url: "/promises", headers, payload: { due, text: "Send the security form", ...payload } });
+    expect((await add(rep, { due: "2020-01-01" })).json().error).toContain("hasn't passed");
+    expect((await add(rep, { buyerName: "Dana Ortiz" })).statusCode).toBe(400);              // a buyer's promise belongs to a deal
+    expect((await add(rep, { ownerId: s.users.rep2 })).statusCode).toBe(404);                // nobody promises for a peer
+    expect((await add(await as("rep2"), { dealId: deal })).statusCode).toBe(404);
+    const theirs = (await add(rep, { dealId: deal, buyerName: "Dana Ortiz", onPage: true })).json().id;
+    const mine = (await add(rep, { dealId: deal, text: "Send the rollout plan" })).json().id;
+    expect((await add(mgr, { ownerId: s.users.rep1, text: "Call the CFO" })).statusCode).toBe(201);
+    expect((await add(mgr, { withId: s.users.rep1, text: "Join your CFO call" })).statusCode).toBe(201);
+    const list = (await app.inject({ url: "/promises/mine", headers: rep })).json();
+    expect(list.map((p: { text: string }) => p.text).sort()).toEqual(["Call the CFO", "Join your CFO call", "Send the rollout plan", "Send the security form"]);
+    expect((await app.inject({ url: "/promises/team", headers: rep })).statusCode).toBe(403);
+    expect((await app.inject({ url: "/promises/team", headers: mgr })).json().length).toBeGreaterThanOrEqual(4);
+    expect((await app.inject({ url: "/promises/mine", headers: await as("rep2") })).json()).toEqual([]);
+
+    // A moved date keeps the first one.
+    const later = new Date(Date.now() + 9 * 86_400_000).toISOString().slice(0, 10);
+    await app.inject({ method: "POST", url: `/promises/${mine}`, headers: rep, payload: { due: later } });
+    expect((await app.inject({ url: `/deals/${deal}/promises`, headers: rep })).json()).toContainEqual(expect.objectContaining({ id: mine, due: later, firstDue: due, keptOn: null }));
+    expect((await app.inject({ method: "POST", url: `/promises/${mine}`, headers: await as("rep2"), payload: { kept: true } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/promises/${mine}`, headers: rep, payload: { kept: true } })).statusCode).toBe(200);
+
+    // The buyer sees only what's on their page, and only their mailbox can change theirs.
+    const { link } = (await app.inject({ method: "POST", url: `/deals/${deal}/confirm`, headers: rep, payload: { buyerName: "Dana Ortiz", buyerEmail: "dana@buyer-co.test", emailIt: true, items: [{ questionKey: "why_now", statement: "You need this by April" }] } })).json();
+    const key = outbox[0]!.text.match(/#k=([0-9a-f]{64})/)![1];
+    expect((await app.inject({ url: link })).json().promises).toEqual([expect.objectContaining({ id: theirs, who: "Dana Ortiz", side: "buyer", yours: true, kept: false })]);
+    const done = (k: string, id = theirs) => app.inject({ method: "POST", url: `${link}/promise`, payload: { key: k, id } });
+    expect((await done("0".repeat(64))).statusCode).toBe(404);
+    expect((await done(key!, mine)).statusCode).toBe(404);
+    expect((await done(key!)).statusCode).toBe(200);
+    expect((await app.inject({ url: `/deals/${deal}/promises`, headers: rep })).json()).toContainEqual(expect.objectContaining({ id: theirs, keptBy: "buyer" }));
+    expect((await app.inject({ url: `/deals/${deal}`, headers: rep })).json().intent.actions).toContainEqual(expect.objectContaining({ kind: "kept_promise" }));
+    await app.close();
+  });
+
   it("confirms what the rep read back when the buyer said yes on the call", async () => {
     const rep = await as("rep2"), deal = s.deals.rep2;
     await app.inject({ method: "POST", url: `/deals/${deal}/entries`, headers: rep, payload: { questionKey: "process", summary: "Security review takes 3 weeks before signature" } });

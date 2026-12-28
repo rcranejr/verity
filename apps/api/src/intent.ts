@@ -23,6 +23,10 @@ export async function intentForDeals(db: Db, dealIds: string[], now: Date): Prom
     else if (r.last_seen_at) add(r.deal_id, "opened", r.buyer_name, `${r.buyer_name} opened what you agreed${r.opens > 1 ? ` ${r.opens} times` : ""}`, r.last_seen_at);
   }
 
+  for (const p of (await db.query<{ deal_id: string; buyer_name: string; text: string; kept_at: Date }>(
+    "SELECT deal_id, buyer_name, text, kept_at FROM promises WHERE deal_id = ANY($1::uuid[]) AND kept_by = 'buyer' AND kept_at > $2", [dealIds, since])).rows)
+    add(p.deal_id, "kept_promise", p.buyer_name, `${p.buyer_name} did what they promised: ${p.text}`, p.kept_at);
+
   const seen = new Set<string>();
   for (const e of (await db.query<{ deal_id: string; name: string; kind: string; section: string | null; note: string | null; at: Date }>(
     `SELECT p.deal_id, r.name, e.kind, e.section, e.note, e.at FROM proposal_events e JOIN proposal_recipients r ON r.id = e.recipient_id JOIN proposal_versions v ON v.id = e.version_id

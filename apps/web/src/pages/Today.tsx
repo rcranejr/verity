@@ -5,6 +5,7 @@ import { projectRunway } from "@verity/core";
 import { api, money, moneyK, type CrmUpdate, type MoveOutcome, type Runway, type TodayAction, type TodayData , type WaitingAsks } from "../api";
 import { Icon, Skeleton } from "../components/ui";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
+import { MyPromises } from "../components/Promises";
 import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
 import { TeamMomentum } from "../components/TeamMomentum";
 
@@ -133,7 +134,7 @@ const BuyerSent = ({ dealId }: { dealId: string }) => (
   <div className="note">Ready for the buyer. Their answer shows up on <Link to={`/deals/${dealId}`}>the deal</Link>, with the link if you want to send it yourself.</div>
 );
 
-export function Today() {
+export function Today({ meId }: { meId: string }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["today"], queryFn: () => api<TodayData>(`/today?tz=${encodeURIComponent(tz)}`) });
   const pm = useQuery({ queryKey: ["proposal-moves"], queryFn: () => api<{ proposalId: string; dealName: string; text: string }[]>("/proposals/moves") });
@@ -228,6 +229,8 @@ export function Today() {
         })}
         {debrief.error && <div className="error" style={{ marginTop: 10 }}>{(debrief.error as Error).message}</div>}
       </section>
+
+      <MyPromises meId={meId} />
 
       <section className="card" id="paperwork">
         <div className="card-head"><h2>Paperwork</h2><span className="note">{paper.length ? "Everything that isn't with a buyer" : "All clear"}</span>

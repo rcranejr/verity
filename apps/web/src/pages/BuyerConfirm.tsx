@@ -8,8 +8,9 @@ type Data = {
   /** Set when answers need a code from the buyer's inbox, unless the link came from there. */
   needsCode: boolean; sentTo: string | null;
   /** The colleague who passed this on, and who this person passed it to. */
-  passedBy: string | null; passedTo: string[];
+  passedBy: string | null; passedTo: string[]; promises: Promised[];
 };
+type Promised = { id: string; text: string; due: string; who: string; side: "buyer" | "seller"; kept: boolean; yours: boolean };
 type Draft = { answer: "confirmed" | "corrected" | null; correction: string };
 
 /** The order the page reads in, by topic, whatever order the lines were added. */
@@ -91,6 +92,8 @@ export function BuyerConfirm({ token }: { token: string }) {
     </div>
   );
 
+  const plan = data.promises.length > 0 && !data.expired && <WhoDoesWhat token={token} mailKey={key} list={data.promises} />;
+
   if (done || (asks.length === 0 && items.length > 0)) {
     return (
       <div className="buyer"><div className="wrap" style={{ maxWidth: 680 }}>
@@ -100,6 +103,7 @@ export function BuyerConfirm({ token }: { token: string }) {
           <p style={{ fontSize: 16, lineHeight: 1.6 }}>{repFirst} has your answers. Where something was off, they'll work from your version from now on.</p>
           {key && !data.expired && <PassOn token={token} mailKey={key} rep={repFirst} already={data.passedTo} />}
         </section>
+        {plan}
       </div></div>
     );
   }
@@ -147,6 +151,8 @@ export function BuyerConfirm({ token }: { token: string }) {
         );
       })}
 
+      {plan}
+
       <section className="card confirm">
         <label className="lbl" htmlFor="confirm-note">Anything else {repFirst} should know? (optional)</label>
         <textarea id="confirm-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
@@ -168,6 +174,33 @@ export function BuyerConfirm({ token }: { token: string }) {
         <div className="note">Your answers are saved with your name and today's date and shared with {data.company}'s team working with you.</div>
       </section>
     </div></div>
+  );
+}
+
+/** What each side said they'd do. The buyer can mark their own done or give it a new date, from their own mailbox. */
+function WhoDoesWhat({ token, mailKey, list }: { token: string; mailKey: string | null; list: Promised[] }) {
+  const [now, setNow] = useState(list);
+  const [moving, setMoving] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const change = async (id: string, due: string | null) => {
+    setProblem(null);
+    const r = await fetch(`/api/c/${token}/promise`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: mailKey, id, due }) }).catch(() => null);
+    if (!r?.ok) { setProblem(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? "That couldn't be saved. Try again."); return; }
+    setNow((x) => x.map((p) => (p.id === id ? { ...p, ...(due ? { due } : { kept: true }) } : p))); setMoving(null);
+  };
+  return (
+    <section className="card confirm" aria-label="Who's doing what">
+      <h2>Who&rsquo;s doing what</h2>
+      {now.map((p) => (
+        <div key={p.id} className="paper">
+          <div style={{ flex: "1 1 220px", minWidth: 0 }}><b>{p.yours ? "You" : p.who}</b>: {p.text}<div className="note">By {new Date(`${p.due}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</div></div>
+          {p.kept ? <span className="agreed-mark">✓ Done</span> : p.yours && mailKey && (moving === p.id
+            ? <input type="date" autoFocus aria-label="New date" min={new Date().toLocaleDateString("en-CA")} defaultValue={p.due} onChange={(e) => { if (e.target.value) void change(p.id, e.target.value); }} />
+            : <div style={{ display: "flex", gap: 6 }}><button className="btn" onClick={() => void change(p.id, null)}>Done</button><button className="btn" onClick={() => setMoving(p.id)}>Change the date</button></div>)}
+        </div>
+      ))}
+      {problem && <div className="error" role="alert">{problem}</div>}
+    </section>
   );
 }
 
