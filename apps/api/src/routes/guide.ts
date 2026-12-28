@@ -118,23 +118,6 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
   const view = async (db: Db, id: string) => ({ ...(await guide(db, id, now()))!, canEdit: await canEdit(db, id), claude: !!gateway });
   const refs = (deals: string[], id: string) => deals.map((dealId) => ({ dealId, ref: `account:${id}` }));
 
-  /** Every account with its one move. The three that matter most today come first. */
-  app.get<{ Querystring: { scope?: string } }>("/accounts/today", (req) =>
-    inContext(req, async (db) => {
-      const isLead = (await db.query<{ role: string }>("SELECT role FROM users WHERE id = app_user_id()")).rows[0]!.role !== "rep";
-      const scope = isLead && req.query.scope !== "mine" ? "all" : "mine";
-      const rows = (await db.query<{ id: string; name: string; owner: string | null }>(
-        `SELECT a.id, a.name, u.name AS owner FROM accounts a LEFT JOIN users u ON u.id = a.owner_id
-         WHERE $1 = 'all' OR a.owner_id = app_user_id() OR EXISTS (SELECT 1 FROM deals d WHERE d.account_id = a.id AND d.owner_id = app_user_id()) ORDER BY a.name`, [scope])).rows;
-      const bets = await loadBets(db, rows.map((r) => r.id), now());
-      const accounts = rows.map((r) => {
-        const x = bets.get(r.id)!;
-        return { id: r.id, name: r.name, owner: r.owner, stage: x.current?.stage ?? null, client: x.motion === "expand", parked: !!x.parkedAt && x.move.urgency === 0,
-          openAmount: x.openDeals.reduce((s, d) => s + d.amount, 0), ...x.move };
-      }).sort((m, n) => n.urgency - m.urgency || n.openAmount - m.openAmount || m.name.localeCompare(n.name));
-      return { scope, isLead, accounts, today: accounts.filter((x) => x.due && !x.letGo).slice(0, 3).map((x) => x.id), letGo: accounts.find((x) => x.letGo)?.id ?? null };
-    }));
-
   app.get<{ Params: { id: string } }>("/accounts/:id/guide", (req, reply) =>
     inContext(req, async (db) => ((await load(db, req.params.id, now())) ? view(db, req.params.id) : reply.code(404).send({ error: "Account not found" }))));
 

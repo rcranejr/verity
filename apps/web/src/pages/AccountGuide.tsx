@@ -33,7 +33,7 @@ export function AccountGuide() {
   const [params, setParams] = useSearchParams();
   const run = useRun(id);
   const q = useQuery({ queryKey: ["guide", id], queryFn: () => api<Guide>(`/accounts/${id}/guide`) });
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["guide", id] }), ...["build", "plan", "cockpit", "moves", "proposal-content", "confirm", "deal"].map((k) => qc.invalidateQueries({ queryKey: k === "confirm" || k === "deal" ? [k] : [k, id] })), qc.invalidateQueries({ queryKey: ["accounts-today"] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["guide", id] }), ...["build", "plan", "cockpit", "moves", "proposal-content", "confirm", "deal"].map((k) => qc.invalidateQueries({ queryKey: k === "confirm" || k === "deal" ? [k] : [k, id] })), qc.invalidateQueries({ queryKey: ["accounts-home"] })]);
   const act = useMutation({
     mutationFn: ({ path, method, body }: Parameters<Act>[0]) => api<Guide>(`/accounts/${id}/guide${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }),
     onSuccess: (g) => { qc.setQueryData(["guide", id], g); void refresh(); },

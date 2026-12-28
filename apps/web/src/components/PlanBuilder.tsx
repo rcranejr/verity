@@ -187,7 +187,7 @@ export function NewAccountForm({ onCreated, onCancel }: { onCreated: (id: string
   const qc = useQueryClient();
   const [website, setWebsite] = useState("");
   const m = useMutation({ mutationFn: () => api<{ id: string; existing: boolean }>("/accounts/from-website", { method: "POST", body: JSON.stringify({ website }) }),
-    onSuccess: (r) => { for (const k of ["accounts", "accounts-today"]) void qc.invalidateQueries({ queryKey: [k] }); onCreated(r.id, r.existing); } });
+    onSuccess: (r) => { for (const k of ["accounts", "accounts-home"]) void qc.invalidateQueries({ queryKey: [k] }); onCreated(r.id, r.existing); } });
   return (
     <form className="g-card" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
       <div><h2>Which company?</h2><p>Give me their website. I'll read up on them, then suggest where to start.</p></div>

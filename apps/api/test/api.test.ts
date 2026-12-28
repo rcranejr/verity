@@ -527,18 +527,10 @@ describe("the guided plan", () => {
       ["POST", `/bets/${bet}/touches`, { kind: "sent" }], ["POST", `/bets/${bet}/email`, { kind: "first" }]] as const) expect([u, (await call("rep1", m, `/accounts/${id}/guide${u}`, p)).statusCode]).toEqual([u, 404]);
   });
 
-  it("the accounts page gives each account one move, and rests a parked one", async () => {
-    const today = async (u: "rep1" | "rep2", q = "") => (await call(u, "GET", `/accounts/today${q}`)).json() as { scope: string; today: string[]; accounts: { id: string; move: string; why: string; parked: boolean }[] };
-    let t = await today("rep2", "?scope=all");
-    expect(t.scope).toBe("mine"); // reps only get their own accounts
-    expect(t.accounts.every((a) => a.move && a.why)).toBe(true);
-    expect(t.today.length).toBeLessThanOrEqual(3);
-    expect(t.today).toContain(id); // someone replied and is waiting
-    expect((await today("rep1")).accounts.some((a) => a.id === id)).toBe(false);
-    expect((await call("rep2", "PATCH", `/accounts/${id}/guide`, { parked: true })).json().parkedAt).toBeTruthy();
-    t = await today("rep2");
-    expect(t.today).not.toContain(id);
-    expect(t.accounts.find((a) => a.id === id)).toMatchObject({ parked: true });
+  it("parks an account until something changes there, and working it brings it back", async () => {
+    expect((await call("rep2", "PATCH", `/accounts/${id}/guide`, { parked: true })).json()).toMatchObject({ parkedAt: expect.any(String), move: { urgency: 0, due: false } });
+    await call("rep2", "POST", `/accounts/${id}/guide/bets/${bet}/touches`, { kind: "sent", person: "Ana Ruiz" });
+    expect((await g()).parkedAt).toBeNull();
   });
 });
 
@@ -1521,6 +1513,17 @@ describe("proposal builder: branding, sections, forecast", () => {
 });
 
 describe("accounts and deals landing pages", () => {
+  it("the accounts home sorts accounts by what to do and only shows what the user can see", async () => {
+    const r = (await app.inject({ url: "/home/accounts", headers: await as("rep1") })).json();
+    expect(r.scope).toBe("mine");
+    expect(r.stats.accounts).toBe(r.accounts.length);
+    for (const a of r.accounts) expect(["press", "build", "protect", "park"]).toContain(a.zone);
+    const rep2 = (await app.inject({ url: "/home/accounts?scope=all", headers: await as("rep2") })).json();
+    expect(rep2.scope).toBe("mine"); // reps only get their own territory
+    const mine = new Set(r.accounts.map((a: { id: string }) => a.id));
+    expect(rep2.accounts.some((a: { id: string; name: string }) => mine.has(a.id) && a.name === "Cockpit Co")).toBe(false);
+  });
+
   it("the deals home compares the call with the evidence, by category", async () => {
     const r = (await app.inject({ url: "/home/deals", headers: await as("rep1") })).json();
     expect(r.cats.map((c: { key: string }) => c.key)).toEqual(["commit", "best_case", "pipeline"]);

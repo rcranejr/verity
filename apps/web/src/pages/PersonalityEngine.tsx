@@ -20,7 +20,7 @@ export function PersonalityEngine() {
   const qc = useQueryClient();
   const [use, setUse] = useState("all");
   const queue = useQuery({ queryKey: ["class-queue"], queryFn: () => api<ClassificationQueue>("/admin/classification-queue") });
-  const accounts = useQuery({ queryKey: ["accounts-for-engine"], queryFn: () => api<{ accounts: { id: string; name: string }[] }>("/accounts/today?scope=all") });
+  const accounts = useQuery({ queryKey: ["accounts-for-engine"], queryFn: () => api<{ accounts: { id: string; name: string }[] }>("/home/accounts?scope=all") });
   const firstId = id ?? accounts.data?.accounts.find((a) => a.name === "Ridgeline Logistics")?.id ?? accounts.data?.accounts[0]?.id;
   const q = useQuery({ queryKey: ["engine", firstId], queryFn: () => api<EngineData>(`/admin/personality/${firstId}`), enabled: !!firstId });
   const place = useMutation({

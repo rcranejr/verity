@@ -3,15 +3,101 @@ import { DEFAULT_ASKS, QUESTIONS, evidenceCategory, type QuestionKey } from "@ve
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
+import { buildCockpit } from "./cockpit.js";
 
 const DAY = 86_400_000;
 const short = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const first = (s: string) => s.split(" ")[0]!;
 
+/** Where an account sits: Press (known, moving), Protect (known, going quiet), Build (moving, little known), Park. */
+export function accountZone(truth: number, momentum: number): "press" | "protect" | "build" | "park" {
+  if (truth >= 50) return momentum >= 0 ? "press" : "protect";
+  return momentum >= 3 ? "build" : "park";
+}
+
 const quarterEnd = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), Math.floor(at.getUTCMonth() / 3) * 3 + 3, 0));
 
 export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   const isLead = async (db: Db) => (await db.query<{ role: string }>("SELECT role FROM users WHERE id = app_user_id()")).rows[0]!.role !== "rep";
+
+  /** The accounts landing page: how the territory is moving, the map, what moved this week, and the list by what to do. */
+  app.get<{ Querystring: { scope?: string } }>("/home/accounts", (req) =>
+    inContext(req, async (db) => {
+      const at = now();
+      const lead = await isLead(db);
+      const scope = lead && req.query.scope !== "mine" ? "all" : "mine";
+      const ids = (await db.query<{ id: string; owner_name: string | null; mine: boolean }>(
+        `SELECT a.id, u.name AS owner_name, a.owner_id = app_user_id() AS mine FROM accounts a LEFT JOIN users u ON u.id = a.owner_id
+         WHERE $1 = 'all' OR a.owner_id = app_user_id() OR EXISTS (SELECT 1 FROM deals d WHERE d.account_id = a.id AND d.owner_id = app_user_id())`, [scope])).rows;
+      interface Row { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: ReturnType<typeof accountZone>; quietDays: number | null; customer: boolean;
+        trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }
+      const accounts: Row[] = [];
+      for (const r of ids) {
+        const c = await buildCockpit(db, r.id, at);
+        if (!c) continue;
+        const act = (await db.query<{ last: Date | null; voices: number; customer: boolean }>(
+          `SELECT greatest((SELECT max(occurred_at) FROM evidence WHERE deal_id IN (SELECT id FROM deals WHERE account_id = $1) AND source_type <> 'rep_entry'),
+                           (SELECT max(occurred_at) FROM activities WHERE deal_id IN (SELECT id FROM deals WHERE account_id = $1) AND occurred_at <= $2)) AS last,
+                  (SELECT count(DISTINCT lower(speaker))::int FROM evidence WHERE deal_id IN (SELECT id FROM deals WHERE account_id = $1) AND speaker IS NOT NULL AND source_type <> 'rep_entry') AS voices,
+                  EXISTS (SELECT 1 FROM deals WHERE account_id = $1 AND is_won) AS customer,
+                  (SELECT count(*)::int FROM account_signals WHERE account_id = $1 AND dismissed_by IS NULL AND occurred_at > $3) AS signals`, [r.id, at, new Date(at.getTime() - 14 * DAY)])).rows[0]! as { last: Date | null; voices: number; customer: boolean; signals: number };
+        // An account with no plan yet takes its truth from its biggest open deal.
+        const main = c.deal ? (await truthForDeals(db, [c.deal.id], await loadWeights(db), at)).get(c.deal.id)!.score : 0;
+        const truthNow = Math.max(c.cockpit.truth, main);
+        const quiet = act.last ? Math.floor((at.getTime() - new Date(act.last).getTime()) / DAY) : null;
+        // Momentum: proof gained in 4 weeks, plus fresh outside signals. An account quiet for 2+ weeks counts as losing ground.
+        const gained = Math.min(20, c.cockpit.gained4w) + Math.min(9, act.signals * 3);
+        const momentum = quiet !== null && quiet >= 14 && gained <= 0 ? -Math.min(10, Math.round(quiet / 7)) : gained;
+        const zone = accountZone(truthNow, momentum);
+        const open = c.whiteSpace.cells.filter((x) => x.status === "open").reduce((a, x) => a + x.amount, 0);
+        accounts.push({
+          id: r.id, name: c.account.name, owner: r.owner_name, truth: truthNow, momentum, zone, quietDays: quiet, customer: act.customer,
+          trend: c.cockpit.trend.map((t: { truth: number }) => t.truth), whiteSpace: open, openAmount: c.openAmount, voices: act.voices,
+          gap: c.cockpit.gaps[0]?.title ?? null, next: c.cockpit.gaps[0] ? `${c.cockpit.gaps[0].title}` : c.openDeals ? "Keep the plan current" : "Start the account plan",
+        });
+      }
+      const ids2 = accounts.map((a) => a.id);
+      const signals = (await db.query<{ account_id: string; headline: string; kind: string; occurred_at: Date }>(
+        "SELECT account_id, headline, kind, occurred_at FROM account_signals WHERE account_id = ANY($1::uuid[]) AND dismissed_by IS NULL AND occurred_at > $2 ORDER BY occurred_at DESC",
+        [ids2, new Date(at.getTime() - 7 * DAY)])).rows;
+      const people = (await db.query<{ account_id: string; speaker: string; first_at: Date }>(
+        `SELECT d.account_id, e.speaker, min(e.occurred_at) AS first_at FROM evidence e JOIN deals d ON d.id = e.deal_id
+         WHERE d.account_id = ANY($1::uuid[]) AND e.speaker IS NOT NULL AND e.source_type <> 'rep_entry' GROUP BY d.account_id, e.speaker HAVING min(e.occurred_at) > $2`,
+        [ids2, new Date(at.getTime() - 14 * DAY)])).rows;
+      const reads = (await db.query<{ account_id: string; name: string; title: string | null; kind: string; section: string | null; note: string | null; at: Date }>(
+        `SELECT d.account_id, r.name, r.title, e.kind, e.section, e.note, e.at FROM proposal_events e JOIN proposal_recipients r ON r.id = e.recipient_id
+         JOIN proposal_versions v ON v.id = e.version_id JOIN proposals p ON p.id = v.proposal_id JOIN deals d ON d.id = p.deal_id
+         WHERE d.account_id = ANY($1::uuid[]) AND e.at > $2 AND e.kind IN ('section','question','share') ORDER BY e.at DESC`, [ids2, new Date(at.getTime() - 7 * DAY)])).rows;
+      const name = new Map(accounts.map((a) => [a.id, a.name]));
+      const moving: { accountId: string; account: string; tag: string; tone: "accent" | "amber" | "red" | "green"; text: string; at: number }[] = [];
+      for (const p of people) moving.push({ accountId: p.account_id, account: name.get(p.account_id)!, tag: "New person", tone: "accent", text: `${p.speaker} spoke with us for the first time.`, at: new Date(p.first_at).getTime() });
+      for (const s of signals.slice(0, 3)) moving.push({ accountId: s.account_id, account: name.get(s.account_id)!, tag: s.kind === "risk" ? "Risk" : "Signal", tone: s.kind === "risk" ? "red" : "amber", text: s.headline, at: new Date(s.occurred_at).getTime() });
+      const seen = new Set<string>();
+      for (const e of reads) {
+        if (seen.has(e.account_id)) continue;
+        seen.add(e.account_id);
+        moving.push({ accountId: e.account_id, account: name.get(e.account_id)!, tag: "Buyer action", tone: "green", at: new Date(e.at).getTime(),
+          text: e.kind === "question" ? `${e.name} asked: "${e.note}"` : e.kind === "share" ? `${e.name} shared the proposal with ${e.note}.` : `${e.name}${e.title ? ` (${e.title})` : ""} read the proposal's ${e.section === "pricing" ? "pricing" : e.section === "value" ? "value" : "pages"}.` });
+      }
+      for (const a of accounts.filter((x) => x.zone === "protect")) moving.push({ accountId: a.id, account: a.name, tag: "Going quiet", tone: "red", text: `No buyer contact in ${a.quietDays} days.`, at: 0 });
+      moving.sort((x, y) => y.at - x.at);
+
+      const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0);
+      const truthNow = avg(accounts.map((a) => a.truth));
+      const truthThen = avg(accounts.map((a) => a.trend[0] ?? a.truth));
+      const trend = Array.from({ length: 8 }, (_, i) => avg(accounts.map((a) => a.trend[i] ?? a.truth)));
+      const press = accounts.filter((a) => a.zone === "press").sort((a, b) => b.openAmount - a.openAmount)[0];
+      const order = { press: 0, build: 1, protect: 2, park: 3 };
+      return {
+        scope, isLead: lead,
+        headline: `${truthNow >= truthThen ? `Your territory got stronger: account evidence is up ${truthNow - truthThen} in 8 weeks.` : `Account evidence slipped ${truthThen - truthNow} in 8 weeks.`}${press ? ` ${press.name.split(" ")[0]} is ready to press.` : ""}`,
+        stats: { whiteSpace: accounts.reduce((a, x) => a + x.whiteSpace, 0), accounts: accounts.length, truth: truthNow, truthChange: truthNow - truthThen, trend,
+          moved: accounts.filter((a) => a.momentum > 0).length, singleThreaded: accounts.filter((a) => a.voices <= 1 && (a.openAmount > 0 || a.customer)).length },
+        accounts: accounts.sort((a, b) => order[a.zone] - order[b.zone] || b.whiteSpace + b.openAmount - (a.whiteSpace + a.openAmount)),
+        moving: moving.slice(0, 5),
+      };
+    }),
+  );
 
   /** The deals landing page: the call against the evidence, the board, deals that could slip, and what moved. */
   app.get<{ Querystring: { scope?: string } }>("/home/deals", (req) =>
