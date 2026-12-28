@@ -52,7 +52,8 @@ export function MondayReview({ meId }: { meId: string }) {
         </>}
       </section>
 
-      <h2 className="stephead"><span>3</span> One deal and one promise each <em>10 minutes</em></h2>
+      <h2 className="stephead"><span>3</span> Rep check-ins <em>10 minutes</em></h2>
+      <div className="note">Ask about one deal, then agree one next step. You&rsquo;ll check it here next Monday.</div>
       <div className="monday">
         {reps.map((r) => {
           const deals = list.filter((x) => x.rep === r.name), at = (skipped[r.id] ?? 0) % Math.max(deals.length, 1), d = deals[at];
