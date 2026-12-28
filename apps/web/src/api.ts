@@ -280,10 +280,12 @@ export interface BuyerProposal {
 }
 export interface BrandingData extends Brand { discountLimit: number; sendLine: number; library: { id: string; kind: "story" | "security" | "team" | "terms" | "custom"; title: string; body: string; stat: string | null; required: boolean }[] }
 
-export interface AccountsToday {
-  scope: "mine" | "all"; isLead: boolean; today: string[]; letGo: string | null;
-  accounts: { id: string; name: string; owner: string | null; stage: BetStage | null; client: boolean; parked: boolean; openAmount: number;
-    step: GuideStep; move: string; why: string; due: boolean; letGo: { tries: number; people: number } | null }[];
+export type Zone = "press" | "protect" | "build" | "park";
+export interface AccountsHome {
+  scope: "mine" | "all"; isLead: boolean; headline: string;
+  stats: { whiteSpace: number; accounts: number; truth: number; truthChange: number; trend: number[]; moved: number; singleThreaded: number };
+  accounts: { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: Zone; quietDays: number | null; customer: boolean; trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }[];
+  moving: { accountId: string; account: string; tag: string; tone: "accent" | "amber" | "red" | "green"; text: string }[];
 }
 export interface BetPerson { name: string; title: string | null; why: string; contacted: boolean; email: string | null; url: string | null }
 export interface GuideBet {

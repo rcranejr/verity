@@ -20,7 +20,7 @@ export function SellProfiles() {
   const [picked, setPicked] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const saved = (v: View) => { qc.setQueryData(["sell-profiles"], v); void qc.invalidateQueries({ predicate: (x) => ["build", "cockpit", "guide", "accounts-today"].includes(String(x.queryKey[0])) }); };
+  const saved = (v: View) => { qc.setQueryData(["sell-profiles"], v); void qc.invalidateQueries({ predicate: (x) => ["build", "cockpit", "guide", "accounts-home"].includes(String(x.queryKey[0])) }); };
   const add = useMutation({ mutationFn: (body: unknown) => api<View>("/sell-profiles", { method: "POST", body: JSON.stringify(body) }), onSuccess: (v) => { saved(v); setPicked(v.id ?? null); setName(""); } });
   if (q.isLoading) return <Skeleton height={400} />;
   if (!q.data) return <div className="error">{(q.error as Error)?.message}</div>;

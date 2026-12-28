@@ -25,11 +25,11 @@ export function AccountDetails() {
   const guide = useQuery({ queryKey: ["guide", id], queryFn: () => api<{ canSetWebsite: boolean }>(`/accounts/${id}/guide`) });
   const [params, setParams] = useSearchParams();
   const step = Math.max(0, SECTIONS.findIndex(([k]) => k === (params.get("section") ?? (params.get("move") ? "answers" : ""))));
-  const refresh = () => { for (const k of [key, ["build", id], ["guide", id], ["cockpit", id], ["moves", id], ["proposal-content", id], ["accounts"], ["accounts-today"]]) void qc.invalidateQueries({ queryKey: k }); };
+  const refresh = () => { for (const k of [key, ["build", id], ["guide", id], ["cockpit", id], ["moves", id], ["proposal-content", id], ["accounts"], ["accounts-home"]]) void qc.invalidateQueries({ queryKey: k }); };
   const saveBuild = (path: string, method: string, body?: unknown) => api(`/accounts/${id}/build${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => { refresh(); return r; });
   const save = (path: string, method: string, body?: unknown) =>
     api<AccountPlan>(`/accounts/${id}/plan${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) })
-      .then((p) => { qc.setQueryData(key, p); for (const k of [["accounts"], ["accounts-today"], ["guide", id], ["cockpit", id], ["build", id]]) void qc.invalidateQueries({ queryKey: k }); return p; });
+      .then((p) => { qc.setQueryData(key, p); for (const k of [["accounts"], ["accounts-home"], ["guide", id], ["cockpit", id], ["build", id]]) void qc.invalidateQueries({ queryKey: k }); return p; });
   const create = useMutation({ mutationFn: () => save("", "POST") });
   const ready = useMutation({ mutationFn: () => save("/ready", "POST") });
 
