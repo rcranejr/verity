@@ -1361,6 +1361,16 @@ describe("buyer confirm", () => {
     expect((await app.inject({ url: `/deals/${s.deals.rep1}`, headers: await as("rep1") })).json().evidence).toContainEqual(expect.objectContaining({ question_key: "competition", status: "claimed", summary: "Only looking at doing nothing" }));
   });
 
+  it("opens on Ask for everyone until a person chooses the menu for themselves", async () => {
+    const start = async (who: string) => (await app.inject({ url: "/me", headers: await as(who) })).json().start_with;
+    const put = async (startWith: string) => (await app.inject({ method: "PUT", url: "/me/start", headers: await as("rep1"), payload: { startWith } })).statusCode;
+    expect(await start("rep1")).toBe("ask");
+    expect(await put("dashboard")).toBe(400);
+    expect(await put("menu")).toBe(200);
+    expect([await start("rep1"), await start("rep2")]).toEqual(["menu", "ask"]);
+    expect(await put("ask")).toBe(200);
+  });
+
   it("says when to stop, takes the deal out of the moves, and notices when the buyer comes back", async () => {
     const rep = await as("rep1"), admin = new pg.Client({ connectionString: ADMIN_URL });
     await admin.connect();

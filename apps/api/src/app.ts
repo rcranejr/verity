@@ -152,9 +152,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         }
       });
 
+      /** What Selverity opens on for this person: Ask, or the menu and Today. */
+      secured.put<{ Body: { startWith?: string } }>("/me/start", async (req, reply) => {
+        const v = req.body?.startWith;
+        if (v !== "ask" && v !== "menu") return reply.code(400).send({ error: "Choose Ask or the menu" });
+        await inContext(req, (db) => db.query("SELECT set_start_with($1)", [v]));
+        return { ok: true };
+      });
       secured.get("/me", (req) =>
         inContext(req, async (db) => {
-          const me = (await db.query("SELECT id, name, email, role, manager_id, vibe_access FROM users WHERE id = app_user_id()")).rows[0];
+          const me = (await db.query("SELECT id, name, email, role, manager_id, vibe_access, start_with FROM users WHERE id = app_user_id()")).rows[0];
           const isDemo = (await db.query("SELECT 1 FROM tenants WHERE id = app_tenant_id() AND sso_org_id = 'demo'")).rowCount! > 0;
           // A demo built before the latest features is missing their data; the app offers to rebuild it.
           const outdated = isDemo && (await db.query<{ v: boolean }>("SELECT demo_outdated() AS v")).rows[0]!.v;
