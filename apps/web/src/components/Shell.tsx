@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import logo from "../../../../packages/brand/selverity-white.svg";
 import { UpdateBanner } from "./UpdateBanner";
 import { Bell } from "./Bell";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import type { Me } from "../api";
 import { Avatar, Icon } from "./ui";
 
@@ -76,21 +76,28 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
     try { await api("/demo/rebuild", { method: "POST" }); setRebuild("done"); await qc.invalidateQueries(); }
     catch { setRebuild("error"); }
   };
-  // Ask is prompt-only: the menu steps aside there and comes back with one click.
+  // Two ways to work: ask, with nothing else on screen, or the menu. The menu comes back to the page you left.
   const asking = pathname === "/ask";
-  const [menu, setMenu] = useState(false);
-  useEffect(() => { setMenu(false); }, [pathname]);
+  const left = useRef("/today");
+  useEffect(() => { if (!asking && pathname !== "/") left.current = pathname; }, [asking, pathname]);
+  const ways = (
+    <div className="ways" role="group" aria-label="How to work">
+      <NavLink to="/ask"><Icon name="spark" size={15} />Ask</NavLink>
+      <Link to={asking ? left.current : pathname} className={asking ? undefined : "active"} aria-current={asking ? undefined : "true"}><Icon name="menu" size={15} />Menu</Link>
+    </div>
+  );
   return (
     <div className={`shell${asking ? " asking" : ""}`}>
       {asking && (
         <header className="askbar">
-          <button className="menubtn" aria-expanded={menu} aria-controls="main-menu" onClick={() => setMenu((m) => !m)}><Icon name={menu ? "close" : "menu"} />{menu ? "Close menu" : "Menu"}</button>
+          {ways}
           <img className="logo" src={logo} alt="Selverity" />
           <Bell />
         </header>
       )}
-      {(!asking || menu) && <nav className="nav" id="main-menu" aria-label="Main">
-        {!asking && <div className="logohead"><img className="logo" src={logo} alt="Selverity" /><Bell /></div>}
+      {!asking && <nav className="nav" id="main-menu" aria-label="Main">
+        <div className="logohead"><img className="logo" src={logo} alt="Selverity" /><Bell /></div>
+        {ways}
         {MAIN.filter(shows).map(link)}
         {([["More", MORE], ["Settings", SETTINGS]] as const).map(([name, items]) => {
           const mine = items.filter(shows);

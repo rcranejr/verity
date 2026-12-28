@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { replyFits, replyInWords } from "@verity/core";
-import { api, STATUS_LABELS } from "../api";
+import { api, STATUS_LABELS, type Me } from "../api";
 import { AskPanel, type OpenPanel } from "../components/AskPanels";
 import { TypedContext, type Typed } from "../components/AskForms";
 import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/EvidenceActions";
@@ -19,7 +19,7 @@ interface Turn { id: number; prompt: string; answer?: Answer; error?: string; /*
 /** The conversation lives with the signed-in session: it survives a trip to another page and is cleared on sign-out. */
 const THREAD = ["ask", "thread"];
 
-export function Ask() {
+export function Ask({ me }: { me: Me }) {
   const qc = useQueryClient();
   const starters = useQuery({ queryKey: ["ask", "starters"], queryFn: () => api<{ name: string; claude: boolean; starters: string[] }>("/ask/starters") });
   const thread = useQuery<Turn[]>({ queryKey: THREAD, queryFn: () => qc.getQueryData<Turn[]>(THREAD) ?? [], initialData: [], staleTime: Infinity, gcTime: Infinity });
@@ -111,7 +111,24 @@ export function Ask() {
         <button aria-label="Send" disabled={!text.trim() || ask.isPending}><Icon name="send" /></button>
       </form>
       {!count && <div className="starters">{starters.data?.starters.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>}
+      {!count && <StartWith me={me} />}
       {count > 0 && <button className="linkbtn startover" onClick={() => { if (!ask.isPending) { set(() => []); box.current?.focus(); } }}>Start over</button>}
+    </div>
+  );
+}
+
+/** Each person's own choice of what Selverity opens on. */
+function StartWith({ me }: { me: Me }) {
+  const qc = useQueryClient();
+  const pick = useMutation({ mutationFn: (startWith: Me["start_with"]) => api("/me/start", { method: "PUT", body: JSON.stringify({ startWith }) }), onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }) });
+  const now = pick.isPending ? pick.variables : me.start_with;
+  return (
+    <div className="startwith">
+      <span id="startwith">Open Selverity on</span>
+      <div className="seg" role="group" aria-labelledby="startwith">
+        {([["ask", "Ask"], ["menu", "Menu and Today"]] as const).map(([v, label]) => <button key={v} type="button" aria-pressed={now === v} className={now === v ? "on" : undefined} onClick={() => pick.mutate(v)}>{label}</button>)}
+      </div>
+      {pick.error && <span className="error">{(pick.error as Error).message}</span>}
     </div>
   );
 }

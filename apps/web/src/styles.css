@@ -77,7 +77,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .seg { display: inline-flex; gap: 3px; background: #f1f5f9; padding: 4px; border-radius: 11px; }
 .seg a { border-radius: 8px; padding: 7px 13px; font-size: 13px; font-weight: 600; color: var(--muted); } .seg a.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
 .seg button { border: 0; border-radius: 8px; padding: 7px 13px; font-size: 13px; font-weight: 600; background: transparent; color: var(--muted); }
-.seg button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.seg button[aria-selected="true"], .seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
 
 /* Tables */
 table { width: 100%; border-collapse: collapse; }
@@ -398,9 +398,10 @@ details.gaps summary { cursor: pointer; font-size: 13px; }
 .askbar .logo { width: 118px; height: auto; display: block; }
 .askbar .bell { justify-self: end; }
 .askbar .bellpanel { left: auto; right: 0; max-width: calc(100vw - 32px); }
-.askbar .menubtn { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 8px; border: 0; border-radius: 9px; background: transparent; color: #cbd5e1; font-size: 14px; font-weight: 500; }
-.askbar .menubtn:hover { background: #163a60; color: #fff; }
-.asking .nav { position: fixed; top: 60px; bottom: 0; left: 0; width: 248px; height: auto; overflow-y: auto; z-index: 14; }
+.ways { display: inline-flex; gap: 3px; padding: 3px; border-radius: 11px; background: #0a1d33; border: 1px solid #1e4976; justify-self: start; } .nav .ways { display: flex; margin: 0 4px 14px; }
+.ways a, .nav .ways a { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: 8px; color: #cbd5e1; font-size: 14px; font-weight: 500; }
+.ways a:hover { color: #fff; text-decoration: none; } .ways a.active, .nav .ways a.active { background: var(--lime); color: #0a1d33; box-shadow: none; font-weight: 600; } .nav .ways a svg, .nav .ways a.active svg { color: inherit; opacity: 1; }
+.startwith { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
 .asking main { flex: 1; width: 100%; max-width: 980px; margin: 0 auto; }
 .ask { flex: 1; display: flex; flex-direction: column; gap: 28px; }
 .ask:not(.talking) { justify-content: center; padding-bottom: 14vh; gap: 20px; }
@@ -608,3 +609,4 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; 
   .shell:not(.asking) .nav .navgroup { margin-top: 0; } .shell:not(.asking) .nav .logo { margin: 4px 8px 10px; }
   .shell:not(.asking) .nav > details.navgroup:not([open]) { grid-column: span 2; }
 }
+@media (max-width: 480px) { .askbar { padding: 10px 14px; gap: 12px; } .askbar .logo { width: 92px; } .askbar .ways a { padding: 0 9px; gap: 5px; } }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { Journey } from "./pages/Journey";
 import { Vibe } from "./pages/Vibe";
 import { NotificationSettings } from "./pages/NotificationSettings";
@@ -54,7 +54,7 @@ export function App() {
 
 function SignedInApp() {
   const [token, setToken] = useState(session.get());
-  const qc = useQueryClient();
+  const qc = useQueryClient(), nav = useNavigate();
   useEffect(() => {
     const out = () => { setToken(null); qc.clear(); };
     window.addEventListener("verity:signed-out", out);
@@ -67,12 +67,13 @@ function SignedInApp() {
   if (me.isLoading) return <div style={{ padding: 40 }}>Loading…</div>;
   if (!me.data) return <SignIn onSignedIn={(t) => { session.set(t); setToken(t); }} />;
 
-  const signOut = () => { session.clear(); setToken(null); qc.clear(); };
+  // The next person to sign in starts at the beginning, not on this page.
+  const signOut = () => { nav("/"); session.clear(); setToken(null); qc.clear(); };
   return (
     <Shell me={me.data} onSignOut={signOut}>
       <Routes>
-        <Route path="/" element={<Navigate to="/today" replace />} />
-        <Route path="/ask" element={<Ask />} />
+        <Route path="/" element={<Navigate to={me.data.start_with === "menu" ? "/today" : "/ask"} replace />} />
+        <Route path="/ask" element={<Ask me={me.data} />} />
         <Route path="/deals" element={<Deals />} />
         <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
         <Route path="/forecast" element={<Forecast leads={["manager", "vp", "cro", "revops", "admin"].includes(me.data.role)} />} />
