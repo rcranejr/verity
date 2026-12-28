@@ -149,7 +149,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
           id: d.id, name: d.name, owner: people.find((p) => p.id === d.ownerId)?.name ?? "", amount: d.amount, truth: d.truth, gate: journey[Math.min(journey.length, d.gate) - 1]!.label }));
       }
       const g = gates(deals, journey);
-      const worst = [...g].filter((x) => x.gate >= 3).sort((a, b) => b.amount - a.amount)[0];
+      const worst = [...g].sort((a, b) => b.amount - a.amount)[0];
       return {
         me: { name: me.name, role: me.role }, scope: company ? "company" : "team", period: req.query.period === "next" ? "next" : "q",
         quarter: { label: `Q${q.quarter} FY${String(q.fiscalYear).slice(-2)}`, daysLeft, start: q.start, end: q.end },
