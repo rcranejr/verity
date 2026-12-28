@@ -22,7 +22,7 @@ export function StopList() {
   if (!q.data || !(q.data.ask.length + q.data.back.length)) return null;
   return (
     <section className="card">
-      <div className="card-head"><h2>When to stop</h2><span className="note">Letting a quiet deal go gives you the week back</span></div>
+      <h2>When to stop</h2>
       {q.data.back.map((d) => (
         <div key={d.id} className="paper">
           <div style={{ flex: "1 1 260px", minWidth: 0 }}><Link to={`/deals/${d.id}`} style={{ fontWeight: 600 }}>{d.name}</Link> <span className="note">{moneyK(d.amount)}</span><div className="note">You let this go, and then: {d.what}.</div></div>

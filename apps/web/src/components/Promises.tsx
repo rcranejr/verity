@@ -8,6 +8,8 @@ import { Pill } from "./ui";
 export interface Promised {
   id: string; dealId: string | null; deal: string | null; ownerId: string | null; who: string; buyer: boolean; withId: string | null; text: string;
   due: string; firstDue: string; keptOn: string | null; keptBy: "us" | "buyer" | null; onPage: boolean; canChange: boolean; createdAt: string;
+  /** The leader who asked for this, and what the person found out. */
+  askedBy: string | null; answer: string | null; mine: boolean;
 }
 /** Today where the person is, as YYYY-MM-DD. */
 export const today = () => new Date().toLocaleDateString("en-CA");
@@ -17,8 +19,8 @@ const KIND = { open: "commit", due: "claimed", late: "at_risk", kept: "verified"
 export function usePromiseChange() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...x }: { id: string; kept?: boolean; due?: string; onPage?: boolean; dropped?: true }) => api(`/promises/${id}`, { method: "POST", body: JSON.stringify(x) }),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["promises"] }); },
+    mutationFn: ({ id, ...x }: { id: string; kept?: boolean; answer?: string; due?: string; onPage?: boolean; dropped?: true }) => api(`/promises/${id}`, { method: "POST", body: JSON.stringify(x) }),
+    onSuccess: () => { for (const k of ["promises", "home-org"]) void qc.invalidateQueries({ queryKey: [k] }); },
   });
 }
 
@@ -26,21 +28,31 @@ export function usePromiseChange() {
 export function PromiseRow({ p, showDeal }: { p: Promised; showDeal?: boolean }) {
   const change = usePromiseChange();
   const [moving, setMoving] = useState(false);
+  const [answer, setAnswer] = useState<string | null>(null);
+  const asked = p.askedBy && p.mine;
   const state = promiseState(p, today());
   const small = { padding: "4px 10px", fontSize: 13 };
   return (
     <div className="paper">
       <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-        <div style={{ fontSize: 14, lineHeight: 1.45 }}><b>{p.who}</b>: {p.text}</div>
+        <div style={{ fontSize: 14, lineHeight: 1.45 }}><b>{asked ? `${p.askedBy!.split(" ")[0]} asked` : p.who}</b>: {p.text}</div>
+        {p.answer && <div style={{ fontSize: 14, lineHeight: 1.45 }}>&ldquo;{p.answer}&rdquo;</div>}
         <div className="note">{p.keptOn ? `Done ${day(p.keptOn)}` : `By ${day(p.due)}`}{p.due !== p.firstDue ? `, first promised for ${day(p.firstDue)}` : ""}{showDeal && p.deal && <> · <Link to={`/deals/${p.dealId}`}>{p.deal}</Link></>}{p.onPage ? " · on the buyer's page" : ""}</div>
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         <Pill kind={KIND[state]}>{PROMISE_LABELS[state]}</Pill>
-        {p.canChange && !p.keptOn && (moving
+        {p.canChange && !p.keptOn && answer === null && (moving
           ? <input type="date" autoFocus aria-label="New date" min={today()} defaultValue={p.due} onBlur={() => setMoving(false)} onChange={(e) => { if (e.target.value > today() || e.target.value === today()) { change.mutate({ id: p.id, due: e.target.value }); setMoving(false); } }} />
-          : <><button className="btn" style={small} disabled={change.isPending} onClick={() => change.mutate({ id: p.id, kept: true })}>Done</button>
+          : <><button className="btn" style={small} disabled={change.isPending} onClick={() => (asked ? setAnswer("") : change.mutate({ id: p.id, kept: true }))}>{asked ? "Answer" : "Done"}</button>
               <button className="btn" style={small} disabled={change.isPending} onClick={() => setMoving(true)}>Move</button></>)}
       </div>
+      {answer !== null && !p.keptOn && (
+        <form style={{ flex: "1 1 100%", display: "flex", gap: 8, flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); if (answer.trim()) change.mutate({ id: p.id, kept: true, answer: answer.trim() }); }}>
+          <input autoFocus value={answer} onChange={(e) => setAnswer(e.target.value)} maxLength={500} aria-label={`Your answer to ${p.askedBy}`} placeholder="What did you find out? One line is fine." style={{ flex: "1 1 220px", minWidth: 0 }} />
+          <button className="btn primary" disabled={change.isPending || !answer.trim()}>Send to {p.askedBy!.split(" ")[0]}</button>
+          <button type="button" className="btn" onClick={() => setAnswer(null)}>Back</button>
+        </form>
+      )}
       {change.error && <div className="error">{(change.error as Error).message}</div>}
     </div>
   );
@@ -87,15 +99,15 @@ export function DealPromises({ dealId, people, isOwner }: { dealId: string; peop
   );
 }
 
-/** On Today: what this person owes, and what they're owed. */
-export function MyPromises({ meId }: { meId: string }) {
+/** On Today: what a leader asked this person first, then what they owe and are owed. */
+export function MyPromises({ owedOnly }: { /** Only what this person owes, not what they're owed. */ owedOnly?: boolean }) {
   const q = useQuery({ queryKey: ["promises", "mine"], queryFn: () => api<Promised[]>("/promises/mine") });
-  if (!q.data?.length) return null;
-  const mine = q.data.filter((p) => p.ownerId === meId), theirs = q.data.filter((p) => p.ownerId !== meId);
+  const all = q.data ?? [], asked = all.filter((p) => p.mine && p.askedBy);
+  const rest = [...all.filter((p) => p.mine && !p.askedBy), ...(owedOnly ? [] : all.filter((p) => !p.mine))];
   return (
-    <section className="card">
-      <div className="card-head"><h2>Promises</h2><span className="note">What you said you&rsquo;d do, and what others said they&rsquo;d do for you</span></div>
-      {[...mine, ...theirs].map((p) => <PromiseRow key={p.id} p={p} showDeal />)}
-    </section>
+    <>
+      {asked.length > 0 && <section className="card asked"><h2>Asked of you</h2>{asked.map((p) => <PromiseRow key={p.id} p={p} />)}</section>}
+      {rest.length > 0 && <section className="card"><h2>Promises</h2>{rest.map((p) => <PromiseRow key={p.id} p={p} showDeal />)}</section>}
+    </>
   );
 }

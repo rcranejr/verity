@@ -3,11 +3,11 @@ import { Link, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { projectRunway } from "@verity/core";
 import { api, money, moneyK, type CrmUpdate, type MoveOutcome, type Runway, type TodayAction, type TodayData , type WaitingAsks } from "../api";
-import { Icon, Skeleton } from "../components/ui";
+import { Avatar, Icon, Skeleton } from "../components/ui";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
 import { StopList } from "../components/Stops";
 import { MyPromises } from "../components/Promises";
-import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
+import { DoneSteps, TopNumbers } from "../components/TodayParts";
 import { TeamMomentum } from "../components/TeamMomentum";
 
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -90,16 +90,35 @@ function RunwayCard({ r, onClose }: { r: Runway; onClose?: () => void }) {
 }
 
 
-/** One move with a buyer: the question to ask, then what they said, then sending it back to them to confirm. */
-function MoveCard({ a, n, onOutcome, onHold, busy }: { a: TodayAction; n: number; busy: boolean; onOutcome: (o: MoveOutcome, note?: string) => Promise<unknown>; /** Stay on screen while the answer goes to the buyer, though the list has moved on. */ onHold: (on: boolean) => void }) {
+/** What each question comes down to, in a few words. The full question to ask is one line below it, or one click away. */
+const SHORT: Record<string, string> = {
+  why_change: "Hear the problem in their words", worth: "Get their number", decider: "Find out who signs", champion: "Find who's fighting for you",
+  process: "Get their path to signing", criteria: "Learn how they'll judge it", competition: "Ask who else they're looking at", why_now: "Ask why now",
+};
+
+/** One move with a buyer: the question to ask, then what they said, then sending it back to them to confirm. The first one is the big one. */
+function MoveCard({ a, big, onOutcome, onHold, busy }: { a: TodayAction; big: boolean; busy: boolean; onOutcome: (o: MoveOutcome, note?: string) => Promise<unknown>; /** Stay on screen while the answer goes to the buyer, though the list has moved on. */ onHold: (on: boolean) => void }) {
   const [step, setStep] = useState<"ask" | "said" | "send" | "sent">("ask");
   const [said, setSaid] = useState("");
   const save = async () => { onHold(true); await onOutcome("answered", said.trim()); setStep("send"); };
+  const deal = a.context.split(" · ")[0]!, title = (a.questionKey && SHORT[a.questionKey]) || a.title;
+  const buttons = (
+    <div className="acts">
+      {a.questionKey && <button className={`btn ${big ? "light" : "primary"}`} disabled={busy} onClick={() => setStep("said")}>They answered</button>}
+      {a.questionKey && <button className="btn" disabled={busy} onClick={() => void onOutcome("not_yet").catch(() => {})}>Not yet</button>}
+      <Link to={a.link} className={`btn${a.questionKey ? "" : big ? " light" : " primary"}`}>{a.button}</Link>
+    </div>
+  );
+  if (big && step === "ask" && !a.done) return (
+    <section className="t-first" aria-label={a.context}>
+      <div className="who"><Avatar name={deal} size={60} /><div style={{ minWidth: 0 }}><div className="eyebrow">Do this first · {deal}</div><h2>{title}</h2><p>{a.ask ? <>&ldquo;{a.ask}&rdquo;</> : a.detail}</p></div></div>
+      <div className="side"><div className="t-num">{moneyK(a.atStake)}</div>{buttons}</div>
+    </section>
+  );
   return (
-    <section className={`card move${a.done && step === "ask" ? " done" : ""}`} style={step === "send" ? { gridColumn: "1 / -1" } : undefined} aria-label={a.context}>
-      <div className="lbl">{n} · {a.context}</div>
-      <div style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.35 }}>{a.ask ? <>Ask: &ldquo;{a.ask}&rdquo;</> : a.title}</div>
-      <div className="note" style={{ flex: 1 }}>{a.ask ? a.why : a.detail}</div>
+    <section className={`card${a.done && step === "ask" ? " ok" : step === "send" ? " wide" : ""}`} aria-label={a.context}>
+      <div className="head"><Avatar name={deal} size={44} /><div className="t-num">{moneyK(a.atStake)}</div></div>
+      <div><div className="note">{deal}</div><h3>{title}</h3></div>
       {step === "said" ? (
         <form style={{ display: "flex", flexDirection: "column", gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (said.trim().length >= 3) void save().catch(() => {}); }}>
           <input autoFocus value={said} onChange={(e) => setSaid(e.target.value)} maxLength={500} aria-label="What did they say?" placeholder="What did they say? One line is fine." />
@@ -116,15 +135,12 @@ function MoveCard({ a, n, onOutcome, onHold, busy }: { a: TodayAction; n: number
       ) : step === "sent" ? (
         <BuyerSent dealId={a.dealId!} />
       ) : a.done ? (
-        <div style={{ fontSize: 13, fontWeight: 600, color: a.done === "answered" ? "var(--green)" : "var(--muted)", display: "flex", gap: 6, alignItems: "center" }}>
-          <Icon name="check" size={16} />{a.done === "answered" ? "Saved. It counts once the buyer confirms it." : a.done === "new_risk" ? "Risk logged on the deal." : "Not yet. It stays on tomorrow's list."}
-        </div>
+        <div className="t-said">{a.done === "answered" ? "Saved. It counts once the buyer confirms it." : a.done === "new_risk" ? "Risk logged on the deal." : "Not yet. It stays on tomorrow's list."}</div>
       ) : (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {a.questionKey && <button className="btn primary" disabled={busy} onClick={() => setStep("said")}>They answered</button>}
-          {a.questionKey && <button className="btn" disabled={busy} onClick={() => void onOutcome("not_yet").catch(() => {})}>Not yet</button>}
-          <Link to={a.link} className={`btn${a.questionKey ? "" : " primary"}`}>{a.button}</Link>
-        </div>
+        <>
+          {a.ask && <details><summary className="note" style={{ cursor: "pointer" }}>What to ask</summary><div style={{ fontSize: 14, lineHeight: 1.45, marginTop: 6 }}>&ldquo;{a.ask}&rdquo;</div></details>}
+          {buttons}
+        </>
       )}
     </section>
   );
@@ -135,7 +151,7 @@ const BuyerSent = ({ dealId }: { dealId: string }) => (
   <div className="note">Ready for the buyer. Their answer shows up on <Link to={`/deals/${dealId}`}>the deal</Link>, with the link if you want to send it yourself.</div>
 );
 
-export function Today({ meId }: { meId: string }) {
+export function Today() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["today"], queryFn: () => api<TodayData>(`/today?tz=${encodeURIComponent(tz)}`) });
   const pm = useQuery({ queryKey: ["proposal-moves"], queryFn: () => api<{ proposalId: string; dealName: string; text: string }[]>("/proposals/moves") });
@@ -156,7 +172,6 @@ export function Today({ meId }: { meId: string }) {
       api(`/meetings/${id}/debrief`, { method: "POST", body: JSON.stringify({ outcome: o, questionKey: key }) }),
     onSuccess: refresh,
   });
-  const [all, setAll] = useState(false);
   const [held, setHeld] = useState<{ a: TodayAction; i: number } | null>(null);
   const { hash } = useLocation();
   useEffect(() => { if (q.data && hash) setTimeout(() => document.getElementById("paperwork")?.scrollIntoView({ behavior: "smooth" }), 0); }, [q.data, hash]);
@@ -167,6 +182,10 @@ export function Today({ meId }: { meId: string }) {
   if (held && !moves.some((a) => moveId(a) === moveId(held.a))) moves.splice(held.i, moves.length > 2 ? 1 : 0, held.a);
   const left = moves.filter((a) => !a.done).length;
   const asks = wa.data?.asks ?? [], proposals = pm.data ?? [];
+  // The first move that's still to do is the big one, and it keeps its place while its answer goes to the buyer.
+  const big = held ? held.a : moves.find((a) => !a.done), stake = moves.filter((a) => !a.done).reduce((x, a) => x + a.atStake, 0);
+  // Earlier meetings with nothing left to do are only a count.
+  const live = t.meetings.filter((mt) => !mt.ended || (mt.dealId && !mt.debrief)), past = t.meetings.length - live.length;
   const small = { padding: "5px 10px", fontSize: 13 };
   const paper = [
         ...t.alsoToday.map((a, i) => <Paper key={`a${i}`} kind={a.context} text={a.title}>{a.link.startsWith("#") ? null : <Link to={a.link} className="btn" style={small}>{a.button}</Link>}</Paper>),
@@ -189,19 +208,21 @@ export function Today({ meId }: { meId: string }) {
   return (
     <>
       <div className="page-head"><div>
-        <div className="crumb">{t.dateLabel}</div>
-        <h1>{greeting()}, {t.name.split(" ")[0]}. {moves.length === 0 ? "No buyer moves today." : left === 0 ? "Your moves are done." : `${left === 1 ? "One move" : `${["", "", "Two", "Three"][left] ?? left} moves`} with buyers today.`}</h1>
-      </div></div>
-      <ConfirmedRevenue />
+        <div className="crumb">{greeting()}, {t.name.split(" ")[0]}. {t.dateLabel}</div>
+        <h1>{stake ? `${moneyK(stake)} to move today` : moves.length ? "Your moves are done" : "No buyer moves today"}</h1>
+      </div><DoneSteps done={moves.length - left} of={moves.length} /></div>
+      <TopNumbers scope="mine" won={t.quarter.closedWon} proven={t.quarter.closedWon + t.quarter.evidenceBacked} called={t.quarter.called} quota={t.quarter.quota ?? 0} />
 
-      {moves.length > 0 && <div className="grid3">
-        {moves.map((a, i) => <MoveCard key={moveId(a)} a={a} onHold={(on) => setHeld(on ? { a, i } : null)} n={i + 1} busy={outcome.isPending} onOutcome={(o, note) => outcome.mutateAsync({ a, o, note })} />)}
+      {moves.length > 0 && <div className="t-moves">
+        {[...moves].sort((a, b) => Number(b === big) - Number(a === big)).map((a) => <MoveCard key={moveId(a)} a={a} big={a === big} onHold={(on) => setHeld(on ? { a, i: moves.indexOf(a) } : null)} busy={outcome.isPending} onOutcome={(o, note) => outcome.mutateAsync({ a, o, note })} />)}
       </div>}
       {outcome.error && <div className="error">{(outcome.error as Error).message}</div>}
 
+      <MyPromises />
+
       <section className="card">
-        <div className="card-head"><h2>Today's meetings</h2><span className="note">After a meeting, its card turns into a 3-tap debrief</span></div>
-        {t.meetings.length === 0 ? <div className="empty">No meetings today.</div> : t.meetings.map((mt, i) => {
+        <div className="card-head"><h2>Today's meetings</h2>{past > 0 && <span className="note">{past} earlier {past === 1 ? "one" : "ones"} done</span>}</div>
+        {live.length === 0 ? <div className="empty">{past ? "No more meetings today." : "No meetings today."}</div> : live.map((mt, i) => {
           const needsDebrief = mt.ended && mt.dealId && !mt.debrief;
           return (
             <div key={mt.id} className={needsDebrief ? "debrief" : undefined} style={{ display: "flex", flexDirection: "column", gap: 10, padding: needsDebrief ? 14 : "14px 0", borderTop: i && !needsDebrief ? "1px solid var(--line)" : undefined }}>
@@ -209,7 +230,7 @@ export function Today({ meId }: { meId: string }) {
                 <div style={{ width: 52, fontWeight: 700, fontVariantNumeric: "tabular-nums", paddingTop: 1 }}>{time(mt.at)}</div>
                 <div style={{ flex: "1 1 260px", minWidth: 0 }}>
                   <div style={{ fontWeight: 600 }}>{mt.title}</div>
-                  {mt.goal && <div className="note" style={{ marginTop: 2 }}><b style={{ color: "var(--ink-2)" }}>{mt.ended ? "Goal was:" : "Goal:"}</b> {mt.goal}</div>}
+                  {mt.goal && !mt.ended && <div className="note" style={{ marginTop: 2 }}>{mt.goal.replace(/^New deal\. /, "")}</div>}
                 </div>
                 {mt.debrief ? <span className={`pill ${mt.debrief === "yes" ? "verified" : mt.debrief === "new_risk" ? "at_risk" : "missing"}`}>{mt.debrief === "yes" ? "Debriefed: answered" : mt.debrief === "new_risk" ? "Debriefed: new risk" : "Debriefed: not yet"}</span>
                   : needsDebrief ? <span className="pill claimed">Debrief</span>
@@ -231,17 +252,15 @@ export function Today({ meId }: { meId: string }) {
         {debrief.error && <div className="error" style={{ marginTop: 10 }}>{(debrief.error as Error).message}</div>}
       </section>
 
-      <MyPromises meId={meId} />
       <StopList />
 
-      <section className="card" id="paperwork">
-        <div className="card-head"><h2>Paperwork</h2><span className="note">{paper.length ? "Everything that isn't with a buyer" : "All clear"}</span>
-          {t.crmUpdates.length > 1 && <button className="btn" disabled={decide.isPending} onClick={() => decide.mutate({ ids: t.crmUpdates.map((u) => u.id), approve: true })}><Icon name="check" />Approve all {t.crmUpdates.length} CRM updates</button>}
-        </div>
-        {all ? paper : paper.slice(0, 6)}
-        {paper.length > 6 && <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${paper.length}`}</button>}
-        {decide.error && <div className="error" style={{ marginTop: 10 }}>{(decide.error as Error).message}</div>}
-      </section>
+      {paper.length > 0 && <details className="card fold" id="paperwork" open={hash ? true : undefined}>
+        <summary><h2>Paperwork</h2> <span className="note">{paper.length} to look at</span>
+          {t.crmUpdates.length > 1 && <button className="btn primary" style={{ float: "right" }} disabled={decide.isPending} onClick={(e) => { e.preventDefault(); decide.mutate({ ids: t.crmUpdates.map((u) => u.id), approve: true }); }}><Icon name="check" />Approve {t.crmUpdates.length} updates</button>}
+        </summary>
+        <div style={{ marginTop: 16 }}>{paper}</div>
+      </details>}
+      {decide.error && <div className="error">{(decide.error as Error).message}</div>}
 
       <details className="card fold">
         <summary><h2>Next quarter, your streak and the team</h2></summary>

@@ -1,108 +1,127 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { nextFriday } from "@verity/core";
 import { api, moneyK } from "../api";
-import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
-import { Skeleton } from "../components/ui";
+import { MyPromises, today } from "../components/Promises";
+import { DoneSteps, MoneyPath, Ring, TopNumbers } from "../components/TodayParts";
+import { Avatar, Skeleton } from "../components/ui";
 import { TeamMomentum } from "../components/TeamMomentum";
 
 type Org = {
-  me: { name: string; role: string }; scope: "team" | "company"; period: "q" | "next";
+  me: { id: string; name: string; role: string }; scope: "team" | "company"; period: "q" | "next";
   quarter: { label: string; daysLeft: number }; headline: string;
   number: { quota: number; won: number; call: number; backed: number; best: number; truth: number | null; open: number; openCount: number; gap: number };
-  gates: { gate: number; name: string; count: number; amount: number; medianDays: number | null }[];
+  gates: { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] }[];
   pattern: { gate: string; count: number; amount: number } | null;
-  coach: { repId: string; rep: string; deal: string; stake: number; title: string; why: string; ask: string }[];
-  reps: { id: string; name: string; role: string; call: number; backed: number; truth: number | null; pace: { meetings: number; goal: number } | null; needs: string }[];
+  coach: { repId: string; rep: string; dealId: string; deal: string; stake: number; headline: string; line: string; short: string; task: string; asked: { due: string; kept: boolean; answer: string | null } | null }[];
+  reps: { id: string; name: string; role: string; call: number; backed: number; truth: number | null; pace: { meetings: number; goal: number } | null; needs: string; tag: string }[];
   others: { id: string; name: string; role: string; text: string }[];
-  approvals: { proposalId: string; title: string; why: string }[];
+  approvals: { proposalId: string; deal: string; owner: string; pct: number; title: string; why: string }[];
   beyond: { seOpen: number; renewalsArr: number; renewalsN: number; expansionHanded: number };
   teams: { id: string; name: string; lead: string; quota: number; call: number; backed: number; coverage: number | null; truth: number | null }[];
   biggest: { id: string; name: string; owner: string; amount: number; truth: number; gate: string }[];
 };
 
-const greet = () => { const h = new Date().getHours(); return h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening"; };
+const first = (n: string) => n.split(" ")[0]!;
+const weekday = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { weekday: "long" });
+const TAG: Record<string, string> = { "Close plan": "at_risk", "Stuck deals": "claimed", "On track": "verified" };
 
-/** Today for leaders: managers see their team, VPs, RevOps and admins see the whole company. Same evidence rules as the rep's day. */
+/** Today for leaders: managers see their team, VPs, RevOps and admins see the whole company. One move first, then the money and the people. */
 export function OrgToday() {
+  const qc = useQueryClient();
   const [period, setPeriod] = useState<"q" | "next">("q");
+  const [skipped, setSkipped] = useState<string[]>([]);
   const q = useQuery({ queryKey: ["home-org", period], queryFn: () => api<Org>(`/home/org?period=${period}`) });
-  if (q.isLoading) return <><Skeleton height={160} /><Skeleton height={420} /></>;
+  // Asking puts it on the person's own Today, with a date. It's a promise, so it's checked in the Monday review too.
+  const ask = useMutation({
+    mutationFn: (c: Org["coach"][number]) => api("/promises", { method: "POST", body: JSON.stringify({ ownerId: c.repId, dealId: c.dealId, withId: q.data!.me.id, text: c.task.slice(0, 300), due: nextFriday(today()) }) }),
+    onSuccess: () => Promise.all(["home-org", "promises"].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
+  });
+  if (q.isLoading) return <><Skeleton height={120} /><Skeleton height={180} /><Skeleton height={260} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;
-  const d = q.data;
-  const n = d.number;
-  const company = d.scope === "company";
-  const max = Math.max(1, ...d.gates.map((g) => g.amount));
-  const pct = (v: number) => (n.quota ? Math.round((v / n.quota) * 100) : null);
+  const d = q.data, n = d.number, company = d.scope === "company";
+  const todo = d.coach.filter((c) => !c.asked).sort((a, b) => Number(skipped.includes(a.dealId)) - Number(skipped.includes(b.dealId)));
+  const done = d.coach.filter((c) => c.asked), top = todo[0], stake = todo.reduce((a, c) => a + c.stake, 0);
+  const people = company && d.teams.length > 1 ? d.teams.map((t) => ({ id: t.id, name: t.name, call: t.call, backed: t.backed, tag: null, note: "Nothing called yet" }))
+    : d.reps.map((r) => ({ id: r.id, name: r.name, call: r.call, backed: r.backed, tag: r.tag, note: r.needs }));
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="crumb">{greet()}, {d.me.name.split(" ")[0]} · {company ? "the whole company" : "your team"} · {d.quarter.label}, {d.quarter.daysLeft} days left</div>
-          <h1>{company ? "How the company is doing" : d.coach.length ? `${d.coach.length === 1 ? "One conversation" : `${d.coach.length} conversations`} to have today` : "Your team\u2019s calls match the evidence"}</h1>
+          <div className="crumb">{first(d.me.name)}, {d.quarter.daysLeft} days left in {d.quarter.label}</div>
+          <h1>{stake ? `${moneyK(stake)} to move today` : d.approvals.length ? `${d.approvals.length} discount${d.approvals.length === 1 ? "" : "s"} to review` : done.length ? "Your moves are done" : "Every call matches the evidence"}</h1>
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+          <DoneSteps done={done.length} of={d.coach.length + d.approvals.length} />
           <div className="seg" role="tablist" aria-label="Quarter">
             <button role="tab" aria-selected={period === "q"} onClick={() => setPeriod("q")}>This quarter</button>
-            <button role="tab" aria-selected={period === "next"} onClick={() => setPeriod("next")}>Next quarter</button>
+            <button role="tab" aria-selected={period === "next"} onClick={() => setPeriod("next")}>Next</button>
           </div>
-          <Link to="/today/mine" className="btn">My own deals</Link>
-          <Link to="/monday" className="btn primary">Monday review</Link>
         </div>
       </div>
 
-      <ConfirmedRevenue scope="team" />
+      <TopNumbers scope="team" won={n.won} proven={n.backed} called={n.call} quota={n.quota} />
 
-      <details className="fold numbers" open>
-        <summary><h2>Quota, the call and where deals are</h2> <span className="note">{moneyK(n.call)} called, {moneyK(n.won)} won{n.quota ? `, quota ${moneyK(n.quota)}` : ""}</span></summary>
-        <div className="numbers-top">
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div className="note">{company ? "Company number" : "Team number"}{n.quota ? `, against a quota of ${moneyK(n.quota)}` : ""}</div>
-            <Bar label="The call" value={n.call} of={n.quota || n.best} color="#0f2a4a" note={pct(n.call) !== null ? `${pct(n.call)}%` : ""} />
-            <Bar label="Evidence backs" value={n.backed} of={n.quota || n.best} color="#5b8c14" note={pct(n.backed) !== null ? `${pct(n.backed)}%` : ""} />
-            <Bar label="Won so far" value={n.won} of={n.quota || n.best} color="#14b8a6" note={pct(n.won) !== null ? `${pct(n.won)}%` : ""} />
-          </div>
-          <div className="numbers-gap">
-            <div className="note">The gap</div>
-            <div style={{ fontFamily: "var(--display)", fontSize: 34, fontWeight: 700, lineHeight: 1.1 }}>{moneyK(Math.max(0, n.gap))}</div>
-            <div style={{ fontSize: 14 }}>{n.gap > 0 ? "is in Commit without a buyer-confirmed close plan. That\u2019s where to coach." : "Every Commit dollar has buyer evidence behind it."}</div>
-            <div className="note">Average proof on open deals: <b>{n.truth ?? "\u2014"}{n.truth !== null ? "%" : ""}</b> across {n.openCount} deals</div>
-          </div>
-        </div>
-        <div className="numbers-gates">
-          <h3>Where deals are</h3>
-          <div className="note" style={{ marginBottom: 10 }}>By the buyer step each open deal hasn&rsquo;t cleared yet, not the CRM stage.</div>
-          {d.gates.map((g) => (
-            <div key={g.gate} className="gate">
-              <b>{g.gate}. {g.name}</b>
-              <div className="track"><div style={{ width: `${(g.amount / max) * 100}%`, background: "#0f2a4a" }} /></div>
-              <span className="note">{g.count === 0 ? "No deals" : `${g.count} ${g.count === 1 ? "deal" : "deals"}, ${moneyK(g.amount)}${g.medianDays !== null ? `, ${g.medianDays} days` : ""}`}</span>
+      {top && (
+        <section className="t-first" aria-label="Do this first">
+          <div className="who"><Avatar name={top.rep} size={60} /><div style={{ minWidth: 0 }}><div className="eyebrow">Do this first</div><h2>{top.headline}</h2><p>{top.line}</p></div></div>
+          <div className="side">
+            <div className="t-num">{moneyK(top.stake)}</div>
+            <div className="acts">
+              {todo.length > 1 && <button className="btn" onClick={() => setSkipped((s) => [...s.filter((x) => x !== top.dealId), top.dealId])}>Skip</button>}
+              <Link className="btn" to={`/deals/${top.dealId}`}>Open deal</Link>
+              <button className="btn light" disabled={ask.isPending} onClick={() => ask.mutate(top)}>Ask {first(top.rep)}</button>
             </div>
+          </div>
+        </section>
+      )}
+      {ask.error && <div className="error">{(ask.error as Error).message}</div>}
+
+      {todo.length - 1 + d.approvals.length + done.length > 0 && (
+        <div className="t-next">
+          {todo.slice(1).map((c) => (
+            <section key={c.dealId} className="card">
+              <div className="head"><Avatar name={c.rep} size={44} /><div className="t-num">{moneyK(c.stake)}</div></div>
+              <h3>{c.short}</h3>
+              <div className="acts"><button className="btn primary" disabled={ask.isPending} onClick={() => ask.mutate(c)}>Ask {first(c.rep)}</button><Link className="btn" to={`/deals/${c.dealId}`}>Open deal</Link></div>
+            </section>
           ))}
-          {d.pattern && <div style={{ marginTop: 10, fontSize: 14 }}>Most money is waiting at <b>{d.pattern.gate}</b>: {d.pattern.count} deal{d.pattern.count === 1 ? "" : "s"}, {moneyK(d.pattern.amount)}.</div>}
+          {d.approvals.map((a) => (
+            <section key={a.proposalId} className="card yes">
+              <div className="head"><Avatar name={a.owner} size={44} /><div className="t-num">{a.pct}% off</div></div>
+              <h3>{first(a.owner)} needs a yes for {a.deal}</h3>
+              <div className="acts"><Link className="btn primary" to={`/proposals/${a.proposalId}`}>Review discount</Link></div>
+            </section>
+          ))}
+          {done.map((c) => (
+            <section key={c.dealId} className="card ok">
+              <div className="head"><Avatar name={c.rep} size={44} /><div className="t-num">{moneyK(c.stake)}</div></div>
+              <h3>{c.short}</h3>
+              <div className="t-said">{c.asked!.answer ? <>{first(c.rep)}: &ldquo;{c.asked!.answer}&rdquo;</> : c.asked!.kept ? `${first(c.rep)} marked it done.` : c.asked!.due < today() ? `Asked. ${first(c.rep)}'s answer is late.` : `Asked. ${first(c.rep)} has until ${weekday(c.asked!.due)}.`}</div>
+            </section>
+          ))}
         </div>
-      </details>
+      )}
 
-      <div className="row">
+      <MyPromises owedOnly />
+      <MoneyPath steps={d.gates} />
+
+      {people.length > 0 && <div className="t-people">
+        {people.slice(0, 12).map((p) => (
+          <section key={p.id} className="card" aria-label={p.name}>
+            <Ring pct={p.call ? (p.backed / p.call) * 100 : 0} size={76} stroke={7} track="#e2e8f0" color="#5b8c14" label={p.call ? `${Math.round((p.backed / p.call) * 100)}% of the call is proven` : "Nothing called yet"}><Avatar name={p.name} size={48} /></Ring>
+            <b>{p.name}</b>
+            <span className="note">{p.call ? `${moneyK(Math.min(p.backed, p.call))} of ${moneyK(p.call)} proven` : "Nothing called yet"}</span>
+            {p.tag && <span className={`pill ${TAG[p.tag] ?? "commit"}`} title={p.note}>{p.tag}</span>}
+          </section>
+        ))}
+      </div>}
+
+      <details className="card fold">
+        <summary><h2>All the numbers</h2> <span className="note">{company ? "Teams, deals and people" : "The team, buyer news and renewals"}</span></summary>
+      <div className="row" style={{ marginTop: 16 }}>
         <div className="col" style={{ flex: "2 1 520px", minWidth: 0 }}>
-          {!company && (
-            <div className="card">
-              <div className="lbl">Coach today</div>
-              <div className="note" style={{ marginBottom: 10 }}>The conversations that move the most money. Each comes with the question to ask.</div>
-              {d.coach.length === 0 && <div className="empty">No coaching moments today. The team’s calls match the evidence.</div>}
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {d.coach.map((c) => (
-                  <div key={c.repId} className="tile" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span className="lbl">{c.rep}</span><span className="worth">{moneyK(c.stake)}</span></div>
-                    <div style={{ fontWeight: 600 }}>{c.title}</div>
-                    <div className="note">{c.why}</div>
-                    <div className="quote">Ask: {c.ask}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {company && d.teams.length > 0 && (
             <div className="card">
               <div className="lbl" style={{ marginBottom: 8 }}>Teams</div>
@@ -165,15 +184,6 @@ export function OrgToday() {
         <div className="col" style={{ flex: "1 1 280px" }}>
           <TeamMomentum limit={8} />
           <div className="card">
-            <div className="lbl" style={{ marginBottom: 8 }}>Waiting on you</div>
-            {d.approvals.length === 0 && <div className="note">Nothing to approve.</div>}
-            {d.approvals.map((a) => (
-              <Link key={a.proposalId} to={`/proposals/${a.proposalId}`} style={{ display: "block", padding: "9px 0", borderBottom: "1px solid var(--line)", color: "inherit" }}>
-                <b>{a.title}</b><div className="note">{a.why}</div>
-              </Link>
-            ))}
-          </div>
-          <div className="card">
             <div className="lbl" style={{ marginBottom: 8 }}>Beyond new deals</div>
             <Line k="SE requests open" v={String(d.beyond.seOpen)} to="/se" />
             <Line k="Renewals in 90 days" v={`${moneyK(d.beyond.renewalsArr)} (${d.beyond.renewalsN})`} to="/csm" />
@@ -182,6 +192,8 @@ export function OrgToday() {
           <div className="card">
             <div className="lbl" style={{ marginBottom: 6 }}>Go deeper</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <Link to="/monday" className="linkish">Monday review</Link>
+              <Link to="/today/mine" className="linkish">My own deals</Link>
               <Link to="/team-forecast" className="linkish">Team forecast</Link>
               <Link to="/csm" className="linkish">CSM Workbench</Link>
             </div>
@@ -189,16 +201,8 @@ export function OrgToday() {
           </div>
         </div>
       </div>
+      </details>
     </>
-  );
-}
-
-function Bar({ label, value, of, color, note }: { label: string; value: number; of: number; color: string; note: string }) {
-  return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span>{label}</span><b>{moneyK(value)} <span className="note">{note}</span></b></div>
-      <div className="track" style={{ marginTop: 5 }}><div style={{ width: `${Math.min(100, (value / Math.max(1, of)) * 100)}%`, background: color }} /></div>
-    </div>
   );
 }
 

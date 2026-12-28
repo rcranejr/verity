@@ -158,7 +158,7 @@ export interface TodayData {
   meetings: { id: string; title: string; at: string; dealId: string | null; dealName: string | null; amount: number | null; goal: string | null; questionCount: number;
     ended: boolean; debrief: "yes" | "not_yet" | "new_risk" | null; debriefKey: string | null; debriefQuestion: string }[];
   momentum: Momentum;
-  quarter: { quota: number | null; closedWon: number; evidenceBacked: number; coverage: number | null; checkpoint: number; submitted: boolean };
+  quarter: { quota: number | null; closedWon: number; evidenceBacked: number; /** Won plus everything the rep has in Commit. */ called: number; coverage: number | null; checkpoint: number; submitted: boolean };
   crmUpdates: CrmUpdate[];
   followUps: { id: string; dealName: string; meetingTitle: string; subject: string }[];
 }
