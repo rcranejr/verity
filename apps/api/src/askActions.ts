@@ -3,6 +3,7 @@ import { ASK_ACTIONS, askAction, checkActionValue, chooseTargets, fillAction, LE
 import type { Db } from "@verity/db";
 import { weekStart } from "./momentum.js";
 import { loadOntologyWithJourney } from "./ontology.js";
+import { canStartDeal } from "./routes/crmChoices.js";
 import { loadModuleSettings } from "./routes/modules.js";
 import { movesFor, personalityFor } from "./routes/personality.js";
 import { todayFor } from "./routes/today.js";
@@ -253,6 +254,10 @@ const HANDLERS: Record<AskActionKey, Handler> = {
     request: ({ t, v, all }) => patch(`/se/tech-win/${t.id}`, { status: all.status, ...("detail" in v ? { detail: v.detail } : all.status === "verified" ? { detail: all.detail } : {}) }), saved: ({ t, all }) => `Saved ${t.label}: ${label("tech_item", "status", all.status).toLowerCase()}` },
   demo_debrief: { targets: (e) => rows(e, `SELECT p.id, d.name || ': ' || p.title AS label, NULL AS detail, d.id AS deal_id, d.account_id FROM demo_preps p JOIN deals d ON d.id = p.deal_id WHERE p.debrief_outcome IS NULL AND ${ON_DEAL} ORDER BY p.created_at DESC LIMIT 100`), request: ({ t, v }) => post(`/se/demo-preps/${t.id}/debrief`, v), saved: ({ t }) => `Saved the demo debrief for ${t.label}` },
 
+  deal_start: { targets: async (e) => ((await canStartDeal(e.db)) ? accounts("true")(e) : []), request: ({ t, v }) => post(`/accounts/${t.id}/deals`, { name: v.name, amount: v.amount, closeDate: v.closeDate }),
+    saved: ({ t, v }) => `Started ${v.name} at ${t.label}`, link: (b) => ({ label: "Open the deal", url: `/deals/${b.id}` }) },
+  deal_close: { targets: (e) => myDeals("(d.crm_id IS NULL OR NOT EXISTS (SELECT 1 FROM crm_connections WHERE status <> 'disconnected'))")(e), request: ({ t, v }) => post(`/deals/${t.id}/close`, { won: v.result === "won" }),
+    saved: ({ t, v }) => (v.result === "won" ? `${t.label} is won` : `${t.label} is closed as lost`), link: (b) => (b.accountId ? { label: "Open the customer", url: `/accounts/${b.accountId}?view=customer` } : null) },
   renewal_stage: { targets: customers, request: ({ t, v }) => post(`/customers/${t.id}/renewal-stage`, { stage: v.stage }), saved: ({ t, v }) => `${t.label}'s renewal is now "${label("renewal_stage", "stage", v.stage)}"` },
   expansion_owner: { targets: customers, request: ({ t, v }) => put(`/customers/${t.id}/expansion-owner`, { owner: v.owner }), saved: ({ t, v }) => `${label("expansion_owner", "owner", v.owner)} now owns expansion at ${t.label}` },
   expansion_act: { targets: (e) => rows(e, "SELECT s.id, a.name || ': ' || s.title AS label, s.quote AS detail, NULL::uuid AS deal_id, a.id AS account_id FROM expansion_signals s JOIN accounts a ON a.id = s.account_id WHERE s.status = 'open' ORDER BY s.value DESC LIMIT 200"),

@@ -12,6 +12,7 @@ import { CustomFields } from "../components/CustomFields";
 import { StopCard } from "../components/Stops";
 import { DealPeople } from "../components/BuyerPath";
 import { Hero, type HeroStep } from "../components/Hero";
+import { CloseDeal } from "../components/DealStart";
 import { useSide } from "../components/Side";
 import { Docs } from "./Company";
 import { DealPromises } from "../components/Promises";
@@ -85,6 +86,7 @@ export function DealView({ id, me, home }: { id: string; me: Me; home: CompanyHo
           <div className="lbl">Next step</div>
           <div style={{ fontSize: 14, marginTop: 6 }}>{deal.next_step ?? <span className="note">None on record</span>}</div>
         </div>
+        {isOwner && !deal.is_closed && !(home.crm && home.deals.find((d) => d.id === deal.id)?.inCrm) && <CloseDeal id={deal.id} crm={home.crm} />}
         <div>
           <div className="lbl">Activity, 14 days</div>
           <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600, color: connected.recentActivities < 2 ? "var(--red)" : undefined }}>{connected.recentActivities}</div>
@@ -274,7 +276,7 @@ function NextStep({ room, isOwner }: { room: Room; isOwner: boolean }) {
   const next = openGaps(truth.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status })))[0];
   const heard = next?.status === "claimed" ? evidence.find((e) => e.question_key === next.key && e.status === "claimed") : undefined;
   const call = connected.meetings.find((m) => Date.parse(m.occurred_at) > Date.now() - 3_600_000), mine = isOwner && !deal.is_closed;
-  if (deal.is_closed) return <section className="card conext"><div className="note">This deal is closed</div><h2>{deal.is_won ? "They bought. Find out if it paid off." : "Keep what you learned for next time."}</h2></section>;
+  if (deal.is_closed) return <section className="card conext"><div className="note">This deal is closed</div><h2>{deal.is_won ? "They bought. Find out if it paid off." : "Keep what you learned for next time."}</h2>{deal.is_won && deal.account_id && <div className="g-btns"><Link className="btn light" to={`/accounts/${deal.account_id}?view=customer`}>Open the customer</Link></div>}</section>;
   return (
     <section className="card conext" aria-label="Next step">
       <div className="note">Do this next{call ? `: ${call.subject ?? "call"}, ${new Date(call.occurred_at).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}` : ""}</div>

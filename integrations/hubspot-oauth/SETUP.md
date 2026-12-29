@@ -60,12 +60,14 @@ Save. Render redeploys by itself (2 to 4 minutes). **Never paste the client secr
 | Read deals, companies, contacts, owners | Sync deals and accounts, and match deals to people |
 | Read emails, calls, meetings | Count activity behind each deal (calls and meetings come through the contacts permission) |
 | Update deals | Write back close date, stage, amount and next step, **only** after the deal owner approves in Selverity |
+| Create companies and contacts, and leave notes | Only when an admin's choices on **CRM connection** need it: deals that start in Selverity, won deals sent to the CRM, or new people added to the CRM |
 | Read products (optional) | Quoting, later |
+
+A connection made before those choices existed doesn't have the create permission. The page says so: click **Disconnect**, then **Connect HubSpot** again.
 
 ## Fill my test CRM (staging only)
 
 On staging, in the sandbox company, the HubSpot card has a **Fill my test CRM** button. It creates 6 made-up companies with buying teams
-and about 8 deals across your stages, owned by you, then syncs. It needs two extra permissions (create companies and contacts) that
-Selverity only asks for on staging, from the sandbox company: real customers are never asked for them.
+and about 8 deals across your stages, owned by you, then syncs. It needs the create permission above.
 
 To revoke: **Disconnect** in Selverity (deletes the stored tokens), and uninstall the app in HubSpot.

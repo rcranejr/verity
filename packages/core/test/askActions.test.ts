@@ -26,6 +26,9 @@ describe("the change a prompt asks for", () => {
     expect(read("confirm Dana as the champion")).toBe("person_role");
     expect(read("Mark the legal step done")).toBe("mutual_edit");
     expect(read("Give Lena Vibe access")).toBe("user_edit");
+    expect(read("Start a deal with Harbor for $60K")).toBe("deal_start");
+    expect(read("Mark Ridgeline as won")).toBe("deal_close");
+    for (const p of ["Start a proposal for the Ridgeline deal", "We lost the champion at Ridgeline", "Open the Ridgeline deal"]) expect(["deal_start", "deal_close"]).not.toContain(read(p));
     expect(imperative("Please could you turn off the digest")).toBe("turn off the digest");
   });
   it("never reads a question, a report or a deal's basics as one of these", () => {

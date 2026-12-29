@@ -25,6 +25,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     });
     // Vibe access is granted per person; in the demo the admin starts with it and can give it to others.
     await db.query("UPDATE users SET vibe_access = true WHERE tenant_id = $1 AND email = 'admin@demo.verity'", [tenantId]);
+    await db.query("UPDATE tenant_settings SET deal_start = 'both' WHERE tenant_id = $1", [tenantId]);   // so the demo shows "Start a deal"
     const user = async (email: string, name: string, role: string, managerId: string | null) =>
       (await db.query<{ id: string }>(
         "INSERT INTO users (tenant_id, email, name, role, manager_id, sso_subject) VALUES ($1,$2,$3,$4,$5,$2) RETURNING id",

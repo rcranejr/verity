@@ -5,7 +5,7 @@ import type pg from "pg";
 import { z } from "zod";
 import { audit, withContext, type Db } from "@verity/db";
 import {
-  adapterFor, buildTestPlan, encryptTokens, HUBSPOT_TEST_DATA_SCOPES, hubspotOAuth, pkcePair, runSync, salesforceOAuth, suggestStageMapping,
+  adapterFor, buildTestPlan, encryptTokens, HUBSPOT_WRITE_SCOPES, crmChoices, hubspotOAuth, pkcePair, runSync, salesforceOAuth, suggestStageMapping,
   type ConnectionDeps, type Provider, type TestPlan,
 } from "@verity/crm";
 import type { InContext } from "../app.js";
@@ -18,6 +18,12 @@ export interface CrmConfig {
 
 async function isSandbox(db: Db): Promise<boolean> {
   return (await db.query<{ sso_org_id: string | null }>("SELECT sso_org_id FROM tenants WHERE id = app_tenant_id()")).rows[0]?.sso_org_id === "sandbox";
+}
+
+/** Whether the admin's choices mean new companies, contacts or notes go to the CRM. */
+async function sendsRecords(db: Db): Promise<boolean> {
+  const c = await crmChoices(db);
+  return c.dealStart === "both" || (c.wonCustomer && c.wonToCrm) || c.peopleToCrm;
 }
 
 const PROVIDERS: Provider[] = ["hubspot", "salesforce"];
@@ -118,12 +124,13 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       // Approved changes not yet in the CRM, and why the last attempt failed if it did.
       const waiting = (await db.query<{ n: number; errors: string[] | null }>(
         "SELECT count(*)::int AS n, array_remove(array_agg(DISTINCT push_error), NULL) AS errors FROM crm_update_proposals WHERE status = 'approved' AND pushed_at IS NULL")).rows[0]!;
-      const sandbox = await isSandbox(db);
+      const queue = (await db.query<{ n: number; notes: string[] | null }>("SELECT count(*)::int AS n, array_remove(array_agg(DISTINCT note), NULL) AS notes FROM crm_outbox WHERE sent_at IS NULL")).rows[0]!;
+      const sends = await sendsRecords(db), sandbox = await isSandbox(db);
       const hs = conns.get("hubspot");
       const lastFill = (await db.query("SELECT created_at, details FROM audit_log WHERE action = 'crm.test_data' ORDER BY created_at DESC LIMIT 1")).rows[0] ?? null;
       return {
         testData: crm?.testData && sandbox ? {
-          granted: !!hs?.scopes && HUBSPOT_TEST_DATA_SCOPES.every((sc) => (hs.scopes as string[]).includes(sc)),
+          granted: !!hs?.scopes && HUBSPOT_WRITE_SCOPES.every((sc) => (hs.scopes as string[]).includes(sc)),
           lastFill,
         } : null,
         tokenKeyConfigured: !!crm?.deps.tokenKey,
@@ -132,6 +139,9 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
           connection: conns.get(p) && conns.get(p).status !== "disconnected" ? conns.get(p) : null,
           runs: runs.filter((r) => r.provider === p).slice(0, 5),
           writeBack: conns.get(p) ? { waiting: waiting.n, errors: waiting.errors ?? [] } : null,
+          newRecords: conns.get(p) ? { waiting: queue.n, errors: queue.notes ?? [],
+            // HubSpot has to allow new companies and contacts first, which only happens when it's connected again.
+            reconnect: p === "hubspot" && sends && !HUBSPOT_WRITE_SCOPES.every((sc) => ((conns.get(p).scopes ?? []) as string[]).includes(sc)) } : null,
         })),
       };
     }),
@@ -149,7 +159,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       await db.query("DELETE FROM oauth_states WHERE created_at < now() - interval '10 minutes'");
       await db.query("INSERT INTO oauth_states (state, tenant_id, user_id, provider, code_verifier) VALUES ($1,$2,app_user_id(),$3,$4)",
         [state, req.ctx.tenantId, provider, pkce?.verifier ?? null]);
-      const extra = provider === "hubspot" && crm.testData && (await isSandbox(db)) ? HUBSPOT_TEST_DATA_SCOPES : [];
+      const extra = provider === "hubspot" && ((await sendsRecords(db)) || (crm.testData && (await isSandbox(db)))) ? HUBSPOT_WRITE_SCOPES : [];
       const authorizeUrl = provider === "hubspot"
         ? hubspotOAuth.authorizeUrl(cfg, redirectUri(crm, provider), state, extra)
         : salesforceOAuth.authorizeUrl(cfg, redirectUri(crm, provider), state, pkce!.challenge);
@@ -262,7 +272,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       if (!(await isSandbox(db))) { reply.code(403).send({ error: "Test data can only be added from the sandbox company" }); return null; }
       const conn = (await db.query<{ status: string; scopes: string[] | null }>("SELECT status, scopes FROM crm_connections WHERE provider = 'hubspot'")).rows[0];
       if (!conn || conn.status === "disconnected") { reply.code(409).send({ error: "Connect HubSpot first" }); return null; }
-      if (!HUBSPOT_TEST_DATA_SCOPES.every((sc) => (conn.scopes ?? []).includes(sc))) {
+      if (!HUBSPOT_WRITE_SCOPES.every((sc) => (conn.scopes ?? []).includes(sc))) {
         reply.code(409).send({ error: "HubSpot hasn't given Selverity permission to create companies and contacts yet. Upload the updated app, then click Disconnect and Connect HubSpot again." });
         return null;
       }

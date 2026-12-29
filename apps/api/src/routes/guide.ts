@@ -6,6 +6,7 @@ import {
   chooseBetsV1, groundBets, groundLearned, groundPeople, learnAccountV1, planApproachV1, readReplyV1, unsourcedNumbers, writeOutreachV1,
   type AiGateway, type BetFacts, type EmailKind, type GroundedBet, type LearnInput,
 } from "@verity/ai";
+import { peopleToCrm } from "./crmChoices.js";
 import type { InContext } from "../app.js";
 import { asTouch, labelOf, loadBets, type AccountBets, type Bet, type StoredApproach, type TouchRow } from "../bets.js";
 import { buyerWords, ensurePlan, loadBuild, profileFor, research } from "./accountBuild.js";
@@ -273,6 +274,7 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
         for (const name of [t.person, t.referredTo].filter((n): n is string => !!n)) await db.query(
           `INSERT INTO plan_stakeholders (tenant_id, plan_id, name, source) SELECT $1, p.id, $3, 'rep' FROM account_plans p WHERE p.account_id = $2
              AND NOT EXISTS (SELECT 1 FROM plan_stakeholders s WHERE s.plan_id = p.id AND lower(s.name) = lower($3))`, [req.ctx.tenantId, id, name]);
+        await peopleToCrm(db, req.ctx, id, [t.person, t.referredTo].filter((n): n is string => !!n));
         if (t.outcome === "talked") {
           await saveReplies(db, req.ctx, bet);
           await readReply(db, req.ctx, id, before, x, row.id, t.person, t.note!);

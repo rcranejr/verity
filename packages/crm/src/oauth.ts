@@ -59,8 +59,8 @@ export const HUBSPOT_SCOPES = [
   "crm.objects.contacts.read", "crm.objects.owners.read",
 ];
 export const HUBSPOT_OPTIONAL_SCOPES = ["sales-email-read", "e-commerce"];
-/** Staging only: lets "Fill my test CRM" create companies and contacts. Never requested from customers. */
-export const HUBSPOT_TEST_DATA_SCOPES = ["crm.objects.companies.write", "crm.objects.contacts.write"];
+/** Asked for only when an admin chose to send new deals, customers or people to HubSpot (and by "Fill my test CRM" on staging). */
+export const HUBSPOT_WRITE_SCOPES = ["crm.objects.companies.write", "crm.objects.contacts.write"];
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 
