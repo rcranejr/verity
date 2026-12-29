@@ -96,7 +96,7 @@ const body = z.object({
  * extracts buyer evidence in chunks. Seller-side speakers are matched against the customer's own users.
  */
 export const callRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway }> = async (app, { inContext, gateway }) => {
-  app.post<{ Params: { id: string } }>("/deals/:id/calls", (req, reply) =>
+  app.post<{ Params: { id: string } }>("/deals/:id/calls", { bodyLimit: 6_000_000 }, (req, reply) =>
     inContext(req, async (db) => {
       const parsed = body.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: "Invalid transcript upload", details: parsed.error.issues });

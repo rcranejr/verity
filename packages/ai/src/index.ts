@@ -15,3 +15,5 @@ export { assessWhiteSpaceV1, findQuote, groundCells, type AssessInput, type Asse
 export * from "./prompts/chooseBets.js";
 export * from "./prompts/outreach.js";
 export * from "./prompts/buildApp.js";
+export * from "./prompts/sortNote.js";
+export * from "./prompts/readPhoto.js";

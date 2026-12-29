@@ -18,7 +18,7 @@ import { Forecast } from "./pages/Forecast";
 import { TeamForecast } from "./pages/TeamForecast";
 import { Today } from "./pages/Today";
 import { Integrations } from "./pages/Integrations";
-import { MeetingBrief } from "./pages/MeetingBrief";
+import { Call } from "./pages/Call";
 import { FollowUp } from "./pages/FollowUp";
 import { Users } from "./pages/Users";
 import { ComingSoon } from "./pages/ComingSoon";
@@ -107,7 +107,8 @@ function Pages({ me }: { me: Me }) {
       <Route path="/today/mine" element={<Today />} />
       <Route path="/csm" element={<CSMWorkbench />} />
       <Route path="/customer-health" element={<CustomerToday />} />
-      <Route path="/meetings/:id" element={<MeetingBrief />} />
+      <Route path="/meetings/:id" element={<Call by="meeting" />} />
+      <Route path="/deals/:id/call" element={<Call by="deal" />} />
       <Route path="/follow-ups/:id" element={<FollowUp />} />
       <Route path="/accounts" element={<Accounts deals={me.role !== "csm"} />} />
       <Route path="/accounts/:id" element={<Company me={me} by="account" />} />

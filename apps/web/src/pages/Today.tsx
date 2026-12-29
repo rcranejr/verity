@@ -183,11 +183,6 @@ export function Today() {
       dealId: a.dealId, actionKind: a.kind, questionKey: a.questionKey, outcome: o, worth: a.worth, note }) }),
     onSuccess: refresh,
   });
-  const debrief = useMutation({
-    mutationFn: ({ id, o, key }: { id: string; o: "yes" | "not_yet" | "new_risk"; key: string | null }) =>
-      api(`/meetings/${id}/debrief`, { method: "POST", body: JSON.stringify({ outcome: o, questionKey: key }) }),
-    onSuccess: refresh,
-  });
   const [held, setHeld] = useState<{ a: TodayAction; i: number } | null>(null);
   const { hash } = useLocation();
   useEffect(() => { if (q.data && hash) setTimeout(() => document.getElementById("paperwork")?.scrollIntoView({ behavior: "smooth" }), 0); }, [q.data, hash]);
@@ -248,26 +243,16 @@ export function Today() {
                 <div style={{ width: 52, fontWeight: 700, fontVariantNumeric: "tabular-nums", paddingTop: 1 }}>{time(mt.at)}</div>
                 <div style={{ flex: "1 1 260px", minWidth: 0 }}>
                   <div style={{ fontWeight: 600 }}>{mt.title}</div>
+                  {needsDebrief && <div className="note" style={{ marginTop: 2 }}>One note, and it&rsquo;s all up to date.</div>}
                   {mt.goal && !mt.ended && <div className="note" style={{ marginTop: 2 }}>{mt.goal.replace(/^New deal\. /, "")}</div>}
                 </div>
-                {mt.debrief ? <span className={`pill ${mt.debrief === "yes" ? "verified" : mt.debrief === "new_risk" ? "at_risk" : "missing"}`}>{mt.debrief === "yes" ? "Debriefed: answered" : mt.debrief === "new_risk" ? "Debriefed: new risk" : "Debriefed: not yet"}</span>
-                  : needsDebrief ? <span className="pill claimed">Debrief</span>
-                  : mt.dealId ? <Link to={`/meetings/${mt.id}`} className="btn">Brief</Link> : null}
+                {mt.debrief ? <span className={`pill ${mt.debrief === "yes" ? "verified" : mt.debrief === "new_risk" ? "at_risk" : "missing"}`}>{mt.debrief === "yes" ? "They answered" : mt.debrief === "new_risk" ? "New risk" : "Logged"}</span>
+                  : needsDebrief ? <Link to={`/meetings/${mt.id}?view=after`} className="btn primary">What happened?</Link>
+                  : mt.dealId ? <Link to={`/meetings/${mt.id}?view=before`} className="btn">Get ready</Link> : null}
               </div>
-              {needsDebrief && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{mt.debriefQuestion}</div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button className="btn" disabled={debrief.isPending} onClick={() => debrief.mutate({ id: mt.id, o: "yes", key: mt.debriefKey })}>Yes, they answered</button>
-                    <button className="btn" disabled={debrief.isPending} onClick={() => debrief.mutate({ id: mt.id, o: "not_yet", key: mt.debriefKey })}>Not yet</button>
-                    <button className="btn" disabled={debrief.isPending} onClick={() => debrief.mutate({ id: mt.id, o: "new_risk", key: mt.debriefKey })}>A new risk came up</button>
-                  </div>
-                </div>
-              )}
             </div>
           );
         })}
-        {debrief.error && <div className="error" style={{ marginTop: 10 }}>{(debrief.error as Error).message}</div>}
       </section>
 
       <StopList />

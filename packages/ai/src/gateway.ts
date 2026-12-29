@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
-import type { GatewayConfig, ModelClient, PromptDef, SourceRef } from "./types.js";
+import type { GatewayConfig, ModelClient, Photo, PromptDef, SourceRef } from "./types.js";
 
 export class PermissionError extends Error {}
 export class OutputError extends Error {}
@@ -24,7 +24,7 @@ export class AiGateway {
    */
   constructor(private client: ModelClient, private config: GatewayConfig, private logPool?: pg.Pool) {}
 
-  async run<I, O>(db: Db, ctx: RequestContext, prompt: PromptDef<I, O>, input: I, sources: SourceRef[]): Promise<RunResult<O>> {
+  async run<I, O>(db: Db, ctx: RequestContext, prompt: PromptDef<I, O>, input: I, sources: SourceRef[], photo?: Photo): Promise<RunResult<O>> {
     const dealIds = [...new Set(sources.map((s) => s.dealId))];
     // Row-level security means this only returns deals the current user may see.
     const visible = new Set(
@@ -43,7 +43,7 @@ export class AiGateway {
         model: this.config.model,
         max_tokens: prompt.maxTokens,
         system: prompt.system,
-        messages: [{ role: "user", content: prompt.render(input) }],
+        messages: [{ role: "user", content: photo ? [{ type: "image", source: { type: "base64", media_type: photo.type, data: photo.data } }, { type: "text", text: prompt.render(input) }] : prompt.render(input) }],
       });
     } catch (err) {
       await this.log(db, ctx, prompt, sources, { status: "error", error: (err as Error).message, latencyMs: Date.now() - started });

@@ -1,4 +1,4 @@
-import type { Against, AheadStep, Backed, BetLabel, BetStage, BuyerNow, BuyerPerson, PathState, Side, SidesApart, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection } from "@verity/core";
+import type { Against, AheadStep, Backed, BetLabel, BetStage, BuyerNow, BuyerPerson, PathState, Side, SidesApart, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection, Seat, SortedNote } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
 /** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
@@ -164,8 +164,13 @@ export interface TodayData {
   followUps: { id: string; dealName: string; meetingTitle: string; subject: string }[];
 }
 export interface MeetingBriefData {
-  meeting: { id: string; title: string | null; at: string };
+  /** Null for a call nobody put on a calendar. done: how it went, once someone has said. */
+  meeting: null | { id: string; title: string | null; at: string; mine: boolean; done: "yes" | "not_yet" | "new_risk" | null };
+  canReadPhotos: boolean;
+  /** A recording of this meeting Selverity already has. */
+  recorded: null | { id: string; title: string; heard: number; followUpId: string | null };
   brief: null | {
+    leave: string; asking: string | null; seats: Seat[]; isClosed: boolean; mine: boolean;
     deal: { id: string; name: string; stage: string; amount: number; closeDate: string | null; nextStep: string | null; accountId: string | null; truthScore: number };
     goal: string; questions: { key: string; label: string; ask: string }[]; risks: string[];
     people: { name: string; title: string | null; role: PlanRole | null; visionConfirmed: boolean }[];
@@ -175,6 +180,7 @@ export interface MeetingBriefData {
     toConfirm: { label: string; statement: string; sentAt: string | null }[];
   };
 }
+export interface SortResult extends SortedNote { wasCloseDate: string | null; known: string[]; by: "claude" | "rules" }
 export interface FollowUpData { id: string; deal_id: string; deal_name: string; mine: boolean; meeting_title: string; subject: string; body: string; next_steps: { text: string; owner: string; due: string | null }[]; status: "draft" | "sent" | "dismissed"; created_at: string }
 
 export type ClaimStatus = "verified" | "claimed" | "inferred" | "at_risk";

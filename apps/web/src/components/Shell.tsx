@@ -43,13 +43,13 @@ const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Cus
 const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/accounts": /^\/deals/, "/forecast": /^\/(team-)?forecast/ };
 
 /** The screens that can be seen from our side or the buyer's. An app a customer built can hold any of them. */
-const TWO_SIDED = /^\/(today(\/mine)?|deals(\/[0-9a-f-]{36})?|accounts(\/[0-9a-f-]{36})?|screens\/[0-9a-f-]{36})\/?$/;
+const TWO_SIDED = /^\/(today(\/mine)?|deals(\/[0-9a-f-]{36}(\/call)?)?|meetings\/[0-9a-f-]{36}|accounts(\/[0-9a-f-]{36})?|screens\/[0-9a-f-]{36})\/?$/;
 
 /** Ask from any screen. The deal or account that's open goes along, so "who signs?" is about that one. */
 function AskBar() {
   const nav = useNavigate(), { pathname } = useLocation();
   const [text, setText] = useState("");
-  const deal = /^\/deals\/([0-9a-f-]{36})$/.exec(pathname)?.[1], account = /^\/accounts\/([0-9a-f-]{36})/.exec(pathname)?.[1];
+  const deal = /^\/deals\/([0-9a-f-]{36})(?:\/call)?$/.exec(pathname)?.[1], account = /^\/accounts\/([0-9a-f-]{36})/.exec(pathname)?.[1];
   return (
     <form className="topask" role="search" onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return nav("/ask"); nav("/ask", { state: { prompt: text.trim(), ...(deal ? { subject: { dealId: deal } } : account ? { subject: { accountId: account } } : {}) } }); setText(""); }}>
       <Icon name="spark" size={16} />

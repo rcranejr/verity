@@ -1,10 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { buyerNow, sidesApart, MODULES, QUESTION_KEYS, dealTurtle, stageGapText, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type StageConfig } from "@verity/core";
+import { buyerNow, sidesApart, MODULES, QUESTION_KEYS, dealTurtle, stageGapText, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type QuestionKey, type StageConfig } from "@verity/core";
 import { loadModuleSettings } from "./modules.js";
 import { loadPlan } from "./accounts.js";
 import { audit } from "@verity/db";
-import type { Db } from "@verity/db";
+import type { Db, RequestContext } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney } from "../ontology.js";
@@ -36,6 +36,24 @@ export async function dealGates(db: Db, dealId: string, at: Date) {
         at: check.current > doc.gates.length ? "Won" : doc.gates[check.current - 1]!.label })
     : null;
   return { ontologyVersion: doc.version, ...check, stageGap };
+}
+
+/**
+ * What someone on our side heard on one conversation. Always "To confirm": a note never clears what a buyer said, so this
+ * returns the questions that still wait on the buyer, and why. The points share a time, so they stay together on the next Buyer Confirm.
+ */
+export async function saveNote(db: Db, ctx: RequestContext, dealId: string, points: { questionKey: QuestionKey; summary: string; who: string | null }[], at: Date) {
+  for (const x of points) await db.query(
+    `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, summary, occurred_at, created_by, created_at)
+     VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,$7,'user',clock_timestamp())`,
+    [ctx.tenantId, dealId, x.questionKey, `user:${ctx.userId}`, x.who, x.summary, at]);
+  await audit(db, ctx, { actorType: "user", action: "evidence.rep_note", entityType: "deal", entityId: dealId, details: { points: points.length } });
+  const keys = [...new Set(points.map((x) => x.questionKey as string))];
+  const truth = (await truthForDeals(db, [dealId], await loadWeights(db), at)).get(dealId)!;
+  const risky = truth.questions.filter((q) => q.status === "at_risk" && keys.includes(q.key)).map((q) => q.key as string);
+  return (await db.query<{ questionKey: string; speaker: string | null; said: string }>(
+    `SELECT DISTINCT ON (question_key) question_key AS "questionKey", speaker, coalesce(quote, summary) AS said FROM evidence
+     WHERE deal_id = $1 AND status = 'contradicted' AND question_key = ANY($2) ORDER BY question_key, occurred_at DESC`, [dealId, risky])).rows;
 }
 
 export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
@@ -148,19 +166,7 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       if (!body.success) return reply.code(400).send({ error: "Say what you heard, and what each part answers", details: body.error.issues });
       const deal = (await db.query("SELECT id FROM deals WHERE id::text = $1", [req.params.id])).rows[0];
       if (!deal) return reply.code(404).send({ error: "Deal not found" });
-      const at = now();
-      for (const x of body.data.points) await db.query(
-        `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, summary, occurred_at, created_by, created_at)
-         VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,$7,'user',clock_timestamp())`,
-        [req.ctx.tenantId, deal.id, x.questionKey, `user:${req.ctx.userId}`, body.data.heardFrom || null, x.summary, at]);
-      await audit(db, req.ctx, { actorType: "user", action: "evidence.rep_note", entityType: "deal", entityId: deal.id, details: { points: body.data.points.length } });
-      // A rep's note never clears what a buyer said, so say which questions still wait on the buyer, and why.
-      const keys = [...new Set(body.data.points.map((x) => x.questionKey as string))];
-      const truth = (await truthForDeals(db, [deal.id], await loadWeights(db), at)).get(deal.id)!;
-      const risky = truth.questions.filter((q) => q.status === "at_risk" && keys.includes(q.key)).map((q) => q.key as string);
-      const atRisk = (await db.query<{ questionKey: string; speaker: string | null; said: string }>(
-        `SELECT DISTINCT ON (question_key) question_key AS "questionKey", speaker, coalesce(quote, summary) AS said FROM evidence
-         WHERE deal_id = $1 AND status = 'contradicted' AND question_key = ANY($2) ORDER BY question_key, occurred_at DESC`, [deal.id, risky])).rows;
+      const atRisk = await saveNote(db, req.ctx, deal.id, body.data.points.map((x) => ({ questionKey: x.questionKey as QuestionKey, summary: x.summary, who: body.data.heardFrom || null })), now());
       return reply.code(201).send({ saved: body.data.points.length, status: "claimed", atRisk });
     }),
   );
