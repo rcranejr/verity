@@ -5,16 +5,18 @@ import {
   ASKABLE, FILTER_OPS, ROLES, SCREEN_EXAMPLES, SCREEN_LIMITS, SCREEN_RULES, canGroupBy, runScreen, screenFields, screenFromWords, screenProblems,
   type Screen, type ScreenDef, type ScreenField, type ScreenRecord,
 } from "@verity/core";
-import { buildScreenV1, OutputError, type AiGateway, type BuildScreenOutput } from "@verity/ai";
+import { buildScreenV2, OutputError, type AiGateway, type BuildScreenOutput } from "@verity/ai";
 import { audit, type Db, type RequestContext } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney } from "../ontology.js";
 import { hasBuilder } from "./builder.js";
+import { proposalsForScreens, type ScreenProposal } from "./proposals.js";
 import { NEEDS_VIBE_ACCESS, hasVibeAccess } from "./journey.js";
 
 const uuid = z.string().uuid();
 const defSchema = z.object({
+  of: z.enum(["deals", "proposals"]).optional(),
   view: z.enum(["list", "board", "number"]),
   filters: z.array(z.object({ field: z.string().max(60), op: z.string().max(20), value: z.union([z.string().max(100), z.number(), z.boolean(), z.array(z.string().max(100)).max(30)]).optional() })).max(20),
   columns: z.array(z.string().max(60)).max(20),
@@ -41,8 +43,12 @@ async function fieldsFor(db: Db) {
   return screenFields(stages, fields);
 }
 
-/** The deals the signed-in person may see (row-level security decides), with every value a screen can use. */
-async function loadRecords(db: Db, ctx: RequestContext, fields: ScreenField[], at: Date): Promise<ScreenRecord[]> {
+type Row = ScreenRecord & { proposal?: ScreenProposal };
+/** Whether a screen needs anything from proposals, which take longer to read. */
+const usesProposals = (d: ScreenDef) => d.of === "proposals" || [...d.columns, d.groupBy, d.sort?.field, ...d.filters.map((f) => f.field)].some((k) => k?.startsWith("p."));
+
+/** The deals, or proposals, the signed-in person may see (row-level security decides), with every value the screen can use. */
+async function loadRecords(db: Db, ctx: RequestContext, fields: ScreenField[], at: Date, def: ScreenDef): Promise<Row[]> {
   const rows = (await db.query<{ id: string; name: string; account_id: string | null; account: string | null; owner_id: string; owner: string; amount: string; stage: string; close_date: string | null;
     is_closed: boolean; is_won: boolean; rep_category: string | null; next_step: string | null; entered: Date | null; spoke: Date | null }>(
     `SELECT d.id, d.name, d.account_id, a.name AS account, d.owner_id, u.name AS owner, d.amount, d.stage, d.close_date::text, d.is_closed, d.is_won, d.rep_category, d.next_step,
@@ -50,6 +56,7 @@ async function loadRecords(db: Db, ctx: RequestContext, fields: ScreenField[], a
        (SELECT max(e.occurred_at) FROM evidence e WHERE e.deal_id = d.id AND e.source_type <> 'rep_entry' AND e.occurred_at <= $1) AS spoke
      FROM deals d JOIN users u ON u.id = d.owner_id LEFT JOIN accounts a ON a.id = d.account_id`, [at])).rows;
   const truth = await truthForDeals(db, rows.map((r) => r.id), await loadWeights(db), at);
+  const proposals = usesProposals(def) ? await proposalsForScreens(db) : new Map<string, ScreenProposal>();
   const custom = new Set(fields.filter((f) => /^(deal|account)\./.test(f.key)).map((f) => f.key));
   const values = custom.size ? (await db.query<{ concept: string; record_id: string; field_key: string; value: string | number | boolean; verified: boolean }>(
     `SELECT v.concept, v.record_id, v.field_key, v.value, (e.id IS NOT NULL AND e.status = 'verified' AND e.source_type <> 'rep_entry') AS verified
@@ -57,26 +64,27 @@ async function loadRecords(db: Db, ctx: RequestContext, fields: ScreenField[], a
   const own = new Map<string, typeof values>();
   for (const v of values) { const k = `${v.concept}:${v.record_id}`; own.set(k, [...(own.get(k) ?? []), v]); }
   const days = (d: Date | null) => (d ? Math.max(0, Math.floor((at.getTime() - d.getTime()) / 86_400_000)) : null);
-  return rows.map((r) => {
-    const t = truth.get(r.id)!, state: NonNullable<ScreenRecord["state"]> = {};
+  return rows.filter((r) => def.of !== "proposals" || proposals.has(r.id)).map((r) => {
+    const p = proposals.get(r.id), t = truth.get(r.id)!, state: NonNullable<ScreenRecord["state"]> = {};
     const v: ScreenRecord["values"] = {
       name: r.name, account: r.account, owner: r.owner, mine: r.owner_id === ctx.userId, amount: Number(r.amount), stage: r.stage, status: r.is_closed ? (r.is_won ? "won" : "lost") : "open",
       close_date: r.close_date, category: r.rep_category, next_step: r.next_step, proof: t.score, days_in_stage: days(r.entered), days_quiet: days(r.spoke),
     };
+    if (p) Object.assign(v, { "p.title": p.title, "p.summary": p.summary.map((x) => x.text).join(" ") || null, "p.status": p.status, "p.annual": p.annual, "p.sent": p.sentOn, "p.words": p.words });
     for (const q of t.questions) v[`q.${q.key}`] = q.status;
     for (const x of [...(own.get(`deal:${r.id}`) ?? []), ...(r.account_id ? own.get(`account:${r.account_id}`) ?? [] : [])]) {
       const k = `${x.concept}.${x.field_key}`;
       if (custom.has(k)) { v[k] = x.value; state[k] = x.verified ? "verified" : "claimed"; }
     }
-    return { id: r.id, values: v, state };
+    return { id: r.id, values: v, state, proposal: p };
   });
 }
 
 /** Runs a checked definition for the signed-in person, and sends back only what the screen shows. */
 async function show(db: Db, ctx: RequestContext, def: ScreenDef, fields: ScreenField[], at: Date) {
   const fy = (await db.query<{ m: number }>("SELECT fiscal_year_start_month AS m FROM tenant_settings")).rows[0]?.m ?? 1;
-  const r = runScreen(def, await loadRecords(db, ctx, fields, at), fields, at.toISOString().slice(0, 10), fy);
-  const shown = r.records.slice(0, SCREEN_LIMITS.rows), ids = shown.map((x) => x.id);
+  const r = runScreen(def, await loadRecords(db, ctx, fields, at, def), fields, at.toISOString().slice(0, 10), fy);
+  const shown = (r.records as Row[]).slice(0, SCREEN_LIMITS.rows), ids = shown.map((x) => x.id);
   const asks = def.ask ? new Map((await db.query<{ deal_id: string; at: Date }>(
     `SELECT r.deal_id, max(r.created_at) AS at FROM confirm_items i JOIN confirm_requests r ON r.id = i.request_id
      WHERE r.deal_id = ANY($1::uuid[]) AND i.question_key = $2 AND i.kind <> 'agreed' AND i.answer IS NULL AND r.completed_at IS NULL AND r.expires_at > $3 GROUP BY 1`, [ids, def.ask, at])).rows.map((x) => [x.deal_id, x.at])) : new Map<string, Date>();
@@ -85,12 +93,13 @@ async function show(db: Db, ctx: RequestContext, def: ScreenDef, fields: ScreenF
   const said = questions.length ? (await db.query<{ deal_id: string; question_key: string; speaker: string | null; text: string; at: Date }>(
     `SELECT DISTINCT ON (deal_id, question_key) deal_id, question_key, speaker, coalesce(quote, summary) AS text, occurred_at AS at FROM evidence
      WHERE deal_id = ANY($1::uuid[]) AND question_key = ANY($2::text[]) AND occurred_at <= $3 ORDER BY deal_id, question_key, occurred_at DESC, created_at DESC`, [ids, questions, at])).rows : [];
-  const wants = new Set(["name", ...def.columns, ...(def.groupBy ? [def.groupBy] : []), "amount"]);
+  const wants = new Set(["name", ...def.columns, ...(def.groupBy ? [def.groupBy] : []), "amount", ...(def.of === "proposals" ? ["p.annual"] : [])]);
   return {
     count: r.count, amount: r.amount, confirmed: r.confirmed, more: r.count - shown.length,
     groups: r.groups.map((g) => ({ ...g, ids: g.ids.filter((id) => ids.includes(id)) })),
     records: shown.map((x) => ({
       id: x.id, values: Object.fromEntries(Object.entries(x.values).filter(([k]) => wants.has(k))), state: Object.fromEntries(Object.entries(x.state ?? {}).filter(([k]) => wants.has(k))),
+      proposalId: x.proposal?.id ?? null, summary: wants.has("p.summary") ? x.proposal?.summary ?? [] : [],
       said: Object.fromEntries(said.filter((e) => e.deal_id === x.id).map((e) => [`q.${e.question_key}`, { who: e.speaker, text: e.text, at: e.at }])),
       // Only the deal's owner writes to its buyer, and only while the answer is still open.
       canAsk: !!def.ask && x.values.mine === true && x.values.status === "open" && x.values[`q.${def.ask}`] !== "verified",
@@ -102,7 +111,7 @@ async function show(db: Db, ctx: RequestContext, def: ScreenDef, fields: ScreenF
 /** Claude's screen as a definition: "name" is always shown, repeats are dropped, and one choice becomes a list of one. */
 const fromClaude = (s: NonNullable<BuildScreenOutput["screen"]>, fields: ScreenField[]): Screen => ({
   name: s.name.trim(), roles: [...new Set(s.roles)],
-  def: { view: s.view, filters: s.filters.map((f) => (typeof f.value === "string" && fields.some((x) => x.key === f.field && x.type === "choice") ? { ...f, value: [f.value] } : f)) as ScreenDef["filters"], columns: [...new Set(s.columns)].filter((c) => c !== "name"), groupBy: s.groupBy, sort: s.sort, ask: s.ask as ScreenDef["ask"] },
+  def: { ...(s.of === "proposals" ? { of: s.of } : {}), view: s.view, filters: s.filters.map((f) => (typeof f.value === "string" && fields.some((x) => x.key === f.field && x.type === "choice") ? { ...f, value: [f.value] } : f)) as ScreenDef["filters"], columns: [...new Set(s.columns)].filter((c) => c !== "name"), groupBy: s.groupBy, sort: s.sort, ask: s.ask as ScreenDef["ask"] },
 });
 
 /**
@@ -148,10 +157,17 @@ export const screenRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: 
       const b = proposeBody.safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: "Say what you'd like to see" });
       const fields = await fieldsFor(db), current = (b.data.working ?? null) as Screen | null;
+      // "My proposals" from someone who owns no deals, such as an admin, means the ones they can see. Otherwise the screen would be empty.
+      const ownsNone = /\bmy\b/i.test(b.data.message) && !current?.def.filters.some((f) => f.field === "mine") && !(await db.query("SELECT 1 FROM deals WHERE owner_id = app_user_id() LIMIT 1")).rowCount;
+      const whose = <T extends { reply: string; screen: Screen | null }>(r: T): T => {
+        if (!ownsNone || !r.screen?.def.filters.some((f) => f.field === "mine" && f.value === true)) return r;
+        const what = r.screen.def.of ?? "deals";
+        return { ...r, reply: `${r.reply} You don't own any deals yourself, so this shows all the ${what} you can see.`, screen: { ...r.screen, def: { ...r.screen.def, filters: r.screen.def.filters.filter((f) => f.field !== "mine") } } };
+      };
       const inWords = (notice: string | null) => {
         const w = screenFromWords(b.data.message, current, fields);
         const problems = w.screen ? screenProblems(w.screen, fields) : [];
-        return problems.length ? { by: "app" as const, notice, reply: `I couldn't build that. ${problems[0]}`, rule: null, screen: null } : { by: "app" as const, notice, reply: w.reply, rule: w.rule ?? null, screen: w.screen };
+        return problems.length ? { by: "app" as const, notice, reply: `I couldn't build that. ${problems[0]}`, rule: null, screen: null } : whose({ by: "app" as const, notice, reply: w.reply, rule: w.rule ?? null, screen: w.screen });
       };
       if (!gateway) return inWords(null);
       const input = {
@@ -161,15 +177,15 @@ export const screenRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: 
       };
       const unavailable = "Claude couldn't answer just now, so Selverity read this from your words alone.";
       try {
-        let out = (await gateway.run(db, req.ctx, buildScreenV1, input, [])).output;
+        let out = (await gateway.run(db, req.ctx, buildScreenV2, input, [])).output;
         let screen = out.screen && fromClaude(out.screen, fields), problems = screen ? screenProblems(screen, fields) : [];
         if (screen && problems.length) {
-          out = (await gateway.run(db, req.ctx, buildScreenV1, { ...input, problems, previous: out.screen }, [])).output;
+          out = (await gateway.run(db, req.ctx, buildScreenV2, { ...input, problems, previous: out.screen }, [])).output;
           screen = out.screen && fromClaude(out.screen, fields);
           problems = screen ? screenProblems(screen, fields) : [];
           if (problems.length) return inWords("Claude's screen didn't pass Selverity's checks, so this was read from your words alone.");
         }
-        return { by: "claude" as const, notice: null, reply: out.reply, rule: null, screen };
+        return whose({ by: "claude" as const, notice: null, reply: out.reply, rule: null, screen: screen || null });
       } catch (e) { if (e instanceof OutputError || e instanceof Anthropic.APIError) return inWords(unavailable); throw e; }
     }),
   );

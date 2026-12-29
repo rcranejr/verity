@@ -209,6 +209,28 @@ async function activityFor(db: Db, proposalId: string, metNames: string[], ebNam
   };
 }
 
+export interface ScreenProposal { id: string; title: string; /** The summary, line by line, with whether the buyer said it (null for a plain fact, such as the price). */ summary: { text: string; said: boolean | null; source: string | null }[]; status: string; annual: number; sentOn: string | null; /** How much of it is in the buyer's words, in percent. */ words: number }
+/** Every proposal the signed-in person can see, by deal, for the screens a company builds. Steps match the Proposals page. */
+export async function proposalsForScreens(db: Db): Promise<Map<string, ScreenProposal>> {
+  const rows = (await db.query<{ id: string; deal_id: string; sent_on: string | null; opened: boolean; shared: boolean; asked: boolean }>(
+    `SELECT p.id, p.deal_id, v.sent_at::date::text AS sent_on,
+       EXISTS (SELECT 1 FROM proposal_events e WHERE e.version_id = v.id AND e.kind = 'open') AS opened,
+       EXISTS (SELECT 1 FROM proposal_recipients r WHERE r.version_id = v.id AND r.shared_by IS NOT NULL) AS shared,
+       EXISTS (SELECT 1 FROM proposal_events e WHERE e.version_id = v.id AND e.kind = 'question') AS asked
+     FROM proposals p LEFT JOIN LATERAL (SELECT id, sent_at FROM proposal_versions x WHERE x.proposal_id = p.id ORDER BY version DESC LIMIT 1) v ON true`)).rows;
+  const out = new Map<string, ScreenProposal>();
+  for (const r of rows) {
+    const d = draftProposal(await inputFor(db, (await loadProposal(db, r.id))!)), c = d.claims;
+    out.set(r.deal_id, {
+      id: r.id, title: d.title, annual: d.totals.annual, sentOn: r.sent_on, words: Math.round((c.said / Math.max(1, c.said + c.ours + c.missing)) * 100),
+      // Until the buyer's goals are in the account plan there's no written summary, so it says what's on offer.
+      summary: (d.sections.find((s) => s.key === "summary") ?? d.sections.find((s) => s.key === "investment"))?.segments.map((s) => ({ text: s.text, said: s.kind === "plain" ? null : s.kind === "said", source: s.source ?? null })) ?? [],
+      status: !r.sent_on ? "drafted" : r.asked ? "questions" : r.shared ? "shared" : r.opened ? "opened" : "sent",
+    });
+  }
+  return out;
+}
+
 export const proposalRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date; gateway?: AiGateway }> = async (app, { inContext, now, gateway }) => {
   const view = async (db: Db, id: string) => {
     const p = await loadProposal(db, id);

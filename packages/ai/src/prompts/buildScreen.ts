@@ -24,6 +24,7 @@ const output = z.object({
   screen: z.preprocess(none, z.object({
     name: z.string().min(1).max(80),
     roles: z.preprocess((v) => v ?? [], z.array(z.string().max(20)).max(12)),
+    of: z.preprocess((v) => v ?? "deals", z.enum(["deals", "proposals"])),
     view: z.enum(["list", "board", "number"]),
     filters: z.preprocess((v) => v ?? [], z.array(z.object({ field: z.string().max(60), op: z.string().max(20), value: z.preprocess((v) => v ?? undefined, z.union([z.string().max(100), z.number(), z.boolean(), z.array(z.string().max(100)).max(30)]).optional()) })).max(12)),
     columns: z.preprocess((v) => v ?? [], z.array(z.string().max(60)).max(16)),
@@ -38,12 +39,12 @@ export type BuildScreenOutput = z.infer<typeof output>;
  * Turns a request into a screen made of Selverity's own parts. Claude writes a definition, never code, and sees field
  * names but no deals. Selverity checks the definition, previews it, and a person publishes it.
  */
-export const buildScreenV1: PromptDef<BuildScreenInput, BuildScreenOutput> = {
+export const buildScreenV2: PromptDef<BuildScreenInput, BuildScreenOutput> = {
   id: "build_screen",
-  version: 1,
+  version: 2,
   maxTokens: 3000,
   system: [
-    "You build screens for a sales team in Selverity. A person describes what they want to see and you write the screen's definition. Selverity draws it from the team's own deals.",
+    "You build screens for a sales team in Selverity. A person describes what they want to see and you write the screen's definition. Selverity draws it from the team's own deals and proposals.",
     "You can't see any deals. Never state counts, names or amounts from their data.",
     "",
     "The rules listed in the message are fixed. If a request breaks one, say which rule stops it, offer the closest screen that doesn't, and return no screen unless they'd clearly want that one.",
@@ -51,6 +52,8 @@ export const buildScreenV1: PromptDef<BuildScreenInput, BuildScreenOutput> = {
     "A screen (JSON):",
     "- name: short, in the person's own words, at most 60 characters.",
     "- roles: keys of the roles that get it in their menu. Use [] for everyone unless they say who it's for.",
+    "- of: \"deals\" or \"proposals\", what each row is. Use proposals whenever they ask to see proposals or quotes. Each proposal belongs to one deal, so every field works on both.",
+    "  Fields starting with \"p.\" are about the proposal: p.summary is its written summary, p.annual its price a year (use it for proposal amounts, not amount), p.status how far it has got. They are blank on a deal with no proposal.",
     "- view: \"list\", \"board\" (cards in columns, needs groupBy) or \"number\" (a total, with bars when groupBy is set).",
     "- filters: [{\"field\", \"op\", \"value\"}], and every one must hold. Use only the listed field keys, and only the ops listed for that field.",
     "  Choice fields take an array of option keys. Money and number take a plain number. within_days takes a number of days from today. before and after take YYYY-MM-DD. this_month, this_quarter, past, empty and filled take no value.",
@@ -61,6 +64,7 @@ export const buildScreenV1: PromptDef<BuildScreenInput, BuildScreenOutput> = {
     "- ask: one of the askable questions, or null. It puts an \"Ask the buyer\" button on each deal still waiting on that answer. Set it when the screen is about something the buyer hasn't confirmed.",
     "",
     "When a screen is already being worked on, return the whole screen with only what they asked for changed.",
+    "Screens can show only deals and proposals. If they want rows of something else, such as meetings or contacts, say that plainly, offer the closest deal or proposal screen, and return no screen.",
     "If something they want isn't in the fields, say so plainly in the reply, and build the rest only if it still answers them. Never swap in a different field without saying so.",
     "If the request is unclear, ask one short question and return no screen.",
     "",

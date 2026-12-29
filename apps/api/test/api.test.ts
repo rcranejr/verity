@@ -2500,6 +2500,32 @@ describe("screens a company builds", () => {
     } finally { await db.end(); }
   });
 
+  it("can show proposals with their summaries, each line marked by who said it", async () => {
+    const real = gw.run; gw.run = async () => { throw new OutputError("no"); };
+    const db = new pg.Client({ connectionString: ADMIN_URL }); await db.connect();
+    try {
+      const acc = (await db.query("INSERT INTO accounts (tenant_id, name, owner_id) VALUES ($1,'Quill Freight',$2) RETURNING id", [s.tenantA, s.users.rep3])).rows[0].id;
+      const deal = (await db.query("INSERT INTO deals (tenant_id, owner_id, name, amount, stage, account_id) VALUES ($1,$2,'Quill Freight',90000,'proposal',$3) RETURNING id", [s.tenantA, s.users.rep3, acc])).rows[0].id;
+      await db.query("INSERT INTO account_plans (tenant_id, account_id, priority_text, priority_source, future_state, future_state_source) VALUES ($1,$2,'Cut late deliveries','call','One view of every truck','guess')", [s.tenantA, acc]);
+      const proposal = (await req("rep3", "POST", `/deals/${deal}/proposal`)).json().id;
+      const r = (await req("admin", "POST", "/screens/propose", { message: "Create a screen for all my proposals with summaries" })).json();
+      // An admin owns no deals, so "my" can't mean an empty screen.
+      expect(r).toMatchObject({ reply: expect.stringContaining("so this shows all the proposals you can see"), screen: { def: { of: "proposals", filters: [] } } });
+      const quill = (who: typeof r) => who.result.records.find((x: { id: string }) => x.id === deal);
+      const p = (await req("admin", "POST", "/screens/preview", r.screen)).json();
+      expect(quill(p)).toMatchObject({ proposalId: proposal, values: { name: "Quill Freight", "p.status": "drafted", "p.annual": 90000 }, summary: [{ text: "Quill Freight wants to cut late deliveries.", said: true }, { text: "The goal: one view of every truck.", said: false }] });
+      expect(p.result.records.every((x: { proposalId: string | null }) => x.proposalId)).toBe(true); // deals without one aren't rows
+      // With nothing yet about what the buyer wants, it says what's on offer, as a plain fact.
+      await db.query("DELETE FROM account_plans WHERE account_id = $1", [acc]);
+      expect(quill((await req("admin", "POST", "/screens/preview", r.screen)).json()).summary).toEqual([{ text: "$90K a year for annual subscription.", said: null, source: null }]);
+      // Published, a rep on another team doesn't get it.
+      const pub = (await req("admin", "POST", "/screens", { ...r.screen, baseVersion: 0, publish: true })).json().id;
+      expect(quill((await req("rep3", "GET", `/screens/${pub}`)).json())).toBeTruthy();
+      expect(quill((await req("rep2", "GET", `/screens/${pub}`)).json())).toBeUndefined();
+      expect((await req("rep3", "POST", "/screens/propose", { message: "my proposals" })).statusCode).toBe(403);
+    } finally { gw.run = real; await db.end(); }
+  });
+
   it("are opened from Ask with the words carried over", async () => {
     const real = gw.run; gw.run = async () => { throw new OutputError("no"); };
     try {

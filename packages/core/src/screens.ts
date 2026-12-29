@@ -6,7 +6,7 @@ import { fiscalQuarterOf } from "./fiscal.js";
 import { ROLES, ROLE_KEYS } from "./ontology.js";
 
 /**
- * Screens a customer builds by describing them. A screen is data, never code: which deals, what to show, how to lay
+ * Screens a customer builds by describing them. A screen is data, never code: which deals or proposals, what to show, how to lay
  * them out. Selverity draws it from its own parts, so every fact keeps its Confirmed or To confirm label and each
  * person sees only the deals they could already see.
  */
@@ -19,6 +19,12 @@ export const SCREEN_RULES: string[] = [
 
 export type ScreenView = "list" | "board" | "number";
 export const SCREEN_VIEWS: { key: ScreenView; label: string }[] = [{ key: "list", label: "List" }, { key: "board", label: "Board" }, { key: "number", label: "Number" }];
+
+/** What each row is. A proposal belongs to one deal, so it brings all of that deal's fields with it. */
+export type ScreenOf = "deals" | "proposals";
+export const SCREEN_OF: { key: ScreenOf; label: string }[] = [{ key: "deals", label: "Deals" }, { key: "proposals", label: "Proposals" }];
+/** How far a proposal has got, as on the Proposals page. */
+export const PROPOSAL_STEPS = [{ key: "drafted", label: "Drafted" }, { key: "sent", label: "Sent" }, { key: "opened", label: "Opened" }, { key: "shared", label: "Shared inside" }, { key: "questions", label: "Questions" }];
 
 export type ScreenFieldType = "text" | "number" | "money" | "date" | "choice" | "boolean";
 export interface ScreenField {
@@ -52,6 +58,12 @@ export function screenFields(stages: SalesStage[], custom: CustomFieldDef[]): Sc
     { key: "proof", label: "Proof score", type: "number" },
     { key: "days_in_stage", label: "Days in stage", type: "number" },
     { key: "days_quiet", label: "Days since the buyer spoke", type: "number" },
+    { key: "p.title", label: "Proposal title", type: "text" },
+    { key: "p.summary", label: "Proposal summary", type: "text" },
+    { key: "p.status", label: "Proposal status", type: "choice", options: PROPOSAL_STEPS },
+    { key: "p.annual", label: "Proposal price a year", type: "money" },
+    { key: "p.sent", label: "Proposal sent", type: "date" },
+    { key: "p.words", label: "Proposal % in the buyer's words", type: "number" },
     ...QUESTION_KEYS.map((k): ScreenField => ({ key: `q.${k}`, label: SCREEN_QUESTION_LABELS[k], type: "choice", options: PROOF_OPTIONS, proof: true, question: k })),
     ...custom.map((f): ScreenField => ({
       key: `${f.concept}.${f.key}`, label: f.label, type: f.type, proof: f.concept === "deal" && !!f.needsProof,
@@ -63,6 +75,8 @@ export function screenFields(stages: SalesStage[], custom: CustomFieldDef[]): Sc
 export type FilterOp = "is" | "is_not" | "contains" | "over" | "under" | "at_least" | "at_most" | "within_days" | "this_month" | "this_quarter" | "past" | "before" | "after" | "empty" | "filled";
 export interface ScreenFilter { field: string; op: FilterOp; value?: string | number | boolean | string[] }
 export interface ScreenDef {
+  /** Deals when left out. */
+  of?: ScreenOf;
   view: ScreenView;
   /** Every one must hold. Without one on "status", only open deals show. */
   filters: ScreenFilter[];
@@ -87,6 +101,9 @@ export const canGroupBy = (f: ScreenField) => f.type === "choice" || f.type === 
 export const ASKABLE = Object.keys(BUYER_QUESTIONS) as QuestionKey[];
 
 const realDate = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+
+/** The money a screen adds up: what the deal is worth, or what the proposal costs in a year. */
+export const moneyField = (d: Pick<ScreenDef, "of">) => (d.of === "proposals" ? "p.annual" : "amount");
 
 /** Everything wrong with a screen, in plain English. An empty list means it can go live. */
 export function screenProblems(s: Screen, fields: ScreenField[]): string[] {
@@ -194,7 +211,7 @@ export function runScreen(def: ScreenDef, records: ScreenRecord[], fields: Scree
   const by = new Map(fields.map((f) => [f.key, f]));
   const filters = def.filters.some((x) => x.field === "status") ? def.filters : [{ field: "status", op: "is" as const, value: ["open"] }, ...def.filters];
   const hit = records.filter((r) => filters.every((x) => holds(x, by.get(x.field)!, r.values[x.field] ?? null, today, fyStartMonth)));
-  const sort = def.sort ?? { field: "amount", dir: "desc" as const }, sf = by.get(sort.field), sign = sort.dir === "asc" ? 1 : -1;
+  const money = moneyField(def), sort = def.sort ?? { field: money, dir: "desc" as const }, sf = by.get(sort.field), sign = sort.dir === "asc" ? 1 : -1;
   // Choices sort in their own order (stages run left to right), everything else by value. Blanks go last either way.
   const rank = (r: ScreenRecord) => { const v = r.values[sort.field] ?? null; return v === null || v === "" ? null : sf?.type === "choice" ? sf.options!.findIndex((o) => o.key === v) : v; };
   hit.sort((a, b) => {
@@ -202,7 +219,7 @@ export function runScreen(def: ScreenDef, records: ScreenRecord[], fields: Scree
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
     return sign * (typeof x === "string" ? x.localeCompare(String(y)) : Number(x) - Number(y));
   });
-  const amount = (rs: ScreenRecord[]) => rs.reduce((a, r) => a + Number(r.values.amount ?? 0), 0);
+  const amount = (rs: ScreenRecord[]) => rs.reduce((a, r) => a + Number(r.values[money] ?? 0), 0);
   const sure = (rs: ScreenRecord[]) => rs.filter((r) => CONFIRMED_KEYS.every((k) => r.values[`q.${k}`] === "verified"));
   const g = def.groupBy ? by.get(def.groupBy) : undefined;
   let groups: ScreenGroup[] = [];

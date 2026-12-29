@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { filterText, rolesText, SCREEN_VIEWS, type Screen, type ScreenField } from "@verity/core";
+import { filterText, PROPOSAL_COLUMNS, rolesText, DEFAULT_COLUMNS, SCREEN_OF, SCREEN_VIEWS, type Screen, type ScreenField } from "@verity/core";
 import { api, ApiError, type Me } from "../api";
 import { AskNote, ScreenView, type ShownScreen } from "../components/ScreenView";
 import { Icon, Pill, Skeleton, shortDate } from "../components/ui";
@@ -95,7 +95,7 @@ export function ScreenBuilder({ me }: { me: Me }) {
               : <>{t.reply.notice && <div className="note">{t.reply.notice}</div>}<p className={t.reply.rule ? "ruled" : undefined}>{t.reply.rule && <Icon name="alert" size={16} />}{t.reply.reply}</p></>}
           </div>))}</div>
         <form className="chatin" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-          <textarea ref={box} aria-label={screen ? "Describe a change to this screen" : "Describe a screen"} rows={2} value={text} maxLength={2000} placeholder={screen ? "Change it: \"only over $100k\", \"make it a board by owner\"" : "Which deals, and how you'd like to see them"}
+          <textarea ref={box} aria-label={screen ? "Describe a change to this screen" : "Describe a screen"} rows={2} value={text} maxLength={2000} placeholder={screen ? "Change it: \"only over $100k\", \"make it a board by owner\"" : "Which deals or proposals, and how you'd like to see them"}
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }} />
           <button className="btn primary" disabled={!text.trim() || ask.isPending}>{screen ? "Change it" : "Build it"}</button>
         </form>
@@ -106,12 +106,14 @@ export function ScreenBuilder({ me }: { me: Me }) {
         <section className="card sdraft" aria-label="Your screen">
           <div className="sedit">
             <label className="field">Name<input value={screen.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} /></label>
+            <div className="seg" role="group" aria-label="Rows">{SCREEN_OF.map((o) => { const on = (screen.def.of ?? "deals") === o.key; return <button key={o.key} aria-pressed={on} className={on ? "on" : undefined}
+              onClick={() => !on && def({ of: o.key, columns: o.key === "proposals" ? [...PROPOSAL_COLUMNS, "p.summary"] : [...DEFAULT_COLUMNS], sort: null })}>{o.label}</button>; })}</div>
             <div className="seg" role="group" aria-label="Layout">{SCREEN_VIEWS.map((v) => <button key={v.key} aria-pressed={screen.def.view === v.key} className={screen.def.view === v.key ? "on" : undefined}
-              onClick={() => def({ view: v.key, ...(v.key === "board" && !screen.def.groupBy ? { groupBy: "stage" } : {}) })}>{v.label}</button>)}</div>
+              onClick={() => def({ view: v.key, ...(v.key === "board" && !screen.def.groupBy ? { groupBy: screen.def.of === "proposals" ? "p.status" : "stage" } : {}) })}>{v.label}</button>)}</div>
             <label className="field">Group by<select value={screen.def.groupBy ?? ""} onChange={(e) => def({ groupBy: e.target.value || null })}>{screen.def.view !== "board" && <option value="">Nothing</option>}{d.fields.filter((f) => f.group).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select></label>
           </div>
           <div className="schips"><span className="lbl">Shows</span>
-            {!screen.def.filters.some((f) => f.field === "status") && <span className="chip">Open deals</span>}
+            {!screen.def.filters.some((f) => f.field === "status") && <span className="chip">{screen.def.of === "proposals" ? "Proposals on open deals" : "Open deals"}</span>}
             {screen.def.filters.map((f, i) => <span key={i} className="chip">{filterText(f, d.fields)}<button aria-label={`Remove ${filterText(f, d.fields)}`} onClick={() => def({ filters: screen.def.filters.filter((_, j) => j !== i) })}><Icon name="close" size={12} /></button></span>)}
           </div>
           <div className="sfolds">
