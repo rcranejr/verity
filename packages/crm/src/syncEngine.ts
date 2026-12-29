@@ -47,12 +47,13 @@ export async function syncDeals(db: Db, ctx: RequestContext, adapter: CrmAdapter
           [ctx.tenantId, d.accountCrmId, d.accountName ?? "Unknown account", ownerId, d.accountIndustry ?? null, d.accountEmployees ?? null, d.accountWebsite ?? null],
         )).rows[0]!.id;
       }
+      // A company picked in Selverity stays when the CRM has none on the deal.
       await db.query(
         `INSERT INTO deals (tenant_id, crm_id, name, owner_id, amount, stage, close_date, is_closed, is_won, account_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (tenant_id, crm_id) DO UPDATE SET name = EXCLUDED.name, owner_id = EXCLUDED.owner_id,
            amount = EXCLUDED.amount, stage = EXCLUDED.stage, close_date = EXCLUDED.close_date,
-           is_closed = EXCLUDED.is_closed, is_won = EXCLUDED.is_won, account_id = EXCLUDED.account_id, updated_at = now()`,
+           is_closed = EXCLUDED.is_closed, is_won = EXCLUDED.is_won, account_id = coalesce(EXCLUDED.account_id, deals.account_id), updated_at = now()`,
         [ctx.tenantId, d.crmId, d.name, ownerId, d.amount, d.stage, d.closeDate, d.isClosed, d.isWon, accountId],
       );
       upserted++;

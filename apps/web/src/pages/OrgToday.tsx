@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { nextFriday } from "@verity/core";
 import { api, moneyK } from "../api";
 import { MyPromises, today } from "../components/Promises";
-import { DoneSteps, MoneyPath, Ring, TopNumbers } from "../components/TodayParts";
+import { AllMoney, Clash, dealBars, DoneSteps, Ring, TopNumbers } from "../components/TodayParts";
 import { ApartCard, useSide } from "../components/Side";
 import { Avatar, Skeleton } from "../components/ui";
 import { TeamMomentum } from "../components/TeamMomentum";
@@ -50,10 +50,12 @@ export function OrgToday() {
     : d.reps.map((r) => ({ id: r.id, name: r.name, call: r.call, backed: r.backed, tag: r.tag, note: r.needs }));
   return (
     <>
+      <AllMoney key={side} label={side === "ours" ? "Open money by stage" : "Open money by what buyers may be asking"} eyebrow={`${first(d.me.name)}, ${d.quarter.daysLeft} days left in ${d.quarter.label}. ${company ? "The whole company" : "Your team"}, ${side === "ours" ? "by stage" : "by what buyers may be asking"}`}
+        title={`${moneyK(n.open)} closing ${period === "q" ? "this" : "next"} quarter across ${n.openCount} deal${n.openCount === 1 ? "" : "s"}`} bars={dealBars(side === "ours" ? d.stageSteps : d.buyerSteps)}><Clash {...d.apart} /></AllMoney>
+
       <div className="page-head">
         <div>
-          <div className="crumb">{first(d.me.name)}, {d.quarter.daysLeft} days left in {d.quarter.label}</div>
-          <h1>{stake ? `${moneyK(stake)} to move today` : d.approvals.length ? `${d.approvals.length} discount${d.approvals.length === 1 ? "" : "s"} to review` : done.length ? "Your moves are done" : "Every call matches the evidence"}</h1>
+          <h2 className="big2">{stake ? `${moneyK(stake)} to move today` : d.approvals.length ? `${d.approvals.length} discount${d.approvals.length === 1 ? "" : "s"} to review` : done.length ? "Your moves are done" : "Every call matches the evidence"}</h2>
         </div>
         <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
           <DoneSteps done={done.length} of={d.coach.length + d.approvals.length} />
@@ -63,10 +65,6 @@ export function OrgToday() {
           </div>
         </div>
       </div>
-
-      <TopNumbers scope="team" won={n.won} proven={n.backed} called={n.call} quota={n.quota} />
-      <MoneyPath key={side} side={side} steps={side === "ours" ? d.stageSteps : d.buyerSteps} />
-      <ApartCard {...d.apart} />
 
       {top && (
         <section className="t-first" aria-label="Do this first">
@@ -109,6 +107,8 @@ export function OrgToday() {
         </div>
       )}
 
+      <TopNumbers scope="team" won={n.won} proven={n.backed} called={n.call} quota={n.quota} />
+      <ApartCard {...d.apart} />
       <MyPromises owedOnly />
 
       {people.length > 0 && <div className="t-people">

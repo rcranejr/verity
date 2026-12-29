@@ -337,7 +337,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     const workdaysAgo = (n: number) => { const d = new Date(now); let left = n; while (left > 0) { d.setUTCDate(d.getUTCDate() - 1); if (d.getUTCDay() % 6 !== 0) left--; } return d; };
     const pipeline: [string, [string, number, boolean][]][] = [
       [jordan, [["Tidewater Cold Chain", 260000, true], ["Blue Mesa Freight", 220000, true], ["Cascade Distributors", 240000, true], ["Ironwood Carriers", 180000, true],
-        ["Prairie Fleet Services", 240000, true], ["Juniper Transport", 150000, false], ["Redline Couriers", 140000, false], ["Sawtooth Haulers", 130000, false]]],
+        ["Prairie Fleet Services", 240000, true], ["Juniper Transport", 150000, false], ["Ridgeline data platform", 140000, false], ["Sawtooth Haulers", 130000, false]]],
       [lena, [["Riverbend Grocers", 260000, true], ["Copper Hill Foods", 240000, true], ["Westport Market", 230000, true], ["Aldergrove Co-op", 220000, true],
         ["Granite Bay Bakeries", 220000, true], ["Meadowlark Dairy", 300000, false]]],
       [sam, [["Lakeshore Clinics", 280000, true], ["Northfield Health", 260000, true], ["Bayview Medical", 220000, false], ["Elm Street Dental", 180000, false]]],
@@ -349,6 +349,11 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       for (const [i, [name, amount, backed]] of list.entries()) {
         const id = await deal(owner, name, amount, i % 2 ? "qualification" : "discovery", inTarget(5 + i * 3));
         await db.query("UPDATE deals SET rep_category = 'pipeline' WHERE id = $1", [id]);
+        // Every deal belongs to a company, and one company can hold several.
+        const company = name.startsWith("Ridgeline") ? "Ridgeline Logistics" : name;
+        const at = (await db.query<{ id: string }>("SELECT id FROM accounts WHERE tenant_id = $1 AND name = $2", [tenantId, company])).rows[0]
+          ?? (await db.query<{ id: string }>("INSERT INTO accounts (tenant_id, name, owner_id, crm_id) VALUES ($1,$2,$3,$4) RETURNING id", [tenantId, company, owner, `demo-acct-${company.toLowerCase().replace(/\W+/g, "-")}`])).rows[0]!;
+        await db.query("UPDATE deals SET account_id = $2 WHERE id = $1", [id, at.id]);
         if (backed) await ev(id, "why_change", "verified", "call", `call:${name.toLowerCase().replace(/\W+/g, "-")}-discovery`, "Buyer described the problem in their own words", 0, "Buyer");
         if (backed && owner === jordan) {
           await db.query("UPDATE evidence SET occurred_at = $1 WHERE deal_id = $2", [workdaysAgo(1 + (w++ % 5)), id]);

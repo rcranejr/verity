@@ -17,6 +17,17 @@ export function accountZone(truth: number, momentum: number): "press" | "protect
   return momentum >= 3 ? "build" : "park";
 }
 
+/** Every company's open deals, biggest first, each with our stage and the question its buyer may be on. */
+export async function openDealsOf(db: Db, accountIds: string[], at: Date) {
+  const rows = (await db.query<{ id: string; name: string; amount: string; stage: string; account_id: string }>(
+    "SELECT id, name, amount, stage, account_id FROM deals WHERE NOT is_closed AND account_id = ANY($1::uuid[]) ORDER BY amount DESC, name", [accountIds])).rows;
+  const truth = await truthForDeals(db, rows.map((r) => r.id), await loadWeights(db), at), stages = await openStages(db);
+  const paths = await pathsForDeals(db, rows.map((r) => ({ id: r.id, accountId: r.account_id, isClosed: false, isWon: false, statuses: Object.fromEntries(truth.get(r.id)!.questions.map((q) => [q.key, q.status])) })));
+  const out = new Map<string, { id: string; name: string; amount: number; stageLabel: string; question: string }[]>();
+  for (const r of rows) out.set(r.account_id, [...(out.get(r.account_id) ?? []), { id: r.id, name: r.name, amount: Number(r.amount), stageLabel: stages.find((s) => s.key === r.stage)?.label ?? r.stage, question: buyerNow(paths.get(r.id)!)!.question }]);
+  return out;
+}
+
 const quarterEnd = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), Math.floor(at.getUTCMonth() / 3) * 3 + 3, 0));
 
 export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
@@ -48,8 +59,9 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         `SELECT a.id, u.name AS owner_name, a.owner_id = app_user_id() AS mine FROM accounts a LEFT JOIN users u ON u.id = a.owner_id
          WHERE $1 = 'all' OR a.owner_id = app_user_id() OR EXISTS (SELECT 1 FROM deals d WHERE d.account_id = a.id AND d.owner_id = app_user_id())`, [scope])).rows;
       interface Row { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: ReturnType<typeof accountZone>; quietDays: number | null; customer: boolean;
-        trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }
+        trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string; deals: { id: string; name: string; amount: number; stageLabel: string; question: string }[] }
       const accounts: Row[] = [];
+      const openDeals = await openDealsOf(db, ids.map((r) => r.id), at);
       for (const r of ids) {
         const c = await buildCockpit(db, r.id, at);
         if (!c) continue;
@@ -71,7 +83,7 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         accounts.push({
           id: r.id, name: c.account.name, owner: r.owner_name, truth: truthNow, momentum, zone, quietDays: quiet, customer: act.customer,
           trend: c.cockpit.trend.map((t: { truth: number }) => t.truth), whiteSpace: open, openAmount: c.openAmount, voices: act.voices,
-          gap: c.cockpit.gaps[0]?.title ?? null, next: c.cockpit.gaps[0] ? `${c.cockpit.gaps[0].title}` : c.openDeals ? "Keep the plan current" : "Start the account plan",
+          gap: c.cockpit.gaps[0]?.title ?? null, next: c.cockpit.gaps[0] ? `${c.cockpit.gaps[0].title}` : c.openDeals ? "Keep the plan current" : "Start the account plan", deals: openDeals.get(r.id) ?? [],
         });
       }
       const ids2 = accounts.map((a) => a.id);
@@ -113,6 +125,8 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
           moved: accounts.filter((a) => a.momentum > 0).length, singleThreaded: accounts.filter((a) => a.voices <= 1 && (a.openAmount > 0 || a.customer)).length },
         accounts: accounts.sort((a, b) => order[a.zone] - order[b.zone] || b.whiteSpace + b.openAmount - (a.whiteSpace + a.openAmount)),
         moving: moving.slice(0, 5),
+        /** Open deals with no company on them, so they aren't on the map. */
+        loose: Number((await db.query<{ n: string }>("SELECT count(*) AS n FROM deals WHERE NOT is_closed AND account_id IS NULL AND ($1 = 'all' OR owner_id = app_user_id())", [scope])).rows[0]!.n),
       };
     }),
   );

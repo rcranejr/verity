@@ -1,17 +1,19 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DEFAULT_ASKS, INTENT_LABELS, openGaps, QUESTIONS, agreedPoint, type Intent, type QuestionKey } from "@verity/core";
-import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type Evidence, type Me, type MethodologyScore } from "../api";
-import { Avatar, Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
+import { dealStory, DEFAULT_ASKS, INTENT_LABELS, openGaps, QUESTIONS, agreedPoint, type Intent, type QuestionKey } from "@verity/core";
+import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type CompanyHome, type Evidence, type Me, type MethodologyScore } from "../api";
+import { Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
 import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/EvidenceActions";
 import { aboutQuestion, EvidenceItems } from "../components/EvidenceItems";
 import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
 import { StopCard } from "../components/Stops";
-import { BuyerPath } from "../components/BuyerPath";
-import { ApartLine, useSide } from "../components/Side";
+import { DealPeople } from "../components/BuyerPath";
+import { Hero, type HeroStep } from "../components/Hero";
+import { useSide } from "../components/Side";
+import { Docs } from "./Company";
 import { DealPromises } from "../components/Promises";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
 
@@ -25,12 +27,12 @@ function lensLabels(m: MethodologyScore | undefined): Record<string, string> {
   return Object.fromEntries(QUESTIONS.map((q) => [q.key, out[q.key]?.join(" · ") ?? `Not in ${m.name}`]));
 }
 
-export function DealRoom({ me }: { me: Me }) {
-  const { id } = useParams();
+/** One deal on its company's page: where it is, what to do next, who's asking what, and the story so far. */
+export function DealView({ id, me, home }: { id: string; me: Me; home: CompanyHome }) {
   const qc = useQueryClient(), theirs = useSide() === "buyer";
   const [lens, setLens] = useState<string>("Deal Proof");
   const room = useQuery({ queryKey: ["deal", id], queryFn: () => api<Room>(`/deals/${id}`) });
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["deal", id] }); qc.invalidateQueries({ queryKey: ["deals"] }); qc.invalidateQueries({ queryKey: ["forecast"] }); };
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["company"] }); qc.invalidateQueries({ queryKey: ["deal", id] }); qc.invalidateQueries({ queryKey: ["deals"] }); qc.invalidateQueries({ queryKey: ["forecast"] }); };
 
   if (room.isLoading) return <><Skeleton height={80} /><Skeleton height={160} /><Skeleton height={400} /></>;
   if (room.error || !room.data) return <div className="error">{(room.error as Error)?.message ?? "Deal not found"}</div>;
@@ -57,24 +59,19 @@ export function DealRoom({ me }: { me: Me }) {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="crumb"><Link to="/deals">Deals</Link> / {deal.name}</div>
-          <h1>{deal.name}</h1>
-          <div className="meta">
-            <span className="chip"><b>{money(deal.amount)}</b></span>
-            <span className="chip" style={{ textTransform: "capitalize" }}>{deal.stage.replace("_", " ")}</span>
-            <span className="chip">Closes {shortDate(deal.close_date)}</span>
-            <span className="chip"><Avatar name={deal.owner_name} size={20} />{deal.owner_name}</span>
-            {deal.account_id && <Link to={`/accounts/${deal.account_id}`} className="chip"><Icon name="accounts" size={14} />Account plan{connected.accountName ? `: ${connected.accountName}` : ""}</Link>}
-            {me.id === deal.owner_id && !deal.is_closed && <ProposalChip dealId={deal.id} />}
-          </div>
-        </div>
-      </div>
-
       {!deal.is_closed && <StopCard dealId={deal.id} stop={room.data.stop} letGoAt={deal.let_go_at} canAct={room.data.canAct} />}
-      <ApartLine apart={room.data.apart} />
-      {theirs ? <BuyerPath room={room.data} onSaved={refresh} /> : <><StageBar room={room.data} />
+      <DealHero room={room.data} home={home} theirs={theirs} />
+      <div className="cotwo">
+        <NextStep room={room.data} isOwner={isOwner} onSaved={refresh} />
+        <DealPeople room={room.data} onSaved={refresh} />
+      </div>
+      <Story room={room.data} />
+      <Docs>
+        {isOwner && !deal.is_closed ? <ProposalButton dealId={deal.id} have={home.proposals.some((p) => p.dealId === deal.id)} /> : home.proposals.filter((p) => p.dealId === deal.id).map((p) => <Link key={p.id} to={`/proposals/${p.id}`}>Proposal</Link>)}
+        {deal.account_id && <><Link to={`/accounts/${deal.account_id}/mutual-plan`}>Shared dates{home.dates ? `, ${home.dates.done} of ${home.dates.total} done` : ""}</Link>
+          <Link to={`/accounts/${deal.account_id}/plan`}>Account plan</Link><Link to={`/accounts/${deal.account_id}/details?section=white-space`}>Where we fit</Link></>}
+      </Docs>
+      {!theirs && <>
       <section className="card" style={{ padding: "14px 20px", display: "flex", flexWrap: "wrap", gap: "14px 28px", alignItems: "flex-start" }}>
         <div>
           <div className="lbl">Forecast call</div>
@@ -111,7 +108,6 @@ export function DealRoom({ me }: { me: Me }) {
         )}
       </section>
       </>}
-      <DealNow room={room.data} theirs={theirs} />
 
       <div className="dealcards">
           <div className="col">
@@ -122,13 +118,18 @@ export function DealRoom({ me }: { me: Me }) {
             />
           </div>
           <div className="col">
-          {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
+          {!deal.is_closed && <div id="confirm"><BuyerConfirmCard dealId={deal.id} onAnswered={refresh} /></div>}
           {!theirs && isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
           {!theirs && <details className="card" style={{ padding: "12px 16px" }}>
             <summary className="note" style={{ cursor: "pointer" }}>Upload a transcript by hand</summary>
             <div style={{ marginTop: 10 }}><TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} /></div>
           </details>}</div>
       </div>
+
+      <details className="card fold">
+        <summary><h2>What&rsquo;s agreed, and what&rsquo;s open</h2> <span className="note">{count("verified")} of {truth.questions.length} confirmed by the buyer</span></summary>
+        <div style={{ marginTop: 14 }}><DealNow room={room.data} /></div>
+      </details>
 
       <details className="card fold">
         <summary><h2>All the evidence</h2> <span className="note">Every question, with the words behind it</span></summary>
@@ -217,7 +218,7 @@ export function DealRoom({ me }: { me: Me }) {
               {score !== null && <Bar value={score} />}
               <div className="note">
                 {name !== "Velocity" && room.data.fourVs.planStatus === "none"
-                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}`}>Build the account plan to measure {name}</Link> : "Measured once this deal has an account in your CRM")
+                  ? (room.data.fourVs.accountId ? <Link to={`/accounts/${room.data.fourVs.accountId}/plan`}>Build the account plan to measure {name}</Link> : "Measured once this deal is on a company")
                   : reason ?? "—"}
               </div>
             </div>
@@ -246,47 +247,85 @@ export function DealRoom({ me }: { me: Me }) {
   );
 }
 
-/** Our side of the deal: the sales stages, and how long it's been in this one. */
-function StageBar({ room }: { room: Room }) {
-  const { deal, ours } = room, at = ours.stages.findIndex((s) => s.key === deal.stage);
+const daysTo = (d: string) => Math.floor((Date.parse(`${d.slice(0, 10)}T23:59:59`) - Date.now()) / 86_400_000);
+
+/** Where the deal is, by our stages or the question the buyer is on, and where the two don't fit. */
+function DealHero({ room, home, theirs }: { room: Room; home: CompanyHome; theirs: boolean }) {
+  const { deal, ours, path, apart, connected } = room;
+  const open = home.deals.filter((d) => !d.isClosed), nth = open.findIndex((d) => d.id === deal.id);
+  const stageAt = ours.stages.findIndex((s) => s.key === deal.stage), q = path.steps.find((s) => s.key === path.current);
+  const steps: HeroStep[] = theirs
+    ? path.steps.map((s) => ({ key: s.key, label: s.question, state: s.key === path.current ? (s.status === "at_risk" ? "warn" : "now") : s.status === "verified" ? "past" : s.status === "at_risk" ? "warn" : "next",
+        note: s.key === "paid_off" ? "After they buy" : s.status === "verified" ? "Answered" : s.status === "claimed" ? "To confirm" : s.status === "at_risk" ? "At risk" : undefined }))
+    : ours.stages.map((s, i) => ({ key: s.key, label: s.label, state: deal.is_won || i < stageAt ? "past" : i === stageAt ? "now" : "next" }));
+  const stage = deal.is_closed ? (deal.is_won ? "Closed won" : "Closed lost") : ours.stages[stageAt]?.label ?? deal.stage.replace("_", " ");
+  const call = connected.forecast.rep ?? connected.forecast.crm;
+  const dates = home.dates?.dealId === deal.id && !deal.is_closed ? home.dates.apart?.replace(apart ? /^We say [^.]+\. / : "", "") : null;
   return (
-    <section className="card" aria-label="Our sales stages">
-      <div className="card-head"><h2>{deal.is_closed ? (deal.is_won ? "Closed won" : "Closed lost") : ours.stages[at]?.label ?? deal.stage.replace("_", " ")}</h2>{ours.daysInStage !== null && <span className="note">{ours.daysInStage} day{ours.daysInStage === 1 ? "" : "s"} in this stage</span>}</div>
-      <ol className="stagebar">{ours.stages.map((s, i) => <li key={s.key} className={deal.is_won || i < at ? "past" : i === at ? "now" : undefined} aria-current={i === at ? "step" : undefined}>{s.label}</li>)}</ol>
+    <Hero label={theirs ? "The question the buyer is on" : "Our sales stages"}
+      eyebrow={[open.length > 1 && nth >= 0 ? `Deal ${nth + 1} of ${open.length}, ${deal.name}` : deal.name, theirs && q ? (q.status === "at_risk" ? "they may be back to asking" : "they may be asking") : null].filter(Boolean).join(": ")}
+      title={theirs ? (q ? `\u201c${q.question}\u201d` : "They chose not to go ahead.") : `${stage}${!deal.is_closed && ours.daysInStage ? `, ${ours.daysInStage} day${ours.daysInStage === 1 ? "" : "s"}` : ""}`}
+      help={theirs ? q?.help : null} amount={money(deal.amount)}
+      amountNote={deal.is_closed ? deal.owner_name : `${deal.owner_name.split(" ")[0]} calls it ${CATEGORY_LABELS[call]}. ${deal.close_date ? `${daysTo(deal.close_date) < 0 ? "Was due to close" : "Closes"} ${shortDate(deal.close_date)}` : "No close date"}`} steps={steps}>
+      {(apart || dates) && <div className="clash" role="note"><strong>The two sides disagree.</strong>{apart && <span>{theirs ? `${apart.ours}.` : apart.line}</span>}{dates && <span>{dates}</span>}</div>}
+    </Hero>
+  );
+}
+
+/** The one thing to do next on this deal. */
+function NextStep({ room, isOwner, onSaved }: { room: Room; isOwner: boolean; onSaved: () => void }) {
+  const { truth, evidence, deal, connected } = room, [told, setTold] = useState(false);
+  const next = openGaps(truth.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status })))[0];
+  const heard = next?.status === "claimed" ? evidence.find((e) => e.question_key === next.key && e.status === "claimed") : undefined;
+  const call = connected.meetings.find((m) => Date.parse(m.occurred_at) > Date.now() - 3_600_000), mine = isOwner && !deal.is_closed;
+  if (deal.is_closed) return <section className="card conext"><div className="note">This deal is closed</div><h2>{deal.is_won ? "They bought. Find out if it paid off." : "Keep what you learned for next time."}</h2></section>;
+  return (
+    <section className="card conext" aria-label="Next step">
+      <div className="note">Do this next{call ? `: ${call.subject ?? "call"}, ${new Date(call.occurred_at).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}` : ""}</div>
+      {!next ? <h2>Every question is confirmed. Agree the signing date.</h2> : heard ? <><h2>Get them to confirm: &ldquo;{heard.summary}&rdquo;</h2><p>You heard it. Only their word makes it count.</p></>
+        : <><h2>Ask: &ldquo;{DEFAULT_ASKS[next.key]}&rdquo;</h2><p>{next.status === "at_risk" ? "What the buyer said goes against what we have on this." : `Nobody has told you the answer to \u201c${QUESTION_LABELS[next.key]}\u201d yet.`}</p></>}
+      <div className="g-btns">
+        {call && <Link className="btn light" to={`/meetings/${call.id}`}>Get ready for the call</Link>}
+        {mine && heard && <button className={`btn${call ? "" : " light"}`} onClick={() => document.getElementById("confirm")?.scrollIntoView({ behavior: "smooth", block: "center" })}>Send it to them</button>}
+        {mine && next && !heard && !told && <button className={`btn${call ? "" : " light"}`} onClick={() => setTold(true)}>They told me</button>}
+        {mine && !next && deal.account_id && <Link className={`btn${call ? "" : " light"}`} to={`/accounts/${deal.account_id}/mutual-plan`}>Open the shared dates</Link>}
+      </div>
+      {told && next && <RepEntry dealId={deal.id} question={next.key} onSaved={() => { setTold(false); onSaved(); }} />}
     </section>
   );
 }
 
-/** The deal in one look: what the buyer agreed to, what's still open, and the one thing to do next. */
-function DealNow({ room, theirs }: { room: Room; theirs: boolean }) {
+const SAID = { confirmed: ["verified", "Confirmed"], to_confirm: ["claimed", "To confirm"], took_back: ["at_risk", "They took it back"], unknown: ["missing", "Open"] } as const;
+/** The buyer's story in their words. A gap is shown as a gap, with the question that fills it. */
+function Story({ room }: { room: Room }) {
+  const buyers = room.evidence.filter((e) => e.source_type !== "rep_entry").length;
+  return (
+    <section className="card">
+      <div className="card-head"><h2>Their story so far</h2><span className="note">{buyers ? `From ${buyers} thing${buyers === 1 ? "" : "s"} the buyer said or did` : "The buyer hasn\u2019t said anything yet"}</span></div>
+      <div className="story">{dealStory(room.evidence).map((s) => (
+        <div key={s.key}><span className="note">{s.title}</span><p className={s.text ? undefined : "gap"}>{s.text ? (s.quoted ? <>&ldquo;{s.text}&rdquo;</> : s.text) : "We don\u2019t know yet."}</p>
+          <span className="by">{s.text ? <>{s.who && <span className="note">{s.who}{s.at ? `, ${shortDate(s.at)}` : ""}</span>}<Pill kind={SAID[s.state][0]}>{SAID[s.state][1]}</Pill></> : !room.deal.is_closed && <span className="note">Ask: &ldquo;{DEFAULT_ASKS[s.key as QuestionKey]}&rdquo;</span>}</span></div>
+      ))}</div>
+    </section>
+  );
+}
+
+/** Everything the buyer agreed to, and everything still open. */
+function DealNow({ room }: { room: Room }) {
   const { truth, evidence, deal } = room;
   const agreed = truth.questions.filter((q) => q.status === "verified");
   const open = openGaps(truth.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status })));
-  const next = open[0];
   const said = (key: string) => evidence.find((e) => e.question_key === key && e.status === "verified");
-  const heard = next?.status === "claimed" ? evidence.find((e) => e.question_key === next.key && e.status === "claimed") : undefined;
   return (
-    <section className="dealnow" aria-label="Where this deal is">
+    <section className="dealnow" aria-label="What's agreed and what's open">
       <div className="card">
         <h2>What&rsquo;s agreed</h2>
         {agreed.length ? agreed.map((q) => { const e = said(q.key); return <div key={q.key} className="line"><b>{QUESTION_LABELS[q.key]}</b>{e && <span>&ldquo;{agreedPoint(e)}&rdquo;{e.speaker && <span className="note"> {e.speaker.replace(/\s*\([^)]*\)$/, "")}</span>}</span>}</div>; })
           : <div className="note">The buyer hasn&rsquo;t confirmed anything yet.</div>}
       </div>
-      <div className="col">
-      {!deal.is_closed && (
-        <div className="card dark">
-          <div className="lbl" style={{ color: "#7fa1c9" }}>Next step</div>
-          {!next ? <div className="do">Every question is confirmed. Agree the signing date.</div> : heard ? (
-            <><div className="do">Get the buyer to confirm: &ldquo;{heard.summary}&rdquo;</div><div className="why">You heard it, and only their word makes it count. Send it to them below.</div></>
-          ) : (
-            <><div className="do">Ask: &ldquo;{DEFAULT_ASKS[next.key]}&rdquo;</div><div className="why">{next.status === "at_risk" ? "What the buyer said goes against what we have on this." : `Nobody has told you the answer to "${QUESTION_LABELS[next.key]}" yet.`}</div></>
-          )}
-        </div>
-      )}
-      {!theirs && <div className="card">
+      <div className="card">
         <h2>What&rsquo;s open</h2>
         {open.length ? <EvidenceActions deal={room.canAct ? { id: deal.id, name: deal.name } : null}>{open.map((q) => <div key={q.key}><div className="line flat"><span>{QUESTION_LABELS[q.key]}</span><StatusLabel id={`now:${q.key}`} status={q.status} /></div><EvidenceMenu id={`now:${q.key}`} about={aboutQuestion(room, q)} /></div>)}</EvidenceActions> : <div className="note">Nothing. The buyer has confirmed all eight.</div>}
-      </div>}
       </div>
     </section>
   );
@@ -322,8 +361,8 @@ function LatestReview({ dealId }: { dealId: string }) {
   );
 }
 
-function RepEntry({ dealId, onSaved }: { dealId: string; onSaved: () => void }) {
-  const [questionKey, setQ] = useState("why_now");
+function RepEntry({ dealId, question, onSaved }: { dealId: string; question?: string; onSaved: () => void }) {
+  const [questionKey, setQ] = useState(question ?? "why_now");
   const [summary, setSummary] = useState("");
   const m = useMutation({
     mutationFn: () => api(`/deals/${dealId}/entries`, { method: "POST", body: JSON.stringify({ questionKey, summary }) }),
@@ -376,8 +415,8 @@ function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: (
 }
 
 /** Opens the deal's proposal, drafting it the first time. */
-function ProposalChip({ dealId }: { dealId: string }) {
+function ProposalButton({ dealId, have }: { dealId: string; have: boolean }) {
   const nav = useNavigate();
   const m = useMutation({ mutationFn: () => api<{ id: string }>(`/deals/${dealId}/proposal`, { method: "POST" }), onSuccess: (r) => nav(`/proposals/${r.id}`) });
-  return <button className="chip" style={{ cursor: "pointer", fontFamily: "inherit" }} disabled={m.isPending} onClick={() => m.mutate()}><Icon name="proposals" size={14} />Proposal</button>;
+  return <button disabled={m.isPending} onClick={() => m.mutate()}>{have ? "Proposal" : "Write the proposal"}</button>;
 }

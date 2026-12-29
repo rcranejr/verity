@@ -286,7 +286,8 @@ export type Zone = "press" | "protect" | "build" | "park";
 export interface AccountsHome {
   scope: "mine" | "all"; isLead: boolean; headline: string;
   stats: { whiteSpace: number; accounts: number; truth: number; truthChange: number; trend: number[]; moved: number; singleThreaded: number };
-  accounts: { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: Zone; quietDays: number | null; customer: boolean; trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }[];
+  accounts: { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: Zone; quietDays: number | null; customer: boolean; trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string; deals: { id: string; name: string; amount: number; stageLabel: string; question: string }[] }[];
+  /** Open deals with no company on them. */ loose: number;
   moving: { accountId: string; account: string; tag: string; tone: "accent" | "amber" | "red" | "green"; text: string }[];
 }
 export interface BetPerson { name: string; title: string | null; why: string; contacted: boolean; email: string | null; url: string | null }
@@ -316,6 +317,18 @@ export interface DealsHome {
     call: "commit" | "best_case" | "pipeline" | "omit"; evidence: "commit" | "best_case" | "pipeline"; truth: number; daysInStage: number | null; quietDays: number | null; isNew: boolean; movedThisWeek: boolean; stuck: boolean }[];
   slips: { id: string; name: string; amount: number; why: string; ask: string }[];
   feed: { dealId: string; deal: string; text: string; tone: "green" | "accent" | "red" }[];
+}
+
+export interface MoneyStep { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] }
+export interface StepsHome { open: number; count: number; stageSteps: MoneyStep[]; buyerSteps: MoneyStep[]; apart: { count: number; amount: number; deals: { id: string; name: string; amount: number; line: string }[] } }
+/** Everything one company's page is made of, besides the deal that's open on it. */
+export interface CompanyHome {
+  account: { id: string; name: string; website: string | null; owner: string | null } | null; name: string;
+  deals: { id: string; name: string; amount: number; stageLabel: string; isClosed: boolean; isWon: boolean; owner: string; mine: boolean; question: string | null }[];
+  customer: { arr: number; renewalDate: string | null; daysToRenewal: number | null; csm: string | null; pulse: number; band: string; promises: { text: string; today: string | null; status: string; source: string }[]; next: { title: string; why: string; ask: string } | null } | null;
+  dates: { total: number; done: number; next: { text: string; due: string | null } | null; dealId: string | null; apart: string | null } | null;
+  proposals: { id: string; dealId: string; sent: boolean }[];
+  canLink: boolean;
 }
 
 export interface BuyersHome { team: boolean; count: number; buyers: (BuyerNow & { dealId: string; deal: string; amount: number; owner: string; mine: boolean; apart: SidesApart | null })[] }

@@ -52,7 +52,7 @@ export function PersonalityEngine() {
           <select id="acct" value={firstId} onChange={(e) => nav(`/admin/personality/${e.target.value}`)} style={{ font: "inherit", fontSize: 14, padding: "8px 10px", borderRadius: 9, border: "1px solid #cbd5e1" }}>
             {(accounts.data?.accounts ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
-          <Link to={`/accounts/${firstId}`} className="btn">Open the account</Link>
+          <Link to={`/accounts/${firstId}/plan`} className="btn">Open the account</Link>
         </div>
       </div>
 

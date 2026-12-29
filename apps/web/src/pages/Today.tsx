@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { projectRunway } from "@verity/core";
-import { api, money, moneyK, type CrmUpdate, type MoveOutcome, type Runway, type TodayAction, type TodayData , type WaitingAsks } from "../api";
+import { api, money, moneyK, type CrmUpdate, type MoveOutcome, type Runway, type StepsHome, type TodayAction, type TodayData, type WaitingAsks } from "../api";
 import { Avatar, Icon, Skeleton } from "../components/ui";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
 import { StopList } from "../components/Stops";
 import { MyPromises } from "../components/Promises";
-import { DoneSteps, TopNumbers } from "../components/TodayParts";
-import { ApartLine, useSide } from "../components/Side";
+import { AllMoney, Clash, dealBars, DoneSteps, TopNumbers } from "../components/TodayParts";
+import { ApartCard, ApartLine, useSide } from "../components/Side";
 import { TeamMomentum } from "../components/TeamMomentum";
 
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -167,7 +167,8 @@ const BuyerSent = ({ dealId }: { dealId: string }) => (
 );
 
 export function Today() {
-  const qc = useQueryClient();
+  const qc = useQueryClient(), side = useSide();
+  const all = useQuery({ queryKey: ["home-steps"], queryFn: () => api<StepsHome>("/home/steps"), refetchOnMount: "always" }).data;
   const q = useQuery({ queryKey: ["today"], queryFn: () => api<TodayData>(`/today?tz=${encodeURIComponent(tz)}`) });
   const pm = useQuery({ queryKey: ["proposal-moves"], queryFn: () => api<{ proposalId: string; dealName: string; text: string }[]>("/proposals/moves") });
   const wa = useQuery({ queryKey: ["asks-waiting"], queryFn: () => api<WaitingAsks>("/asks/waiting") });
@@ -222,17 +223,19 @@ export function Today() {
 
   return (
     <>
+      {all ? <AllMoney key={side} label={side === "ours" ? "Your open money by stage" : "Your open money by what buyers may be asking"} eyebrow={`${greeting()}, ${t.name.split(" ")[0]}. ${t.dateLabel}`} title={all.count ? `${moneyK(all.open)} open across ${all.count} deal${all.count === 1 ? "" : "s"}` : "No open deals yet"} bars={dealBars(side === "ours" ? all.stageSteps : all.buyerSteps)}><Clash {...all.apart} /></AllMoney> : <Skeleton height={240} />}
+
       <div className="page-head"><div>
-        <div className="crumb">{greeting()}, {t.name.split(" ")[0]}. {t.dateLabel}</div>
-        <h1>{stake ? `${moneyK(stake)} to move today` : moves.length ? "Your moves are done" : "No buyer moves today"}</h1>
+        <h2 className="big2">{stake ? `${moneyK(stake)} to move today` : moves.length ? "Your moves are done" : "No buyer moves today"}</h2>
       </div><DoneSteps done={moves.length - left} of={moves.length} /></div>
-      <TopNumbers scope="mine" won={t.quarter.closedWon} proven={t.quarter.closedWon + t.quarter.evidenceBacked} called={t.quarter.called} quota={t.quarter.quota ?? 0} />
 
       {moves.length > 0 && <div className="t-moves">
         {[...moves].sort((a, b) => Number(b === big) - Number(a === big)).map((a) => <MoveCard key={moveId(a)} a={a} big={a === big} onHold={(on) => setHeld(on ? { a, i: moves.indexOf(a) } : null)} busy={outcome.isPending} onOutcome={(o, note) => outcome.mutateAsync({ a, o, note })} />)}
       </div>}
       {outcome.error && <div className="error">{(outcome.error as Error).message}</div>}
 
+      <TopNumbers scope="mine" won={t.quarter.closedWon} proven={t.quarter.closedWon + t.quarter.evidenceBacked} called={t.quarter.called} quota={t.quarter.quota ?? 0} />
+      {all && <ApartCard {...all.apart} />}
       <MyPromises />
 
       <section className="card">

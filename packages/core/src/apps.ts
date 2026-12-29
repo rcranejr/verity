@@ -17,10 +17,11 @@ const SELLING = ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"];
 export const APP_FEATURES: AppFeature[] = [
   { key: "today", label: "Today", about: "the person's best next moves, meetings and confirmed revenue", path: "/today", words: /\b(today(?:'s moves)?|my day|next moves)\b/i },
   { key: "ask", label: "Ask", about: "ask Selverity anything, or tell it what to change", path: "/ask", words: /\b(ask selverity|prompt box|chat|assistant|ask box)\b/i },
-  { key: "deals", label: "Deals page", about: "the full deals page, with new deals and uploads", path: "/deals", roles: SELLING, words: /\bdeals page\b/i },
+  { key: "deals", label: "All deals", about: "every open deal, under Accounts, with new deals and uploads", path: "/deals", roles: SELLING, words: /\bdeals page\b/i },
   { key: "deal_room", label: "Deal Room", about: "everything about one deal: proof, evidence, journey, team and Buyer Confirm", path: "/deals/:id", subject: "deal", roles: SELLING, words: /\bdeal rooms?\b/i },
   { key: "accounts", label: "Accounts map", about: "every account by size and warmth", path: "/accounts", words: /\b(accounts? (?:map|page|bubbles?|chart)|bubble chart)\b/i },
-  { key: "account_guide", label: "Account guide", about: "one account: the hunch, first conversation and what's next", path: "/accounts/:id", subject: "account", words: /\baccount guides?\b/i },
+  { key: "account_guide", label: "Account guide", about: "one account: the hunch, first conversation and what's next", path: "/accounts/:id/plan", subject: "account", words: /\baccount guides?\b/i },
+  { key: "company", label: "Company page", about: "one company from first research to renewal: its deals, people, story and what's next", path: "/accounts/:id", subject: "account", words: /\bcompany pages?\b/i },
   { key: "account_plan", label: "Account plan", about: "one account's full plan: people, value, needs, white space and steps", path: "/accounts/:id/details", subject: "account", words: /\b(account plans?|white ?space)\b/i },
   { key: "mutual_plan", label: "Mutual plan", about: "the plan agreed with one buyer, step by step", path: "/accounts/:id/mutual-plan", subject: "account", words: /\bmutual (?:action )?plan\b(?! steps)/i },
   { key: "meeting_brief", label: "Meeting brief", about: "how to prepare for one meeting", path: "/meetings/:id", subject: "meeting", words: /\b(meeting briefs?|meeting prep(?:aration)?|prepare for (?:a |my )?meetings?)\b/i },

@@ -36,7 +36,7 @@ export function ApartLine({ apart }: { apart: SidesApart | null }) {
 export function ApartCard({ count, amount, deals }: { count: number; amount: number; deals: { id: string; name: string; amount: number; line: string }[] }) {
   if (!count) return null;
   return (
-    <section className="card apartcard" aria-label="Where the two sides disagree">
+    <section id="apart" className="card apartcard" aria-label="Where the two sides disagree">
       <div className="card-head"><h2>Where the two sides disagree</h2><span className="note">{count} deal{count === 1 ? "" : "s"}, {moneyK(amount)}</span></div>
       {deals.map((d) => <Link key={d.id} to={`/deals/${d.id}`}><b>{d.name}</b><span>{d.line}</span><b>{moneyK(d.amount)}</b></Link>)}
     </section>

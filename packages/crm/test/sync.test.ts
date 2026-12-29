@@ -64,6 +64,13 @@ describe("CRM sync", () => {
     expect(Number(rows[0].amount)).toBe(190000);
   });
 
+  it("keeps the company a rep gave a deal when the CRM has none for it", async () => {
+    const ctx = { tenantId: s.tenantA, userId: s.users.vp };
+    await withContext(pool, ctx, (db) => syncDeals(db, ctx, fakeAdapter([[{ ...deal("006A", rep1Email, 190000), accountCrmId: null, accountName: null }]]), async () => {}));
+    const name = await withContext(pool, ctx, async (db) => (await db.query("SELECT a.name FROM deals d JOIN accounts a ON a.id = d.account_id WHERE d.crm_id = '006A'")).rows[0]?.name);
+    expect(name).toBe("Ridgeline Logistics");
+  });
+
   it("syncs activities, links them to the synced deal, and keeps them private to the owner's line", async () => {
     const ctx = { tenantId: s.tenantA, userId: s.users.vp };
     const adapter: CrmAdapter = {

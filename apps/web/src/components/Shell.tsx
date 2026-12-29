@@ -11,11 +11,10 @@ import { Avatar, Icon } from "./ui";
 
 type Item = { to: string; label: string; icon: string; roles?: Me["role"][]; feature?: string; /** Needs Vibe access, which no role includes. */ vibe?: boolean };
 const LEADERS: Me["role"][] = ["manager", "vp", "cro", "revops", "admin"];
-/** The four screens the work happens on. Solutions engineers and customer success get their workbench as Today. */
+/** The three screens the work happens on. Solutions engineers and customer success get their workbench as Today. */
 const MAIN: Item[] = [
   { to: "/today", label: "Today", icon: "today" },
   { to: "/accounts", label: "Accounts", icon: "accounts" },
-  { to: "/deals", label: "Deals", icon: "deals", roles: ["rep", "manager", "vp", "cro", "cco", "revops", "admin", "se"] },
   { to: "/forecast", label: "Forecast", icon: "forecast", roles: ["rep", "manager", "vp", "cro", "revops", "admin"], feature: "forecast" },
 ];
 /** Everything else, one click away. */
@@ -40,11 +39,11 @@ const SETTINGS: Item[] = [
   { to: "/vibe", label: "Vibe", icon: "spark", feature: "claude_builder", vibe: true },
 ];
 const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Customer success", vp: "VP", cro: "Chief Revenue Officer", cco: "Chief Customer Officer", revops: "RevOps" };
-/** Screens that belong to one of the four, so the menu shows where you are. */
-const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/forecast": /^\/(team-)?forecast/ };
+/** Screens that belong to one of the three, so the menu shows where you are. */
+const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/accounts": /^\/deals/, "/forecast": /^\/(team-)?forecast/ };
 
 /** The screens that can be seen from our side or the buyer's. An app a customer built can hold any of them. */
-const TWO_SIDED = /^\/(today(\/mine)?|deals(\/[0-9a-f-]{36})?|screens\/[0-9a-f-]{36})\/?$/;
+const TWO_SIDED = /^\/(today(\/mine)?|deals(\/[0-9a-f-]{36})?|accounts(\/[0-9a-f-]{36})?|screens\/[0-9a-f-]{36})\/?$/;
 
 /** Ask from any screen. The deal or account that's open goes along, so "who signs?" is about that one. */
 function AskBar() {
@@ -54,7 +53,7 @@ function AskBar() {
   return (
     <form className="topask" role="search" onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return nav("/ask"); nav("/ask", { state: { prompt: text.trim(), ...(deal ? { subject: { dealId: deal } } : account ? { subject: { accountId: account } } : {}) } }); setText(""); }}>
       <Icon name="spark" size={16} />
-      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} aria-label="Ask Selverity" placeholder={deal ? "Ask about this deal, or say what the buyer told you" : "Ask about a deal, or tell me what a buyer said"} />
+      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} aria-label="Ask Selverity" placeholder={deal || account ? "Ask about this company, or say what the buyer told you" : "Ask about a deal, or tell me what a buyer said"} />
       <button className="btn" aria-label="Ask">Ask</button>
     </form>
   );
@@ -134,7 +133,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
       </nav>}
       <main>
         <UpdateBanner />
-        {!asking && <div className="topbar"><AskBar />{TWO_SIDED.test(pathname) && <SideSwitch />}</div>}
+        {!asking && <div className="topbar"><AskBar />{TWO_SIDED.test(pathname) && !(me.role === "cco" && pathname === "/today") && <SideSwitch />}</div>}
         {me.demo?.outdated && rebuild !== "done" && (
           <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", background: "#fffbeb", borderColor: "#fde68a" }}>
             <div style={{ flex: "1 1 360px" }}><b>This demo was built before the latest features, so some screens are empty.</b>

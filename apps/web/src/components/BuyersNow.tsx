@@ -10,7 +10,7 @@ export function BuyersNow() {
   const { buyers, count, team } = q.data;
   return (
     <section className="card bnow" aria-label="What buyers are asking">
-      <div className="card-head"><h2>{team ? "What your team's buyers may be asking" : "What your buyers may be asking"}</h2><Link to="/deals">{count > buyers.length ? `See all ${count}` : "Open Deals"}</Link></div>
+      <div className="card-head"><h2>{team ? "What your team's buyers may be asking" : "What your buyers may be asking"}</h2><Link to="/deals">{count > buyers.length ? `See all ${count} deals` : "All deals"}</Link></div>
       {buyers.map((b) => (
         <Link key={b.dealId} to={`/deals/${b.dealId}`}>
           <Avatar name={b.who?.name ?? b.deal} size={40} />

@@ -1793,6 +1793,56 @@ describe("accounts and deals landing pages", () => {
   });
 });
 
+describe("one page per company", () => {
+  const get = async (who: string, url: string) => app.inject({ url, headers: await as(who) });
+  it("opens the same company from the account or any of its deals", async () => {
+    const mine = (await get("rep1", "/deals")).json() as { id: string; name: string; account_id: string | null }[];
+    const deal = mine.find((d) => d.account_id)!;
+    const byDeal = await get("rep1", `/deals/${deal.id}/company`), byAccount = await get("rep1", `/accounts/${deal.account_id}/company`);
+    expect(byDeal.statusCode).toBe(200);
+    expect(byDeal.json()).toEqual(byAccount.json());
+    const h = byDeal.json();
+    expect(h.canLink).toBe(false);
+    const row = h.deals.find((d: { id: string }) => d.id === deal.id);
+    expect(row.mine).toBe(true);
+    if (!row.isClosed) expect(row.question).toBeTruthy();
+    // Someone who can't see the deal can't see its page either, and a made-up address is simply not found.
+    expect((await get("rep1", "/accounts/nope/company")).statusCode).toBe(404);
+    expect((await get("rep1", "/deals/00000000-0000-4000-8000-000000000000/company")).statusCode).toBe(404);
+  });
+  it("shows only what the person may see", async () => {
+    const mine = (await get("rep1", "/deals")).json() as { id: string }[], theirs = (await get("rep2", "/deals")).json() as { id: string }[];
+    const hidden = theirs.find((d) => !mine.some((m) => m.id === d.id))!;
+    expect((await get("rep1", `/deals/${hidden.id}/company`)).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/deals/${hidden.id}/account`, headers: await as("rep1"), payload: { website: "example.com" } })).statusCode).toBe(404);
+  });
+  it("gives a deal its company, using one that's already there, and only for the deal's owner", async () => {
+    const me = (await get("rep1", "/me")).json().id as string;
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const tenant = (await admin.query("SELECT tenant_id FROM users WHERE id = $1", [me])).rows[0].tenant_id;
+    const ids: string[] = [];
+    for (const n of ["Loose One", "Loose Two"]) ids.push((await admin.query("INSERT INTO deals (tenant_id, name, owner_id, amount, stage, close_date, crm_id) VALUES ($1,$2,$3,5000,'discovery','2030-01-15',$2) RETURNING id", [tenant, n, me])).rows[0].id);
+    try {
+      expect((await get("rep1", `/deals/${ids[0]}/company`)).json()).toMatchObject({ account: null, name: "Loose One", canLink: true });
+      const link = async (who: string, id: string, website: string) => app.inject({ method: "POST", url: `/deals/${id}/account`, headers: await as(who), payload: { website } });
+      expect((await link("mgr1", ids[0]!, "looseco.com")).statusCode).toBe(404);
+      expect((await link("rep1", ids[0]!, "gmail.com")).statusCode).toBe(400);
+      const one = await link("rep1", ids[0]!, "https://www.looseco.com/about"), two = await link("rep1", ids[1]!, "looseco.com");
+      expect([one.statusCode, two.statusCode]).toEqual([201, 200]);
+      expect(two.json().id).toBe(one.json().id);
+      const h = (await get("rep1", `/accounts/${one.json().id}/company`)).json();
+      expect(h.deals.map((d: { name: string }) => d.name)).toEqual(["Loose One", "Loose Two"]);
+      expect(h.account.website).toBe("looseco.com");
+      const steps = (await get("rep1", "/home/steps")).json(), sum = (xs: { amount: number }[]) => xs.reduce((a, x) => a + x.amount, 0);
+      expect(steps.open).toBe(sum(steps.stageSteps));
+      expect(steps.open).toBe(sum(steps.buyerSteps));
+      await admin.query("UPDATE deals SET account_id = NULL WHERE id = ANY($1::uuid[])", [ids]);
+      await admin.query("DELETE FROM accounts WHERE id = $1", [one.json().id]);
+    } finally { await admin.query("DELETE FROM deals WHERE id = ANY($1::uuid[])", [ids]); await admin.end(); }
+  });
+});
+
 describe("account personality: moves, asks and Vertical Studio", () => {
   let acc = "", other = "", deal = "", trucking = "", itTrait = "";
   /** A recorded call where the buyer says it. */
