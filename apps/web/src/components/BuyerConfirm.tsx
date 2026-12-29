@@ -35,7 +35,7 @@ const isOn = (l: Line, name: string) => l.on ?? (!l.by || l.by.toLowerCase() ===
  * Buyer Confirm on the Deal Room: send the buyer "here's what we heard", see what they confirmed or corrected.
  * Each answer lands as buyer evidence, so a claim turns verified in the buyer's own words.
  */
-export function BuyerConfirmCard({ dealId, onAnswered, startWith, recap, only, onSent, onCancel }: { /** Opened for one thing: just the form, not what was sent before. */ only?: boolean; /** Straight after a note: only the recap to send, not what was sent before. */ recap?: boolean; onCancel?: () => void; dealId: string; onAnswered: () => void; startWith?: { name: string; lines?: Omit<Line, "on" | "kind">[]; emailIt?: boolean }; onSent?: () => void }) {
+export function BuyerConfirmCard({ dealId, onAnswered, startWith, recap, only, onSent, onCancel }: { /** Opened for one thing: just the form, not what was sent before. */ only?: boolean; /** Straight after a note: only the recap to send, not what was sent before. */ recap?: boolean; onCancel?: () => void; dealId: string; onAnswered: () => void; startWith?: { name: string; lines?: (Omit<Line, "on" | "kind"> & { /** A statement to confirm unless it says otherwise. */ kind?: "claim" | "question" })[]; emailIt?: boolean }; onSent?: () => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["confirm", dealId], queryFn: () => api<ConfirmData>(`/deals/${dealId}/confirm`) });
   const [form, setForm] = useState<{ name: string; title: string; email: string; emailIt: boolean; lines: Line[] } | null>(null);
@@ -54,11 +54,11 @@ export function BuyerConfirmCard({ dealId, onAnswered, startWith, recap, only, o
   /** Someone already on the account: their title and address fill in. */
   const known = (name: string) => { const n = name.trim().toLowerCase(); return n ? q.data?.people.find((p) => p.name.toLowerCase() === n) ?? q.data?.people.find((p) => p.name.toLowerCase().split(" ")[0] === n) : undefined; };
   const start = (name = "") => {
-    const draft = startWith?.lines ?? q.data?.draft ?? [];
+    const draft: NonNullable<NonNullable<typeof startWith>["lines"]> = startWith?.lines ?? q.data?.draft ?? [];
     // Sent for one thing, it stays about that. From the Deal Room it's the whole of what was agreed, and a question or two.
     const whole = !startWith?.lines && !recap && !only;
     const lines: Line[] = [
-      ...draft.map((d) => ({ ...d, kind: "claim" as const, on: !whole || !d.questionKey || forTheBuyer(d.questionKey) })),
+      ...draft.map((d) => ({ ...d, kind: d.kind ?? ("claim" as const), on: !whole || !d.questionKey || forTheBuyer(d.questionKey) })),
       ...(whole ? q.data?.open ?? [] : []).map((d, i) => ({ ...d, askId: null, kind: "question" as const, on: i < 2 })),
       ...(whole ? q.data?.agreed ?? [] : []).map((d) => ({ ...d, askId: null, kind: "agreed" as const, on: undefined })),
     ].slice(0, 16);
@@ -81,7 +81,7 @@ export function BuyerConfirmCard({ dealId, onAnswered, startWith, recap, only, o
 
   return (
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} aria-label="Buyer Confirm">
-      <h2>{recap ? "Send them a recap to confirm" : only ? "Ask the buyer to confirm" : "What we agreed"}</h2>
+      <h2>{recap ? "Send them a recap to confirm" : only ? (startWith?.lines?.every((l) => l.kind === "question") ? "Ask the buyer" : "Ask the buyer to confirm") : "What we agreed"}</h2>
       <div className="note">Send the buyer one page of what you agreed. Each line they confirm, correct or answer in their own words becomes buyer-confirmed evidence, and they can pass it to a colleague.</div>
       {canSend && !canCheck && <div className="note" style={{ color: "#92400e" }}>Email isn't set up yet, so Selverity can't check who answered. Answers are saved &ldquo;To confirm&rdquo; until it is.</div>}
 

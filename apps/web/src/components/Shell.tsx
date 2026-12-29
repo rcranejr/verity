@@ -61,6 +61,8 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
   // Changes waiting for this person to publish, shown beside Vibe in the menu.
   const decides = me.vibe_access && (!me.features || me.features.includes("claude_builder"));
   const waiting = useQuery({ queryKey: ["vibe", "waiting"], queryFn: () => api<{ count: number }>("/vibe/waiting"), enabled: decides, refetchInterval: 60_000 }).data?.count ?? 0;
+  // Screens this company built, for the roles they were built for.
+  const screens = useQuery({ queryKey: ["screens"], queryFn: () => api<{ id: string; name: string }[]>("/screens") }).data ?? [];
   const { pathname } = useLocation();
   const link = (i: Item) => (
     <NavLink key={i.to} to={i.to === "/forecast" && LEADERS.includes(me.role) ? "/team-forecast" : i.to} className={({ isActive }) => (isActive || PART_OF[i.to]?.test(pathname) ? "active" : undefined)}>
@@ -99,6 +101,13 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
         <div className="logohead"><img className="logo" src={logo} alt="Selverity" /><Bell /></div>
         {ways}
         {MAIN.filter(shows).map(link)}
+        {(screens.length > 0 || decides) && (
+          <div className="ownscreens" role="group" aria-label="Your screens">
+            <div className="section">Your screens</div>
+            {screens.map((x) => <NavLink key={x.id} to={`/screens/${x.id}`} title={x.name}><Icon name="screen" /><span>{x.name}</span></NavLink>)}
+            {decides && <NavLink to="/screens/build"><Icon name="plus" />Build a screen</NavLink>}
+          </div>
+        )}
         {([["More", MORE], ["Settings", SETTINGS]] as const).map(([name, items]) => {
           const mine = items.filter(shows);
           return mine.length > 0 && (

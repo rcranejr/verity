@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { Journey } from "./pages/Journey";
 import { Vibe } from "./pages/Vibe";
+import { CustomScreen } from "./pages/CustomScreen";
+import { ScreenBuilder } from "./pages/ScreenBuilder";
 import { NotificationSettings } from "./pages/NotificationSettings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, session, type Me } from "./api";
@@ -83,6 +85,8 @@ function SignedInApp() {
         <Route path="/admin/branding" element={<Branding />} />
         <Route path="/admin/journey" element={<Journey features={me.data.features ?? []} />} />
         <Route path="/vibe" element={me.data.vibe_access ? <Vibe /> : <div className="error">You need Vibe access for this page. An admin can give it to you on the Users page.</div>} />
+        <Route path="/screens/build" element={me.data.vibe_access ? <ScreenBuilder me={me.data} /> : <div className="error">You need Vibe access to build screens. An admin can give it to you on the Users page.</div>} />
+        <Route path="/screens/:id" element={<CustomScreen />} />
         <Route path="/settings/notifications" element={<NotificationSettings />} />
         <Route path="/settings/capture" element={<Capture />} />
         <Route path="/admin/verticals" element={<VerticalStudio />} />

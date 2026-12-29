@@ -645,3 +645,35 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; 
   .t-path { grid-template-columns: minmax(0, 1fr) !important; gap: 4px; } .t-path button { flex-direction: row; align-items: center; gap: 14px; text-align: left; padding: 0; } .t-path .spot { width: 90px; height: auto; min-height: 34px; padding: 4px 0; flex: none; } .t-path .spot::before { display: none; } .t-path .bub { width: calc(var(--b) * .72px); height: calc(var(--b) * .72px); min-width: 14px; min-height: 14px; } .t-path .bub:not(.none) { min-width: 46px; min-height: 46px; }
   .t-people { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Screens a company builds for itself */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ownscreens { display: flex; flex-direction: column; gap: 2px; } .ownscreens a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sview { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.stotals { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: center; } .stotals > div:first-child { display: flex; align-items: baseline; gap: 10px; }
+.stotals .num { font-family: var(--display); font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; } .stotals.only .num { font-size: 56px; line-height: 1.1; }
+.smeter { flex: 1 1 260px; max-width: 520px; display: flex; flex-direction: column; gap: 6px; }
+.stable { overflow-x: auto; position: relative; } .stable td { white-space: nowrap; } .stable td:first-child { white-space: normal; min-width: 150px; } .stable .sasking td { white-space: normal; background: #f8fafc; } .stable .sasking .card { max-width: 620px; }
+.scell { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; } .sproof { display: inline-flex; align-items: center; gap: 8px; } .sproof .bar { width: 64px; } .sproof b { font-size: 12px; }
+.sact { text-align: right; } .btn.sask { padding: 7px 12px; font-size: 13px; min-height: 36px; }
+.sgroup th { font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--ink); background: #f8fafc; }
+.sboard { display: grid; gap: 10px; overflow-x: auto; align-items: start; } .sboard > section { background: #f8fafc; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.sboard header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 13px; } .sboard article { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; align-items: flex-start; }
+.sboard dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; font-size: 13px; align-items: center; } .sboard dt { color: var(--muted); } .sboard dd { margin: 0; overflow-wrap: anywhere; }
+.saskpanel { max-width: 620px; }
+.sbars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; } .sbars li { display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) 72px 70px; gap: 12px; align-items: center; font-size: 14px; } .sbars b { text-align: right; font-variant-numeric: tabular-nums; }
+.strack > div { height: 22px; min-width: 2px; border-radius: 5px; background: #c3d3e6; overflow: hidden; } .strack i { display: block; height: 100%; background: var(--teal); }
+.skey { display: flex; align-items: center; gap: 7px; } .skey i { width: 12px; height: 12px; border-radius: 3px; background: #c3d3e6; } .skey i:not(.on) { margin-left: 12px; } .skey i.on { background: var(--teal); }
+.sdraft { display: flex; flex-direction: column; gap: 14px; } .sedit { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; } .sedit .field:first-child { flex: 1 1 280px; }
+.schips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .schips .chip button { border: 0; background: none; padding: 6px; margin: -5px -7px -5px 0; color: var(--muted); display: inline-flex; cursor: pointer; } .schips .chip button:hover { color: var(--red); }
+.sfolds { display: flex; flex-direction: column; gap: 4px; font-size: 14px; } .sfolds summary { cursor: pointer; padding: 6px 0; } .schecks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px; padding: 6px 0 10px; } .schecks label { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+.saskrow { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; } .saskrow svg { vertical-align: -2px; } .spills { display: flex; gap: 6px; }
+.spreview { border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (max-width: 760px) { .sbars li { grid-template-columns: minmax(0, 1fr) auto; } .strack { grid-column: 1 / -1; order: 3; } .sbars .note { display: none; } .stotals.only .num { font-size: 44px; } }
+/* On a phone each row is a card, so its button is never off to the side. */
+@media (max-width: 640px) {
+  .stable table, .stable tbody, .stable tr, .stable td, .stable .sgroup th { display: block; } .stable thead { display: none; }
+  .stable tr { padding: 12px 0; border-top: 1px solid var(--line); } .stable tr.sgroup { padding: 0; }
+  .stable td, .stable td:first-child { border: 0; padding: 3px 0; white-space: normal; text-align: left; } .stable td[data-label] { display: flex; justify-content: space-between; gap: 12px; } .stable td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; }
+  .stable .sact { padding-top: 8px; } .stable .sact:empty { display: none; } .btn.sask { min-height: 44px; }
+}

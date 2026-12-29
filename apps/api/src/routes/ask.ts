@@ -410,7 +410,10 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
       } else if (typed) cant = "Nothing is waiting to be saved. Tell me what to change, such as \"approve the CRM updates\" or \"move the close date to Friday\".";
       else {
         const page = formInWords(message) ? null : pageInWords(message, (to) => !PAGE_ROLES[to] || PAGE_ROLES[to]!.includes(world.me.role));
-        if (page?.to === "/vibe" && !world.access.vibe) cant = "Changing how Selverity works needs Vibe access. An admin can give it to you on the Users page.";
+        if (page?.to === "/screens/build") {
+          if (!world.access.vibe) cant = "Building a screen needs Vibe access. An admin can give it to you on the Users page.";
+          else { go = { ...page, to: `/screens/build?ask=${encodeURIComponent(message)}` }; cant = "A screen is built where you can see it on your deals first. Your words are carried over, and nobody else sees it until it's published."; }
+        } else if (page?.to === "/vibe" && !world.access.vibe) cant = "Changing how Selverity works needs Vibe access. An admin can give it to you on the Users page.";
         else if (page) { go = page.to === "/vibe" ? { ...page, to: `/vibe?ask=${encodeURIComponent(message)}` } : page; cant = page.to === "/vibe" ? "That changes Selverity for your whole company, so it's worked out in Vibe. Your words are carried over, and nothing changes until it's published." : `That's done on the ${page.label} page.`; }
         else read = readPrompt(message, world, context, today);
       }

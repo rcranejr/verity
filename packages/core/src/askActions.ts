@@ -221,6 +221,7 @@ export function actionInWords(prompt: string, allowed: AskActionKey[]): AskActio
 }
 
 const GO: [string, string, RegExp][] = [
+  ["/screens/build", "Build a screen", /^(?:build|make|create|add|draft)\b.*\b(screens?|boards?|dashboards?)\b/i],
   ["/vibe", "Vibe", /\b(gates?|custom fields?|fields?|buyer journey|stage map|vibe)\b/i],
   ["/settings/capture", "Capture", /\b(gmail|google|outlook|microsoft|calendar|zoom|recorder|capture|mailbox)\b/i],
   ["/admin/integrations", "CRM connection", /\b(hubspot|salesforce|crm|sync|integrations?)\b/i],
@@ -232,7 +233,7 @@ const GO: [string, string, RegExp][] = [
 /** Where to go for something that needs its own page: a file, another company's sign-in, or a layout. */
 export function pageInWords(prompt: string, allowed: (path: string) => boolean): { to: string; label: string } | null {
   const p = imperative(prompt);
-  if (ASKING.test(p) || !/^(add|connect|disconnect|sync|upload|change|set|update|edit|remove|delete|rename|import|create|map|make|move|reorder|publish|draft|open|go to)\b/i.test(p)) return null;
+  if (ASKING.test(p) || !/^(add|connect|disconnect|sync|upload|change|set|update|edit|remove|delete|rename|import|create|map|make|move|reorder|publish|draft|open|go to|build)\b/i.test(p)) return null;
   const hit = GO.find(([to, , re]) => re.test(p) && allowed(to));
   return hit ? { to: hit[0], label: hit[1] } : null;
 }
