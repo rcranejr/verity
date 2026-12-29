@@ -4,8 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { api, moneyK, type DealsHome } from "../api";
 import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
 import { Skeleton } from "../components/ui";
+import { BUYER_PATH } from "@verity/core";
 
-type View = "board" | "map" | "list";
+type View = "buyers" | "board" | "map" | "list";
 const CAT: Record<string, [string, string, string]> = { commit: ["Commit", "#EEF3F9", "#0F2A4A"], best_case: ["Best case", "#FEF3C7", "#92400E"], pipeline: ["Pipeline", "#F1F5F9", "#64748B"], omit: ["Omit", "#F1F5F9", "#94A3B8"] };
 const truthColor = (t: number) => (t >= 65 ? "#0D9488" : t >= 40 ? "#0F2A4A" : "#D97706");
 const TONE = { green: "#afce53", accent: "#7FA1C9", red: "#F87171" };
@@ -18,7 +19,7 @@ function CopyAsk({ text }: { text: string }) {
 export function Deals() {
   const nav = useNavigate();
   const [scope, setScope] = useState<DealsHome["scope"] | null>(null);
-  const [view, setView] = useState<View>("board");
+  const [view, setView] = useState<View>("buyers");
   const q = useQuery({ queryKey: ["deals-home", scope], queryFn: () => api<DealsHome>(`/home/deals${scope ? `?scope=${scope}` : ""}`) });
   if (q.isLoading) return <><Skeleton height={120} /><Skeleton height={420} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;
@@ -57,10 +58,12 @@ export function Deals() {
       <div className="row">
         <section className="card" style={{ flex: "999 1 600px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="card-head" style={{ marginBottom: 0 }}>
-            <h2>{view === "board" ? "By stage" : view === "map" ? "Evidence map" : "All deals"}<span className="note" style={{ fontWeight: 400, marginLeft: 8 }}>{view === "board" ? "color is proof, height is size" : view === "map" ? "what the buyer backs, by close date" : ""}</span></h2>
-            <div className="seg" role="tablist" aria-label="View">{([["board", "Board"], ["map", "Evidence map"], ["list", "List"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>)}</div>
+            <h2>{view === "buyers" ? "What buyers may be asking themselves" : view === "board" ? "By stage" : view === "map" ? "Evidence map" : "All deals"}<span className="note" style={{ fontWeight: 400, marginLeft: 8 }}>{view === "board" ? "color is proof, height is size" : view === "map" ? "what the buyer backs, by close date" : ""}</span></h2>
+            <div className="seg" role="tablist" aria-label="View">{([["buyers", "Their questions"], ["board", "Our stages"], ["map", "Evidence map"], ["list", "List"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>)}</div>
           </div>
-          {h.deals.length === 0 ? <div className="empty">No open deals here.</div> : view === "board" ? (
+          {h.deals.length === 0 ? <div className="empty">No open deals here.</div> : view === "buyers" ? (
+            <BuyerBoard h={h} />
+          ) : view === "board" ? (
             <div style={{ display: "grid", gridTemplateColumns: `repeat(${h.stages.length}, minmax(160px, 1fr))`, gap: 10, overflowX: "auto" }}>
               {h.stages.map((s) => {
                 const ds = h.deals.filter((d) => d.stage === s.key);
@@ -142,5 +145,34 @@ export function Deals() {
         </aside>
       </div>
     </>
+  );
+}
+
+/** Deals by the question each buyer is on, in the order buyers ask them. */
+function BuyerBoard({ h }: { h: DealsHome }) {
+  const [open, setOpen] = useState<string[]>([]);
+  return (
+    <div className="bboard">
+      {BUYER_PATH.filter((s) => s.proof.length || h.deals.some((d) => d.buyer.step === s.key)).map((s) => {
+        const ds = h.deals.filter((d) => d.buyer.step === s.key).sort((a, b) => b.amount - a.amount), all = open.includes(s.key);
+        return (
+          <section key={s.key} aria-label={s.question} className={ds.length ? undefined : "none"}>
+            <div className="qhead"><h3>&ldquo;{s.question}&rdquo;</h3><div className="note">{ds.length ? `${ds.length} deal${ds.length === 1 ? "" : "s"}, ${moneyK(ds.reduce((a, d) => a + d.amount, 0))}` : "Nobody right now"}</div>
+              {ds.length > 0 && <div className="note" style={{ color: "var(--ink-2)" }}>{s.help}</div>}</div>
+            {ds.length > 0 && <div className="qdeals">
+              {(all ? ds : ds.slice(0, 6)).map((d) => (
+                <Link key={d.id} to={`/deals/${d.id}`}>
+                  <span className="top"><b>{d.name}</b><b>{moneyK(d.amount)}</b></span>
+                  {d.buyer.who && <span>{d.buyer.who.name}{d.buyer.changed ? " may be back here" : ""}</span>}
+                  {d.buyer.matters && <span className="note">{d.buyer.matters.confirmed ? "Matters most" : "You heard"}: {d.buyer.matters.text}</span>}
+                  <span className="note">{h.scope === "team" && !d.mine ? `${d.owner}, ` : ""}{d.closeLabel ? `closes ${d.closeLabel}` : "no close date"}</span>
+                </Link>
+              ))}
+              {ds.length > 6 && <button className="btn link" onClick={() => setOpen(all ? open.filter((k) => k !== s.key) : [...open, s.key])}>{all ? "Show fewer" : `Show ${ds.length - 6} more`}</button>}
+            </div>}
+          </section>
+        );
+      })}
+    </div>
   );
 }

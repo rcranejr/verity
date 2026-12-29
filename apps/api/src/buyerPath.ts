@@ -1,5 +1,6 @@
-import { agreedPoint, buyerPath, buyerPeople, type BuyerPerson, type GapStatus, type PathState, type PathWord } from "@verity/core";
+import { agreedPoint, buyerNow, buyerPath, buyerPeople, type BuyerPerson, type GapStatus, type PathState, type PathWord } from "@verity/core";
 import type { Db } from "@verity/db";
+import { loadWeights, truthForDeals } from "./dealTruth.js";
 
 export interface DealForPath { id: string; accountId: string | null; statuses: Partial<Record<string, GapStatus>>; isClosed: boolean; isWon: boolean }
 
@@ -18,4 +19,15 @@ export async function pathsForDeals(db: Db, deals: DealForPath[]): Promise<Map<s
       words.filter((w) => w.deal_id === d.id).map((w): PathWord => ({ speaker: w.speaker, questionKey: w.question_key, status: w.status, text: agreedPoint(w), quoted: !!w.quote, at: new Date(w.occurred_at).toISOString() })),
       known.filter((k) => k.account_id === d.accountId)),
   }]));
+}
+
+/** Every open deal in view, with the question its buyer is on. Anything that went backwards comes first, then the biggest. */
+export async function buyersNow(db: Db, team: boolean, at: Date) {
+  const deals = (await db.query<{ id: string; name: string; amount: string; account_id: string | null; owner: string; mine: boolean }>(
+    `SELECT d.id, d.name, d.amount, d.account_id, u.name AS owner, d.owner_id = app_user_id() AS mine FROM deals d JOIN users u ON u.id = d.owner_id
+     WHERE NOT d.is_closed AND d.let_go_at IS NULL AND ($1 OR d.owner_id = app_user_id())`, [team])).rows;
+  const truth = await truthForDeals(db, deals.map((d) => d.id), await loadWeights(db), at);
+  const paths = await pathsForDeals(db, deals.map((d) => ({ id: d.id, accountId: d.account_id, isClosed: false, isWon: false, statuses: Object.fromEntries(truth.get(d.id)!.questions.map((q) => [q.key, q.status])) })));
+  return deals.map((d) => ({ dealId: d.id, deal: d.name, amount: Number(d.amount), owner: d.owner, mine: d.mine, ...buyerNow(paths.get(d.id)!)! }))
+    .sort((a, b) => Number(b.changed) - Number(a.changed) || b.amount - a.amount);
 }

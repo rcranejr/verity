@@ -1,4 +1,4 @@
-import type { Against, AheadStep, Backed, BetLabel, BetStage, BuyerPerson, PathState, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection } from "@verity/core";
+import type { Against, AheadStep, Backed, BetLabel, BetStage, BuyerNow, BuyerPerson, PathState, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
 /** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
@@ -312,11 +312,13 @@ export interface DealsHome {
   stages: { key: string; label: string }[];
   counts: { moved: number; slipping: number; stuck: number };
   pattern: { text: string; ask: string } | null;
-  deals: { id: string; name: string; owner: string; mine: boolean; amount: number; stage: string; stageLabel: string; closeDate: string | null; closeLabel: string | null; daysToClose: number | null;
+  deals: { id: string; name: string; owner: string; mine: boolean; amount: number; buyer: BuyerNow; stage: string; stageLabel: string; closeDate: string | null; closeLabel: string | null; daysToClose: number | null;
     call: "commit" | "best_case" | "pipeline" | "omit"; evidence: "commit" | "best_case" | "pipeline"; truth: number; daysInStage: number | null; quietDays: number | null; isNew: boolean; movedThisWeek: boolean; stuck: boolean }[];
   slips: { id: string; name: string; amount: number; why: string; ask: string }[];
   feed: { dealId: string; deal: string; text: string; tone: "green" | "accent" | "red" }[];
 }
+
+export interface BuyersHome { team: boolean; count: number; buyers: (BuyerNow & { dealId: string; deal: string; amount: number; owner: string; mine: boolean })[] }
 
 // Account personality and the account plan's moves.
 export type MoveState = "not" | "asked" | "answered" | "verified";

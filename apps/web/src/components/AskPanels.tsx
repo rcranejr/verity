@@ -1,10 +1,11 @@
 import type { AskFill } from "@verity/core";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, CATEGORY_LABELS, money, QUESTION_LABELS, type Category, type CockpitData, type CurrentForecast, type DealRoom, type DealSummary, type MeetingBriefData, type TeamForecast, type TodayData } from "../api";
 import { CallForm, ChangeForm, type Change, ConfirmForm, LogForm, UpdateForm } from "./AskForms";
 import { BuyerJourney } from "./BuyerJourney";
+import { BuyerPath } from "./BuyerPath";
 import { EvidenceActions, EvidenceMenu, StatusLabel } from "./EvidenceActions";
 import { aboutQuestion, EvidenceItems } from "./EvidenceItems";
 import { Bar, Pill, shortDate, Skeleton } from "./ui";
@@ -16,7 +17,7 @@ export function AskPanel({ p, cited, done, onDone }: { p: OpenPanel; cited: stri
   const form = { id: p.id!, name: p.name ?? "", fill: p.fill ?? {}, done, onDone };
   switch (p.panel) {
     case "evidence": return <EvidencePanel id={p.id!} cited={cited} />;
-    case "journey": return <><BuyerJourney dealId={p.id!} /><Link className="more" to={`/deals/${p.id}`}>Open the deal</Link></>;
+    case "journey": return <><ChairPanel id={p.id!} /><BuyerJourney dealId={p.id!} /><Link className="more" to={`/deals/${p.id}`}>Open the deal</Link></>;
     case "account": return <AccountPanel id={p.id!} />;
     case "meeting": return <MeetingPanel id={p.id!} />;
     case "forecast": return <ForecastPanel />;
@@ -43,9 +44,18 @@ function Panel<T>({ title, to, link, q, children }: { title: string; to: string;
 }
 const Call = ({ c }: { c: Category | null }) => (c ? <Pill kind={c}>{CATEGORY_LABELS[c]}</Pill> : <Pill kind="missing">Not set</Pill>);
 
+/** The deal from the buyer's chair, on its own. */
+function ChairPanel({ id }: { id: string }) {
+  const qc = useQueryClient(), q = useQuery({ queryKey: ["deal", id], queryFn: () => api<DealRoom>(`/deals/${id}`) });
+  return q.data ? <BuyerPath room={q.data} onSaved={() => void qc.invalidateQueries({ queryKey: ["deal", id] })} /> : <Skeleton height={180} />;
+}
+
 function EvidencePanel({ id, cited }: { id: string; cited: string[] }) {
   const q = useQuery({ queryKey: ["deal", id], queryFn: () => api<DealRoom>(`/deals/${id}`) });
+  const qc = useQueryClient();
   return (
+    <>
+    {q.data && <BuyerPath room={q.data} onSaved={() => void qc.invalidateQueries({ queryKey: ["deal", id] })} />}
     <Panel title="What we know, and how we know it" to={`/deals/${id}`} link="Open the deal" q={q}>
       {(d) => <EvidenceActions deal={d.canAct ? { id, name: d.deal.name } : null}>{d.truth.questions.map((x) => (
         <div key={x.key} className="proofrow">
@@ -55,6 +65,7 @@ function EvidencePanel({ id, cited }: { id: string; cited: string[] }) {
         </div>
       ))}</EvidenceActions>}
     </Panel>
+    </>
   );
 }
 
