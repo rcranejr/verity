@@ -1335,6 +1335,12 @@ describe("buyer confirm", () => {
     // Today says who to help and what they're asking themselves, on every move with a question.
     const moves = (await app.inject({ url: "/today?tz=America/New_York", headers: rep })).json().actions.filter((a: { questionKey: string | null; dealId: string | null }) => a.questionKey && a.questionKey !== "competition");
     for (const m of moves) expect(m.buyer.question).toMatch(/\?$/);
+    // Ask and Deals agree with the deal itself on where the buyer is, and a rep only sees their own buyers.
+    const mine = (await app.inject({ url: "/home/buyers", headers: rep })).json(), home = (await app.inject({ url: "/home/deals", headers: rep })).json();
+    expect(mine.team).toBe(false);
+    for (const b of mine.buyers) { expect(b.mine).toBe(true); expect(home.deals.find((d: { id: string }) => d.id === b.dealId).buyer.step).toBe(b.step); }
+    expect(home.deals.find((d: { id: string }) => d.id === deal).buyer.step).toBe(after.path.current);
+    expect((await app.inject({ url: "/home/buyers", headers: await as("mgr1") })).json().team).toBe(true);
     const org = (await app.inject({ url: "/home/org", headers: await as("mgr1") })).json();
     expect(org.buyerSteps.reduce((n: number, x: { count: number }) => n + x.count, 0)).toBe(org.number.openCount);
     const admin = new pg.Client({ connectionString: ADMIN_URL });

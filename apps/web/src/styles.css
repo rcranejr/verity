@@ -707,3 +707,11 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; 
   .bsteps { flex-direction: column; gap: 10px; } .bsteps li { flex: none; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 0; } .bsteps li::before { display: none; } .bsteps i { margin: 0; }
   .bperson { grid-template-columns: 40px minmax(0, 1fr); } .bperson .what { grid-column: 2; }
 }
+
+/* The buyers, first: on Ask, and as the way Deals is laid out. */
+.bnow > a { display: grid; grid-template-columns: 40px minmax(0, 200px) minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 8px; margin: 0 -8px; border-top: 1px solid var(--line-soft); color: inherit; text-decoration: none; border-radius: 8px; } .bnow > a:hover { background: #f4f7fb; }
+.bnow .who, .bnow .q { display: flex; flex-direction: column; min-width: 0; } .bnow .q > b { font-size: 17px; line-height: 1.3; } .bnow .t-num { font-size: 18px; }
+.bboard section { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 10px 20px; padding: 18px 0; border-top: 1px solid var(--line); } .bboard section:first-child { border-top: 0; padding-top: 6px; } .bboard section.none { opacity: .75; padding: 12px 0; }
+.bboard h3 { font-size: 17px; line-height: 1.3; margin: 0 0 4px; } .bboard .qdeals { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; align-items: start; }
+.bboard .qdeals > a { display: flex; flex-direction: column; gap: 3px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; color: inherit; text-decoration: none; font-size: 14px; } .bboard .qdeals > a:hover { border-color: #94a3b8; background: #f4f7fb; } .bboard .top { display: flex; justify-content: space-between; gap: 8px; }
+@media (max-width: 760px) { .bnow > a { grid-template-columns: 40px minmax(0, 1fr) auto; } .bnow .q { grid-column: 2 / -1; grid-row: 2; } .bboard section { grid-template-columns: minmax(0, 1fr); } }

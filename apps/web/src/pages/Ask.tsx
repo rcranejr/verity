@@ -7,6 +7,7 @@ import { AskPanel, type OpenPanel } from "../components/AskPanels";
 import { TypedContext, type Typed } from "../components/AskForms";
 import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/EvidenceActions";
 import { Icon, Pill, shortDate } from "../components/ui";
+import { BuyersNow } from "../components/BuyersNow";
 
 interface Source { ref: string; id: string; dealId: string; questionKey: string; canAct: boolean; question: string; status: string; speaker: string | null; quote: string | null; summary: string; sourceType: string; at: string }
 interface Subject { panel?: string | null; dealId?: string | null; accountId?: string | null; meetingId?: string | null }
@@ -111,6 +112,7 @@ export function Ask({ me }: { me: Me }) {
         <button aria-label="Send" disabled={!text.trim() || ask.isPending}><Icon name="send" /></button>
       </form>
       {!count && <div className="starters">{starters.data?.starters.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>}
+      {!count && <BuyersNow />}
       {!count && <StartWith me={me} />}
       {count > 0 && <button className="linkbtn startover" onClick={() => { if (!ask.isPending) { set(() => []); box.current?.focus(); } }}>Start over</button>}
     </div>

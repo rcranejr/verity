@@ -63,6 +63,7 @@ export function OrgToday() {
       </div>
 
       <TopNumbers scope="team" won={n.won} proven={n.backed} called={n.call} quota={n.quota} />
+      <MoneyPath steps={d.buyerSteps} />
 
       {top && (
         <section className="t-first" aria-label="Do this first">
@@ -106,7 +107,6 @@ export function OrgToday() {
       )}
 
       <MyPromises owedOnly />
-      <MoneyPath steps={d.buyerSteps} />
 
       {people.length > 0 && <div className="t-people">
         {people.slice(0, 12).map((p) => (

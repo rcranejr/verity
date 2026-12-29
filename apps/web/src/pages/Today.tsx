@@ -96,14 +96,13 @@ const SHORT: Record<string, string> = {
   process: "Get their path to signing", criteria: "Learn what matters most to them", competition: "Ask who else they're looking at", why_now: "Ask why now",
 };
 
-/** The move from the buyer's chair: what this person is asking themselves, and what matters most to them. */
+/** What matters most to the person this move is for. */
 function Chair({ b, dark }: { b: NonNullable<TodayAction["buyer"]>; dark?: boolean }) {
   const who = b.name?.split(" ")[0] ?? "The buyer";
-  if (!b.question && !b.matters) return null;
+  if (!b.matters) return null;
   return (
     <div className={`chair${dark ? " dark" : ""}`}>
-      {b.question && <div>{b.changed ? `${b.name ? who : "Someone there"} may be back to asking` : `${who} may be asking`} <b>&ldquo;{b.question}&rdquo;</b></div>}
-      {b.matters && <div>{b.mattersConfirmed ? `What matters most to ${who}` : `What you heard matters to ${who}`}: <b>{b.matters}</b></div>}
+      <div>{b.mattersConfirmed ? `What matters most to ${who}` : `What you heard matters to ${who}`}: <b>{b.matters}</b></div>
     </div>
   );
 }
@@ -114,6 +113,7 @@ function MoveCard({ a, big, onOutcome, onHold, busy }: { a: TodayAction; big: bo
   const [said, setSaid] = useState("");
   const save = async () => { onHold(true); await onOutcome("answered", said.trim()); setStep("send"); };
   const deal = a.context.split(" · ")[0]!, title = (a.questionKey && SHORT[a.questionKey]) || a.title;
+  const head = a.buyer?.question && step === "ask" && !a.done ? <>{a.buyer.name?.split(" ")[0] ?? "The buyer"} may be {a.buyer.changed ? "back to " : ""}asking &ldquo;{a.buyer.question}&rdquo;</> : title;
   const buttons = (
     <div className="acts">
       {a.questionKey && <button className={`btn ${big ? "light" : "primary"}`} disabled={busy} onClick={() => setStep("said")}>They answered</button>}
@@ -123,14 +123,14 @@ function MoveCard({ a, big, onOutcome, onHold, busy }: { a: TodayAction; big: bo
   );
   if (big && step === "ask" && !a.done) return (
     <section className="t-first" aria-label={a.context}>
-      <div className="who"><Avatar name={deal} size={60} /><div style={{ minWidth: 0 }}><div className="eyebrow">Do this first · {deal}</div><h2>{title}</h2>{a.buyer && <Chair b={a.buyer} dark />}<p>{a.ask ? <>&ldquo;{a.ask}&rdquo;</> : a.detail}</p></div></div>
+      <div className="who"><Avatar name={deal} size={60} /><div style={{ minWidth: 0 }}><div className="eyebrow">Do this first · {deal}</div><h2>{head}</h2>{a.buyer && <Chair b={a.buyer} dark />}<p>{a.ask ? <>Ask: &ldquo;{a.ask}&rdquo;</> : a.detail}</p></div></div>
       <div className="side"><div className="t-num">{moneyK(a.atStake)}</div>{buttons}</div>
     </section>
   );
   return (
     <section className={`card${a.done && step === "ask" ? " ok" : step === "send" ? " wide" : ""}`} aria-label={a.context}>
       <div className="head"><Avatar name={deal} size={44} /><div className="t-num">{moneyK(a.atStake)}</div></div>
-      <div><div className="note">{deal}</div><h3>{title}</h3>{a.buyer && step === "ask" && !a.done && <Chair b={a.buyer} />}</div>
+      <div><div className="note">{deal}</div><h3>{head}</h3>{a.buyer && step === "ask" && !a.done && <Chair b={a.buyer} />}</div>
       {step === "said" ? (
         <form style={{ display: "flex", flexDirection: "column", gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (said.trim().length >= 3) void save().catch(() => {}); }}>
           <input autoFocus value={said} onChange={(e) => setSaid(e.target.value)} maxLength={500} aria-label="What did they say?" placeholder="What did they say? One line is fine." />

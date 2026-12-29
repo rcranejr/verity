@@ -62,7 +62,7 @@ export function MoneyPath({ steps }: { steps: Step[] }) {
   if (!steps.some((s) => s.count)) return null;
   return (
     <section className="card">
-      <div className="card-head"><h2>What buyers are asking themselves</h2><span className="note">Open money at each question. Click one to see its deals</span></div>
+      <div className="card-head"><h2>What buyers may be asking themselves</h2><span className="note">Open money at each question. Click one to see its deals</span></div>
       <div className="t-path" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
         {steps.map((s) => {
           const size = s.count ? Math.max(40, Math.round(Math.sqrt(s.amount / max) * 118)) : 16;

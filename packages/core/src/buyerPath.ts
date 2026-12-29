@@ -101,3 +101,12 @@ export function whoToAsk(people: BuyerPerson[], key: string | null): BuyerPerson
   if (!step) return heard[0] ?? null;
   return heard.find((p) => p.next?.step === step.key && p.next.why === "changed") ?? heard.find((p) => p.next?.step === step.key) ?? heard[0] ?? null;
 }
+
+/** A deal in one line from the buyer's chair: the question they're on, who to go to, and what matters most to that person. */
+export interface BuyerNow { step: BuyerStepKey; question: string; help: string; changed: boolean; who: { name: string; title: string | null } | null; matters: { text: string; confirmed: boolean } | null }
+export function buyerNow({ path, people }: { path: PathState; people: BuyerPerson[] }): BuyerNow | null {
+  const at = path.steps.find((s) => s.key === path.current), def = BUYER_PATH.find((s) => s.key === path.current);
+  if (!at || !def) return null;
+  const who = whoToAsk(people, def.proof[0] ?? null);
+  return { step: at.key, question: at.question, help: at.help, changed: at.status === "at_risk", who: who && { name: who.name, title: who.title }, matters: who?.matters ? { text: who.matters.text, confirmed: who.matters.confirmed } : null };
+}
