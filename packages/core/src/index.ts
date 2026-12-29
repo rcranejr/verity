@@ -44,5 +44,6 @@ export * from "./appWords.js";
 export * from "./screenWords.js";
 export * from "./buyerPath.js";
 export * from "./company.js";
+export * from "./accountMap.js";
 export * from "./afterCall.js";
 export * from "./forecastCall.js";

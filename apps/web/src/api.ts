@@ -1,4 +1,4 @@
-import type { Against, AheadStep, Backed, BetLabel, BetStage, BuyerNow, BuyerPerson, PathState, Side, SidesApart, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection, Seat, SortedNote } from "@verity/core";
+import type { AmountFrom, Goal, PlanQuarter, SharedStep, SpaceStatus, Against, AheadStep, Backed, BetLabel, BetStage, BuyerNow, BuyerPerson, PathState, Side, SidesApart, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection, Seat, SortedNote } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
 /** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
@@ -297,7 +297,9 @@ export interface AccountsHome {
   moving: { accountId: string; account: string; tag: string; tone: "accent" | "amber" | "red" | "green"; text: string }[];
 }
 export interface BetPerson { name: string; title: string | null; why: string; contacted: boolean; email: string | null; url: string | null }
+export interface PlayMove { id: string | null; text: string; due: string | null; who: string | null; done: boolean; from: "yours" | "shared" | "auto"; agreed: boolean; canChange: boolean }
 export interface GuideBet {
+  /** What we'd sell and to whom. */ title: string; place: { unit: string; productId: string | null; product: string } | null; amount: number | null; amountFrom: AmountFrom | null; date: string; /** Nobody gave this date yet. */ pencilled: boolean; moves: PlayMove[];
   id: string; unit: string; statement: string; whyNow: Backed | null; reasons: Backed[]; against: Against[]; label: BetLabel; stage: BetStage; byHand: boolean; saved: boolean;
   product: { id: string; name: string } | null; deal: { id: string; name: string; amount: number; mine: boolean } | null; person: string | null; titles: string[];
   approach: { tailored: boolean; people: BetPerson[]; opener: string; whyOpener: string; avoid: string[]; followUps: { share?: string; second?: string; change?: string } };
@@ -312,6 +314,13 @@ export interface Guide {
   learned: { found: Backed[]; missing: string[] } | null; fitStale: boolean; parkedAt: string | null; bets: GuideBet[]; chosenId: string | null; currentId: string | null; openDeals: { id: string; name: string }[];
   people: { name: string; title: string | null; contacted: boolean }[]; move: { step: GuideStep; move: string; why: string; letGo: { tries: number; people: number } | null };
   canSetWebsite: boolean; canEdit: boolean; claude: boolean;
+  /** Play ids in date order. */ plays: string[]; goal: Goal; quarters: PlanQuarter[]; ideas: { unit: string; productId: string | null; product: string; amount: number | null; why: string | null }[];
+}
+export interface AccountMapCell { unit: string; productId: string | null; product: string; status: SpaceStatus; amount: number; why: string | null; source: { title: string | null; url: string | null } | null; against: string | null; question: string | null; setByHand: boolean; typical: number | null; deal: { id: string; name: string; amount: number } | null; playId: string | null }
+export interface AccountMap {
+  account: { id: string; name: string }; headline: string; teams: { name: string; note: string | null; people: string[] }[]; products: { id: string | null; name: string }[]; /** What else we sell, with nothing mapped yet. */ others: { id: string; name: string }[]; cells: AccountMapCell[];
+  totals: { owned: number; deals: number; dealCount: number; open: number; notPlaced: number }; deals: { id: string; name: string; amount: number }[]; unplaced: { id: string; name: string; amount: number }[];
+  people: { name: string; title: string | null; role: string | null; contacted: boolean }[]; signals: { headline: string; source: string; occurred_at: string; person_name: string | null }[]; seller: string | null; canEdit: boolean;
 }
 export interface DealsHome {
   scope: "mine" | "quarter" | "team"; isLead: boolean; headline: string; total: number;
@@ -330,10 +339,11 @@ export interface StepsHome { open: number; count: number; stageSteps: MoneyStep[
 /** Everything one company's page is made of, besides the deal that's open on it. */
 export interface CompanyHome {
   account: { id: string; name: string; website: string | null; owner: string | null } | null; name: string;
-  deals: { id: string; name: string; amount: number; stageLabel: string; isClosed: boolean; isWon: boolean; owner: string; mine: boolean; /** A CRM keeps this deal. */ inCrm: boolean; question: string | null }[];
+  deals: { id: string; name: string; amount: number; stageLabel: string; isClosed: boolean; isWon: boolean; owner: string; mine: boolean; /** A CRM keeps this deal. */ inCrm: boolean; closeDate: string | null; question: string | null }[];
+  /** The play each deal grew from. */ plays: { id: string; dealId: string }[];
   customer: { arr: number; renewalDate: string | null; daysToRenewal: number | null; csm: string | null; pulse: number; band: string; promises: { text: string; today: string | null; status: string; source: string }[]; next: { title: string; why: string; ask: string } | null;
     since: string | null; /** What the buyer confirmed before they signed, word for word. */ because: { question: string; quote: string; who: string | null; at: string }[]; csmId: string | null; canEdit: boolean; csms: { id: string; name: string }[] } | null;
-  dates: { total: number; done: number; next: { text: string; due: string | null } | null; dealId: string | null; apart: string | null } | null;
+  dates: { total: number; done: number; next: { text: string; due: string | null } | null; dealId: string | null; steps: SharedStep[]; apart: string | null } | null;
   proposals: { id: string; dealId: string; sent: boolean }[];
   canLink: boolean;
   /** The admin lets deals start here, and this person sells. */

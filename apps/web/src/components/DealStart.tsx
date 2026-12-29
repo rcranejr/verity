@@ -9,15 +9,15 @@ const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n)
 const number = (s: string) => { const m = /^\$?\s*([\d,]*\.?\d+)\s*([km])?$/i.exec(s.trim()); return m ? Math.round(Number(m[1]!.replace(/,/g, "")) * ({ k: 1e3, m: 1e6 }[m[2]?.toLowerCase() ?? ""] ?? 1)) : null; };
 
 /** Three fields and the deal exists, here and in the CRM. */
-export function StartDeal({ h, close }: { h: CompanyHome; close: () => void }) {
+export function StartDeal({ h, close, from }: { h: CompanyHome; close: () => void; /** The play it grows from. */ from?: { title: string; amount: number | null; date: string; betId: string | null; square: { unit: string; productId: string | null; product: string } | null } }) {
   const nav = useNavigate(), refresh = useRefresh();
-  const [name, setName] = useState(h.deals.length ? "" : h.name), [amount, setAmount] = useState(""), [date, setDate] = useState(inDays(75));
+  const [name, setName] = useState(from ? from.title : h.deals.length ? "" : h.name), [amount, setAmount] = useState(from?.amount ? `$${from.amount.toLocaleString("en-US")}` : ""), [date, setDate] = useState(from && from.date > inDays(0) ? from.date : inDays(75));
   const value = number(amount);
-  const m = useMutation({ mutationFn: () => api<{ id: string }>(`/accounts/${h.account!.id}/deals`, { method: "POST", body: JSON.stringify({ name: name.trim(), amount: value, closeDate: date }) }),
+  const m = useMutation({ mutationFn: () => api<{ id: string }>(`/accounts/${h.account!.id}/deals`, { method: "POST", body: JSON.stringify({ name: name.trim(), amount: value, closeDate: date, ...(from ? { betId: from.betId, square: from.square } : {}) }) }),
     onSuccess: (r) => { refresh(); close(); nav(`/deals/${r.id}`); } });
   return (
     <form className="card startdeal" onSubmit={(e: FormEvent) => { e.preventDefault(); m.mutate(); }} aria-label="Start a deal">
-      <h2>Start a deal with {h.name}</h2>
+      <h2>{from ? "Start a deal from this play" : `Start a deal with ${h.name}`}</h2>
       <label>What is it for?<input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={200} placeholder={`${h.name}, second site`} /></label>
       <label>How much?<input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="text" placeholder="$120K" /></label>
       <label>When could they sign?<input type="date" value={date} min={inDays(0)} onChange={(e) => setDate(e.target.value)} /></label>

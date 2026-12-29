@@ -2,11 +2,13 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BUYER_PATH } from "@verity/core";
-import { api, dateLabel, moneyK, type CompanyHome, type Guide, type Me } from "../api";
-import { EditCustomer, StartDeal } from "../components/DealStart";
+import { api, dateLabel, moneyK, type CompanyHome, type Me } from "../api";
+import { CompanyBar } from "../components/CompanyBar";
+import { EditCustomer } from "../components/DealStart";
 import { Hero, type HeroStep } from "../components/Hero";
 import { useSide } from "../components/Side";
 import { Pill, Skeleton } from "../components/ui";
+import { AccountMap } from "./AccountMap";
 import { DealView } from "./DealRoom";
 
 const LIFE = ["Research", "In a deal", "Customer", "Renewal"];
@@ -15,34 +17,23 @@ const life = (at: number) => line(LIFE.map((l) => ({ key: l, label: l })), at);
 const questions = (at: number) => line(BUYER_PATH.map((s) => ({ key: s.key, label: s.question })), at);
 
 /**
- * One company, from first research to renewal. Opens on its biggest open deal, else on the customer, else on the research.
- * A deal's own address opens the same page with that deal picked.
+ * One company. The account shows where the money is, the plan how to grow it, and each deal whether it closes.
+ * They share one row at the top, so moving between them never loses the company.
  */
 export function Company({ me, by }: { me: Me; by: "account" | "deal" }) {
-  const { id = "" } = useParams(), [params] = useSearchParams(), [starting, setStarting] = useState(false);
+  const { id = "" } = useParams(), [params] = useSearchParams();
   const q = useQuery({ queryKey: ["company", by, id], queryFn: () => api<CompanyHome>(`/${by === "deal" ? "deals" : "accounts"}/${id}/company`) });
   // Older links to the account plan carried its step here.
   if (by === "account" && (params.get("step") || params.get("start") || params.get("move"))) return <Navigate to={`/accounts/${id}/plan?${params}`} replace />;
   if (q.isLoading) return <><Skeleton height={60} /><Skeleton height={220} /><Skeleton height={300} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Company not found"}</div>;
-  const h = q.data, open = h.deals.filter((d) => !d.isClosed), asked = params.get("view");
-  const view = by === "deal" ? "deal" : asked === "research" || (asked === "customer" && h.customer) ? asked : open.length ? "deal" : h.customer ? "customer" : "research";
-  const dealId = view === "deal" ? (by === "deal" ? id : open[0]!.id) : null;
-  const shown = h.deals.filter((d) => !d.isClosed || d.id === dealId), past = h.deals.filter((d) => d.isClosed && d.id !== dealId);
-  const tab = (on: boolean) => ({ className: on ? "on" : undefined, "aria-current": on ? ("page" as const) : undefined });
+  const h = q.data, customer = by === "account" && params.get("view") === "customer" && !!h.customer;
+  const past = h.deals.filter((d) => d.isClosed && !(by === "deal" && d.id === id));
   return (
     <>
-      <nav className="cobar" aria-label={h.name}>
-        <Link to="/accounts" className="back">All accounts</Link>
-        <b>{h.name}</b>
-        {h.account && <Link to={`/accounts/${h.account.id}?view=research`} {...tab(view === "research")}>Research</Link>}
-        {shown.map((d) => <Link key={d.id} to={`/deals/${d.id}`} {...tab(d.id === dealId)}>{d.name === h.name ? "Deal" : d.name}, {moneyK(d.amount)}</Link>)}
-        {h.account && h.customer && <Link to={`/accounts/${h.account.id}?view=customer`} {...tab(view === "customer")}>Customer</Link>}
-        {h.canStart && <button className="btn" aria-expanded={starting} onClick={() => setStarting(!starting)}>Start a deal</button>}
-      </nav>
-      {starting && h.account && <StartDeal h={h} close={() => setStarting(false)} />}
+      <CompanyBar h={h} on={by === "deal" ? { deal: id } : customer ? "customer" : "account"} />
       {h.canLink && <SetUp dealId={h.deals[0]!.id} />}
-      {dealId ? <DealView key={dealId} id={dealId} me={me} home={h} /> : view === "customer" ? <CustomerView h={h} /> : <ResearchView h={h} />}
+      {by === "deal" ? <DealView key={id} id={id} me={me} home={h} /> : customer ? <CustomerView h={h} /> : <AccountMap key={id} h={h} />}
       {past.length > 0 && <div className="note">Past deals: {past.map((d, i) => <span key={d.id}>{i > 0 && ", "}<Link to={`/deals/${d.id}`}>{d.name}</Link> ({d.isWon ? "won" : "lost"}, {moneyK(d.amount)})</span>)}</div>}
     </>
   );
@@ -60,44 +51,6 @@ function SetUp({ dealId }: { dealId: string }) {
       <button className="btn primary" disabled={!website.trim() || m.isPending}>{m.isPending ? "Saving…" : "Set up this company"}</button>
       {m.error && <div className="error" role="alert">{(m.error as Error).message}</div>}
     </form>
-  );
-}
-
-/** What we know from the outside, before anyone there has confirmed it. */
-function ResearchView({ h }: { h: CompanyHome }) {
-  const id = h.account!.id, theirs = useSide() === "buyer";
-  const q = useQuery({ queryKey: ["guide", id], queryFn: () => api<Guide>(`/accounts/${id}/guide`) });
-  const g = q.data, bet = g?.bets.find((b) => b.id === g.currentId), found = g?.learned?.found ?? [];
-  const deals = h.deals.filter((d) => !d.isClosed).length;
-  return (
-    <>
-      <Hero label="Where this company is" eyebrow={h.customer ? "Where else you could help them" : deals ? "What we knew before the deal" : "No deal yet"} title={theirs ? `“${BUYER_PATH[0]!.question}”` : "Research"}
-        amount={h.account!.website ?? "No website yet"} amountNote={h.account!.owner ? `${h.account!.owner}’s account` : null} steps={theirs ? questions(0) : life(0)} />
-      {q.isLoading ? <Skeleton height={220} /> : q.error || !g ? <div className="error">{(q.error as Error)?.message}</div> : <>
-        <div className="cotwo">
-          <section className="card conext">
-            <div className="note">Do this next</div>
-            <h2>{g.move.move}</h2><p>{g.move.why}</p>
-            <div className="g-btns"><Link className="btn light" to={`/accounts/${id}/plan`}>Open the plan</Link><Link className="btn" to={`/accounts/${id}/details`}>Everything behind it</Link></div>
-          </section>
-          <section className="card copeople">
-            <h2>People there</h2>
-            {g.people.length ? g.people.slice(0, 5).map((p) => <div key={p.name}><b>{p.name}</b> <span className="note">{p.title}</span><div className="note">{p.contacted ? "Contacted" : "Not spoken to yet"}</div></div>) : <div className="note">Nobody has a name here yet. The plan suggests who to look for.</div>}
-          </section>
-        </div>
-        <section className="card">
-          <div className="card-head"><h2>What we found</h2><span className="note">From public sources. Nobody there has confirmed it.</span></div>
-          {found.length || (bet && !bet.deal) ? <div className="story">
-            {bet && !bet.deal && <div><span className="note">Where we&rsquo;d start</span><p>{bet.statement}</p><Pill kind={bet.stage === "confirmed" ? "verified" : bet.stage === "heard" ? "claimed" : "missing"}>{bet.stage === "confirmed" ? "Confirmed" : bet.stage === "heard" ? "Heard" : "Our hunch"}</Pill></div>}
-            {found.slice(0, 5).map((f) => <div key={f.text}><p>{f.text}</p>{f.url ? <a className="note" href={f.url} target="_blank" rel="noreferrer">{f.title ?? "Source"}</a> : <span className="note">{f.title}</span>}</div>)}
-          </div> : <div className="note">Nothing yet. Open the plan and Selverity reads up on them for you.</div>}
-        </section>
-        <Docs>
-          <Link to={`/accounts/${id}/plan?step=choose`}>Where to start</Link><Link to={`/accounts/${id}/details?section=white-space`}>Where we fit</Link>
-          <Link to={`/accounts/${id}/details?section=people`}>Buying group</Link><Link to={`/accounts/${id}/mutual-plan`}>Shared dates</Link>
-        </Docs>
-      </>}
-    </>
   );
 }
 

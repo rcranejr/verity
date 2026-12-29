@@ -438,6 +438,30 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       await db.query("INSERT INTO white_space (tenant_id, account_id, business_unit, unit_note, product, status, amount, deal_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
         [tenantId, ridgeAcc, bu, note, product, status, amount, status === "in_pipeline" ? ridgeId : null]);
     }
+    // Why each open square is worth a look, and the plays two of them became.
+    const why = (unit: string, product: string, useCase: string, quote: string, title: string) => db.query("UPDATE white_space SET use_case = $5, reasons = $6 WHERE tenant_id = $1 AND account_id = $2 AND business_unit = $3 AND product = $4",
+      [tenantId, ridgeAcc, unit, product, useCase, JSON.stringify([{ signalId: "demo", quote, url: null, title }])]);
+    await why("Regional", "Routing", "The CEO promised 15% fewer empty miles, and Regional runs 800 of the 2,300 trucks.", "15% fewer empty miles by 2027.", "Q3 earnings call");
+    await why("Cold chain", "Routing", "They're buying a carrier with 400 trucks, and those routes have to join the rest.", "Ridgeline is buying a 400-truck cold-chain carrier", "News");
+    await why("Long-haul", "Fuel analytics", "Fewer empty miles only shows up in the numbers if someone measures fuel by route.", "15% fewer empty miles by 2027.", "Q3 earnings call");
+    await why("Warehousing", "Dock scheduling", "11 depots feed the same trucks that routing plans.", "2,300 trucks across 11 depots", "Company profile");
+    const play = async (unit: string, statement: string, whyNow: object, reasons: object[], against: object[], approach: object, target: number) => (await db.query<{ id: string }>(
+      "INSERT INTO account_bets (tenant_id, account_id, unit, product_name, statement, why_now, reasons, against, approach, origin, target_date, created_by) VALUES ($1,$2,$3,'Routing',$4,$5,$6,$7,$8,'ai',$9,$10) RETURNING id",
+      [tenantId, ridgeAcc, unit, statement, JSON.stringify(whyNow), JSON.stringify(reasons), JSON.stringify(against), JSON.stringify(approach), new Date(now.getTime() + target * 86_400_000).toISOString().slice(0, 10), jordan])).rows[0]!.id;
+    const src = (text: string, title: string, quote = "") => ({ text, quote, url: null, title });
+    const later = { share: "Send how Long-haul measured its re-routing hours, with no ask.", second: "Write to Kevin Wu. Say it's fine to point you to someone else.", change: "Wait for Long-haul to go live, then come back with its numbers." };
+    const regional = await play("Regional", "Regional plans routes the way Long-haul did. Long-haul's numbers are the way in.", src("They're hiring a routing analyst right now.", "Job posts"),
+      [src("The CEO promised 15% fewer empty miles by 2027. Regional runs 800 of the 2,300 trucks.", "Q3 earnings call", "15% fewer empty miles by 2027."), src("Dana Ortiz has that number on their bonus.", "Discovery call", "That number is on my bonus.")],
+      [{ ...src("Four data engineers are being hired, so someone may suggest building it themselves.", "Job posts"), blocks: false }],
+      { people: [{ name: "Dana Ortiz", title: "VP Operations", why: "Knows what re-routing costs. Ask for an introduction." }, { name: "VP of Regional", title: "VP, Regional operations", why: "Runs the 800 trucks." }],
+        opener: "How do your dispatchers plan a day when a truck drops out?", whyOpener: "It's about their day, and Long-haul had the same trouble.", avoid: ["Don't mention price before Long-haul signs."], followUps: later }, 150);
+    await play("Cold chain", "Ridgeline is about to own 400 more trucks. Somebody has to put their routes together with everyone else's.", src("Ridgeline is buying a 400-truck cold-chain carrier.", "News"),
+      [src("The CIO wants one platform for every truck, depot and driver in 2027.", "Kevin Wu on LinkedIn", "One platform for every truck, depot and driver in 2027.")],
+      [{ ...src("The purchase hasn't closed, so nobody may have a budget for this yet.", "News"), blocks: false }],
+      { people: [{ name: "Marcus Lee", title: "CFO", why: "Signs off on what the new carrier costs to run." }, { name: "Kevin Wu", title: "CIO", why: "Wants one platform for all of it." }],
+        opener: "When the new carrier joins, who decides how its routes get planned?", whyOpener: "It finds the owner before anyone else is asking.", avoid: ["Don't assume the purchase is done."], followUps: later }, 255);
+    await db.query("INSERT INTO promises (tenant_id, bet_id, owner_id, text, due, first_due, created_by) VALUES ($1,$2,$3,'Ask Dana for an introduction to Regional',$4,$4,$3)", [tenantId, regional, jordan, new Date(now.getTime() + 9 * 86_400_000).toISOString().slice(0, 10)]);
+    await db.query("UPDATE account_plans SET goal_amount = 600000 WHERE id = $1", [planId]);
     await db.query("INSERT INTO plan_stakeholders (tenant_id, plan_id, name, title, source, suggested_role) VALUES ($1,$2,'VP of Regional','VP, Regional operations','research','unknown')", [tenantId, planId]);
     const at = (d: number) => new Date(now.getTime() + d * 86_400_000).toISOString().slice(0, 10);
     const mps: [string, string, string, string, boolean, string | null, string | null][] = [
@@ -600,6 +624,9 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       [tenantId, corvane, since, at(103), avery,
        "Paul (exec sponsor) hasn't replied in 47 days, and the EMEA team never logged in after training. Green health is real for the US team only.",
        "Get Paul to confirm the EMEA rollout owner before February.", northgate, inQuarter(0, 20), at(380)]);
+    // What they already pay for, on its square.
+    for (const [acc, unit, amount] of [[corvane, "US sales", 240000], [northgate, "First plant", 310000]] as const)
+      await db.query("INSERT INTO white_space (tenant_id, account_id, business_unit, product, status, amount) VALUES ($1,$2,$3,'Routing platform','owned',$4)", [tenantId, acc, unit, amount]);
     for (const acc of [corvane, northgate]) {
       await db.query("INSERT INTO account_team (tenant_id, account_id, user_id, role) VALUES ($1,$2,$3,'csm')", [tenantId, acc, avery]);
     }

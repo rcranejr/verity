@@ -30,7 +30,7 @@ import { BuildBlock } from "./pages/BuildBlock";
 import { VerticalStudio } from "./pages/VerticalStudio";
 import { PersonalityEngine } from "./pages/PersonalityEngine";
 import { TeamPace } from "./pages/TeamPace";
-import { AccountGuide } from "./pages/AccountGuide";
+import { AccountPlan } from "./pages/AccountPlan";
 import { MutualPlan } from "./pages/MutualPlan";
 import { CSMWorkbench } from "./pages/CSMWorkbench";
 import { OrgToday } from "./pages/OrgToday";
@@ -112,7 +112,7 @@ function Pages({ me }: { me: Me }) {
       <Route path="/follow-ups/:id" element={<FollowUp />} />
       <Route path="/accounts" element={<Accounts deals={me.role !== "csm"} />} />
       <Route path="/accounts/:id" element={<Company me={me} by="account" />} />
-      <Route path="/accounts/:id/plan" element={<AccountGuide />} />
+      <Route path="/accounts/:id/plan" element={<AccountPlan />} />
       <Route path="/accounts/:id/details" element={<AccountDetails />} />
       <Route path="/accounts/:id/edit" element={<Navigate to="../details" relative="path" replace />} />
       <Route path="/accounts/:id/mutual-plan" element={<MutualPlan />} />

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, moneyK, type AccountsHome, type Zone } from "../api";
-import { AccountTabs } from "../components/AccountTabs";
 import { useSide } from "../components/Side";
 import { Skeleton } from "../components/ui";
 import { NewAccountForm } from "../components/PlanBuilder";
@@ -140,7 +139,6 @@ export function Accounts({ deals }: { /** This person works deals too. */ deals:
   return (
     <>
       <div className="page-head"><div>
-        {deals && <AccountTabs />}
         <h1>{h.headline}</h1>
       </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button className="btn primary" onClick={() => setAdding(true)}>New account plan</button>
