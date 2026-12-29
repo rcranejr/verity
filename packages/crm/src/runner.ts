@@ -3,6 +3,7 @@ import { audit, withContext, type Db, type RequestContext } from "@verity/db";
 import { HubSpotAdapter } from "./adapters/hubspot.js";
 import { SalesforceAdapter } from "./adapters/salesforce.js";
 import { decryptTokens, encryptTokens, hubspotOAuth, salesforceOAuth, type Provider, type ProviderConfig, type TokenSet } from "./oauth.js";
+import { pushOutbox } from "./outbox.js";
 import { pushApprovedUpdates, syncActivities, syncDeals } from "./syncEngine.js";
 import type { CrmAdapter, CrmStage, TokenGetter } from "./types.js";
 
@@ -115,7 +116,9 @@ export async function runSync(
         }
       });
       const warnings: string[] = [];
-      // Approved changes go out first, so reading deals back afterwards brings in the new values, never the old ones.
+      // New deals, customers and people first: a deal needs its CRM id before its changes can follow, and before it's read back.
+      const outbox = await pushOutbox(pool, ctx, adapter, trigger !== "schedule");
+      // Approved changes go out next, so reading deals back afterwards brings in the new values, never the old ones.
       const pushed = await pushApprovedUpdates(db, ctx, adapter, async () => {});
       const owners = await syncOwners(db, ctx, adapter);
       const deals = await syncDeals(db, ctx, adapter, async () => {});
@@ -127,7 +130,7 @@ export async function runSync(
         warnings.push(`Activities not synced: ${(err as Error).message}`);
       }
       const summary = { owners, deals: deals.upserted, dealsSkippedUnknownOwner: deals.skippedUnknownOwner,
-        activities: activities?.upserted ?? null, writeBack: pushed, warnings };
+        activities: activities?.upserted ?? null, writeBack: pushed, newRecords: outbox, warnings };
       await db.query("UPDATE crm_sync_runs SET finished_at = now(), status = 'ok', summary = $2 WHERE id = $1", [runId, JSON.stringify(summary)]);
       await db.query("UPDATE crm_connections SET status = 'connected', last_error = NULL WHERE provider = $1", [target.provider]);
       return { status: "ok" as const, summary };

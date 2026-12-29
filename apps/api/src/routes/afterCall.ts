@@ -8,6 +8,7 @@ import type { InContext } from "../app.js";
 import type { CrmConfig } from "./integrations.js";
 import { ensurePlan } from "./accountBuild.js";
 import { saveNote } from "./deals.js";
+import { peopleToCrm } from "./crmChoices.js";
 import { briefFor, saveBasics, writeBackNow } from "./today.js";
 
 const uuid = z.string().uuid();
@@ -119,21 +120,22 @@ export const afterCallRoutes: FastifyPluginAsync<{ inContext: InContext; now: ()
           [req.ctx.tenantId, deal.id, p.buyer ? null : req.ctx.userId, p.buyer, p.text, p.due, req.ctx.userId, at])).rows[0]!;
         await audit(db, req.ctx, { actorType: "user", action: "promise.add", entityType: "promise", entityId: row.id, details: { dealId: deal.id, due: p.due } });
       }
-      let added = 0;
+      let added = 0, sendPeople = false;
       if (b.people.length) {
         await ensurePlan(db, req.ctx, deal.account_id!);
         for (const p of b.people) added += (await db.query(
           `INSERT INTO plan_stakeholders (tenant_id, plan_id, name, title, source) SELECT $1, p.id, $3, $4, 'rep' FROM account_plans p WHERE p.account_id = $2
              AND NOT EXISTS (SELECT 1 FROM plan_stakeholders s WHERE s.plan_id = p.id AND lower(s.name) = lower($3))`, [req.ctx.tenantId, deal.account_id, p.name, p.title || null])).rowCount ?? 0;
+        sendPeople = await peopleToCrm(db, req.ctx, deal.account_id!, b.people.map((p) => p.name));
         await audit(db, req.ctx, { actorType: "user", action: "plan.people_from_call", entityType: "account", entityId: deal.account_id!, details: { added } });
       }
       if (meeting) await db.query(
         `INSERT INTO meeting_debriefs (tenant_id, activity_id, user_id, question_key, outcome) SELECT $1, $2, app_user_id(), $3, $4
          WHERE NOT EXISTS (SELECT 1 FROM meeting_debriefs WHERE activity_id = $2)`,
         [req.ctx.tenantId, meeting.id, goal, b.risk ? "new_risk" : goal && b.points.some((p) => p.questionKey === goal) ? "yes" : "not_yet"]);
-      return { saved: { points: b.points.length, promises: b.promises.length, people: added, changed }, atRisk, heardFrom: b.points.find((p) => p.who)?.who ?? null };
+      return { saved: { points: b.points.length, promises: b.promises.length, people: added, changed }, sendPeople, atRisk, heardFrom: b.points.find((p) => p.who)?.who ?? null };
     });
-    if (pool && result && "saved" in result && result.saved.changed.length) void writeBackNow(pool, crm, req.ctx).catch((e) => req.log.error(e));
+    if (pool && result && "saved" in result && (result.saved.changed.length || result.sendPeople)) void writeBackNow(pool, crm, req.ctx).catch((e) => req.log.error(e));
     return result;
   });
 };

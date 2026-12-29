@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BUYER_PATH } from "@verity/core";
 import { api, dateLabel, moneyK, type CompanyHome, type Guide, type Me } from "../api";
+import { EditCustomer, StartDeal } from "../components/DealStart";
 import { Hero, type HeroStep } from "../components/Hero";
 import { useSide } from "../components/Side";
 import { Pill, Skeleton } from "../components/ui";
@@ -18,7 +19,7 @@ const questions = (at: number) => line(BUYER_PATH.map((s) => ({ key: s.key, labe
  * A deal's own address opens the same page with that deal picked.
  */
 export function Company({ me, by }: { me: Me; by: "account" | "deal" }) {
-  const { id = "" } = useParams(), [params] = useSearchParams();
+  const { id = "" } = useParams(), [params] = useSearchParams(), [starting, setStarting] = useState(false);
   const q = useQuery({ queryKey: ["company", by, id], queryFn: () => api<CompanyHome>(`/${by === "deal" ? "deals" : "accounts"}/${id}/company`) });
   // Older links to the account plan carried its step here.
   if (by === "account" && (params.get("step") || params.get("start") || params.get("move"))) return <Navigate to={`/accounts/${id}/plan?${params}`} replace />;
@@ -37,7 +38,9 @@ export function Company({ me, by }: { me: Me; by: "account" | "deal" }) {
         {h.account && <Link to={`/accounts/${h.account.id}?view=research`} {...tab(view === "research")}>Research</Link>}
         {shown.map((d) => <Link key={d.id} to={`/deals/${d.id}`} {...tab(d.id === dealId)}>{d.name === h.name ? "Deal" : d.name}, {moneyK(d.amount)}</Link>)}
         {h.account && h.customer && <Link to={`/accounts/${h.account.id}?view=customer`} {...tab(view === "customer")}>Customer</Link>}
+        {h.canStart && <button className="btn" aria-expanded={starting} onClick={() => setStarting(!starting)}>Start a deal</button>}
       </nav>
+      {starting && h.account && <StartDeal h={h} close={() => setStarting(false)} />}
       {h.canLink && <SetUp dealId={h.deals[0]!.id} />}
       {dealId ? <DealView key={dealId} id={dealId} me={me} home={h} /> : view === "customer" ? <CustomerView h={h} /> : <ResearchView h={h} />}
       {past.length > 0 && <div className="note">Past deals: {past.map((d, i) => <span key={d.id}>{i > 0 && ", "}<Link to={`/deals/${d.id}`}>{d.name}</Link> ({d.isWon ? "won" : "lost"}, {moneyK(d.amount)})</span>)}</div>}
@@ -100,25 +103,34 @@ function ResearchView({ h }: { h: CompanyHome }) {
 
 const PROMISE: Record<string, [string, string]> = { proven: ["verified", "It paid off"], delivered: ["verified", "Delivered"], at_risk: ["at_risk", "At risk"], open: ["missing", "Not yet"] };
 
+const WHY: Record<string, string> = { why_change: "Why change", criteria: "What mattered most", worth: "What it\u2019s worth" };
+
 /** After they buy: did it pay off, and what we promised. */
 function CustomerView({ h }: { h: CompanyHome }) {
   const c = h.customer!, id = h.account!.id, theirs = useSide() === "buyer", soon = c.daysToRenewal !== null && c.daysToRenewal <= 90;
+  const [editing, setEditing] = useState(false);
   const when = c.daysToRenewal === null ? "Customer" : c.daysToRenewal < 0 ? "Renewal is overdue" : c.daysToRenewal < 60 ? `Customer, renews in ${c.daysToRenewal} days` : `Customer, renews in ${Math.round(c.daysToRenewal / 30)} months`;
   return (
     <>
-      <Hero label="Where this customer is" eyebrow="Everything they bought" title={theirs ? `“${BUYER_PATH[6]!.question}”` : when} amount={`${moneyK(c.arr)} a year`} amountNote={c.renewalDate ? `Renews ${dateLabel(c.renewalDate, { month: "short", day: "numeric" })}` : null}
+      <Hero label="Where this customer is" eyebrow="Everything they bought" title={theirs ? `“${BUYER_PATH[6]!.question}”` : when} amount={`${moneyK(c.arr)} a year`} amountNote={c.renewalDate ? `Renews ${dateLabel(c.renewalDate, { month: "short", day: "numeric", year: "numeric" })}` : null}
         steps={theirs ? questions(6) : life(soon ? 3 : 2)} />
+      {editing && <EditCustomer h={h} close={() => setEditing(false)} />}
       <div className="cotwo">
         <section className="card conext">
           <div className="note">Do this next{c.next ? `: ${c.next.title}` : ""}</div>
           <h2>{c.next ? <>Ask: &ldquo;{c.next.ask}&rdquo;</> : "Ask if it paid off."}</h2>{c.next && <p>{c.next.why}</p>}
           <div className="g-btns"><Link className="btn light" to={`/customers/${id}`}>Open the customer record</Link><Link className="btn" to={`/accounts/${id}/plan`}>Find where to grow</Link></div>
         </section>
-        <section className="card copeople"><h2>Who looks after them</h2><div><b>{c.csm ?? "Nobody yet"}</b><div className="note">Customer success</div></div>{h.account!.owner && <div><b>{h.account!.owner}</b><div className="note">Account owner</div></div>}<div><b>{c.pulse}</b> <span className="note">out of 100, how it&rsquo;s going</span></div></section>
+        <section className="card copeople"><h2>Who looks after them</h2><div><b>{c.csm ?? "Nobody yet"}</b><div className="note">Customer success</div></div>{h.account!.owner && <div><b>{h.account!.owner}</b><div className="note">Account owner</div></div>}<div><b>{c.pulse}</b> <span className="note">out of 100, how it&rsquo;s going</span></div>
+          {c.canEdit && !editing && <button className="btn" onClick={() => setEditing(true)}>Change the details</button>}</section>
       </div>
+      {c.because.length > 0 && <section className="card">
+        <div className="card-head"><h2>Why they bought</h2><span className="note">Their own confirmed words. Ask before using them in public.</span></div>
+        <div className="story">{c.because.map((b) => <div key={b.question}><span className="note">{WHY[b.question] ?? "What they said"}</span><p>&ldquo;{b.quote}&rdquo;</p><span className="note">{b.who ? `${b.who}, ` : ""}{dateLabel(b.at, { month: "short", day: "numeric" })}</span></div>)}</div>
+      </section>}
       <section className="card">
         <div className="card-head"><h2>What we promised</h2><span className="note">Carried over from the deal</span></div>
-        {c.promises.length ? <div className="story">{c.promises.map((p) => <div key={p.text}><p>{p.text}</p>{p.today && <span className="note">Today: {p.today}</span>}<Pill kind={PROMISE[p.status]?.[0] ?? "missing"}>{PROMISE[p.status]?.[1] ?? p.status}</Pill></div>)}</div> : <div className="note">No promises recorded yet.</div>}
+        {c.promises.length ? <div className="story">{c.promises.map((p) => <div key={p.text}><p>{p.text}</p><span className="note">{p.today ? `Today: ${p.today}` : p.source}</span><Pill kind={PROMISE[p.status]?.[0] ?? "missing"}>{PROMISE[p.status]?.[1] ?? p.status}</Pill></div>)}</div> : <div className="note">No promises recorded yet.</div>}
       </section>
       <Docs><Link to={`/customers/${id}`}>Results so far</Link><Link to={`/accounts/${id}/details?section=white-space`}>Where to grow</Link><Link to={`/accounts/${id}/mutual-plan`}>Shared dates</Link></Docs>
     </>

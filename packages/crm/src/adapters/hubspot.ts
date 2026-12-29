@@ -1,5 +1,5 @@
 import type { TestPlan } from "../testData.js";
-import { CrmHttpError, type CrmOwner, type CrmStage, type TokenGetter, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
+import { CrmHttpError, domainOf, nameParts, type CustomerCard, type NewCrmDeal, type CrmOwner, type CrmStage, type TokenGetter, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
 
 const BASE = "https://api.hubapi.com";
 
@@ -156,6 +156,74 @@ export class HubSpotAdapter implements CrmAdapter {
     return { crmId: r.id };
   }
 
+  private async find(object: string, property: string, value: string): Promise<string | null> {
+    const r = await this.call<{ results: { id: string }[] }>(`/crm/v3/objects/${object}/search`, { method: "POST", body: JSON.stringify({
+      filterGroups: [{ filters: [{ propertyName: property, operator: "EQ", value }] }], limit: 1 }) });
+    return r.results[0]?.id ?? null;
+  }
+
+  async ensureCompany(c: { name: string; website: string | null; crmOwnerId: string | null }): Promise<string> {
+    const domain = domainOf(c.website);
+    const have = domain ? await this.find("companies", "domain", domain) : await this.find("companies", "name", c.name);
+    if (have) return `company:${have}`;
+    const r = await this.call<{ id: string }>("/crm/v3/objects/companies", { method: "POST", body: JSON.stringify({
+      properties: { name: c.name, ...(domain ? { domain } : {}), ...(c.crmOwnerId ? { hubspot_owner_id: c.crmOwnerId } : {}) } }) });
+    return `company:${r.id}`;
+  }
+
+  /** Created and linked to its company in one request (association type 341: deal to company), so a failure leaves nothing half made. */
+  async createDeal(d: NewCrmDeal, mapping: FieldMapping): Promise<{ crmId: string }> {
+    const r = await this.call<{ id: string }>("/crm/v3/objects/deals", { method: "POST", body: JSON.stringify({
+      properties: { dealname: d.name, [mapping.amountField ?? "amount"]: String(d.amount), closedate: d.closeDate, dealstage: d.stageId, hubspot_owner_id: d.crmOwnerId,
+        ...(d.pipelineId ? { pipeline: d.pipelineId } : {}), ...(d.nextStep ? { hs_next_step: d.nextStep } : {}) },
+      associations: [{ to: { id: d.companyCrmId.replace("company:", "") }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 341 }] }],
+    }) });
+    return { crmId: r.id };
+  }
+
+  /** Lifecycle stage "customer" (HubSpot only moves it forward), plus a note on the company and the deal (types 190 and 214). */
+  async markCustomer(companyCrmId: string, c: CustomerCard, note: string[]): Promise<string | null> {
+    const id = companyCrmId.replace("company:", "");
+    const now = (await this.call<{ properties: { lifecyclestage?: string | null } }>(`/crm/v3/objects/companies/${id}?properties=lifecyclestage`)).properties.lifecyclestage;
+    let kept: string | null = null;
+    if (now !== "customer" && now !== "evangelist") {
+      try {
+        await this.call(`/crm/v3/objects/companies/${id}`, { method: "PATCH", body: JSON.stringify({ properties: { lifecyclestage: "customer" } }) });
+      } catch (err) {
+        if (!(err instanceof CrmHttpError) || err.status !== 400) throw err;
+        kept = `The note is in HubSpot, but it kept its own lifecycle stage for ${c.name}`;
+      }
+    }
+    const html = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const link = (to: string, associationTypeId: number) => ({ to: { id: to }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId }] });
+    await this.call("/crm/v3/objects/notes", { method: "POST", body: JSON.stringify({
+      properties: { hs_timestamp: new Date().toISOString(), hs_note_body: note.map(html).join("<br>").slice(0, 60_000) },
+      associations: [link(id, 190), ...(c.dealCrmId ? [link(c.dealCrmId, 214)] : [])],
+    }) });
+    return kept;
+  }
+
+  async ensureContact(p: { name: string; title: string | null; email: string | null; companyCrmId: string }): Promise<void> {
+    const company = p.companyCrmId.replace("company:", ""), { first, last } = nameParts(p.name);
+    let id = p.email ? await this.find("contacts", "email", p.email.toLowerCase()) : null;
+    if (!id) {
+      const on = await this.call<{ results: { toObjectId: number | string }[] }>(`/crm/v4/objects/companies/${company}/associations/contacts?limit=500`);
+      if (on.results.length) {
+        for (let i = 0; i < on.results.length; i += 100) {
+          const people = await this.call<{ results: { properties: { firstname?: string | null; lastname?: string | null } }[] }>("/crm/v3/objects/contacts/batch/read", { method: "POST", body: JSON.stringify({
+            properties: ["firstname", "lastname"], inputs: on.results.slice(i, i + 100).map((x) => ({ id: String(x.toObjectId) })) }) });
+          if (people.results.some((x) => [x.properties.firstname, x.properties.lastname].filter(Boolean).join(" ").toLowerCase() === p.name.trim().toLowerCase())) return;
+        }
+      }
+      // Linked as it's created (type 279: contact to company).
+      await this.call("/crm/v3/objects/contacts", { method: "POST", body: JSON.stringify({
+        properties: { ...(first ? { firstname: first } : {}), lastname: last, ...(p.title ? { jobtitle: p.title } : {}), ...(p.email ? { email: p.email.toLowerCase() } : {}) },
+        associations: [{ to: { id: company }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 279 }] }] }) });
+      return;
+    }
+    await this.call(`/crm/v4/objects/contacts/${id}/associations/default/companies/${company}`, { method: "PUT" });
+  }
+
   async listOwners(): Promise<CrmOwner[]> {
     type R = { results: { id: string; email?: string; firstName?: string; lastName?: string; archived?: boolean }[]; paging?: { next?: { after: string } } };
     const out: CrmOwner[] = [];
@@ -190,11 +258,7 @@ export class HubSpotAdapter implements CrmAdapter {
     const link = (from: string, fromId: string, to: string, toId: string) =>
       this.call(`/crm/v4/objects/${from}/${fromId}/associations/default/${to}/${toId}`, { method: "PUT" });
     // Re-running fills in what's missing instead of duplicating: each record is looked up first by its unique field.
-    const find = async (object: string, property: string, value: string) => {
-      const r = await this.call<{ results: { id: string }[] }>(`/crm/v3/objects/${object}/search`, { method: "POST", body: JSON.stringify({
-        filterGroups: [{ filters: [{ propertyName: property, operator: "EQ", value }] }], limit: 1 }) });
-      return r.results[0]?.id ?? null;
-    };
+    const find = this.find.bind(this);
     const create = async (object: string, properties: Record<string, string>) =>
       (await this.call<{ id: string }>(`/crm/v3/objects/${object}`, { method: "POST", body: JSON.stringify({ properties }) })).id;
 

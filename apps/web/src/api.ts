@@ -330,12 +330,16 @@ export interface StepsHome { open: number; count: number; stageSteps: MoneyStep[
 /** Everything one company's page is made of, besides the deal that's open on it. */
 export interface CompanyHome {
   account: { id: string; name: string; website: string | null; owner: string | null } | null; name: string;
-  deals: { id: string; name: string; amount: number; stageLabel: string; isClosed: boolean; isWon: boolean; owner: string; mine: boolean; question: string | null }[];
-  customer: { arr: number; renewalDate: string | null; daysToRenewal: number | null; csm: string | null; pulse: number; band: string; promises: { text: string; today: string | null; status: string; source: string }[]; next: { title: string; why: string; ask: string } | null } | null;
+  deals: { id: string; name: string; amount: number; stageLabel: string; isClosed: boolean; isWon: boolean; owner: string; mine: boolean; /** A CRM keeps this deal. */ inCrm: boolean; question: string | null }[];
+  customer: { arr: number; renewalDate: string | null; daysToRenewal: number | null; csm: string | null; pulse: number; band: string; promises: { text: string; today: string | null; status: string; source: string }[]; next: { title: string; why: string; ask: string } | null;
+    since: string | null; /** What the buyer confirmed before they signed, word for word. */ because: { question: string; quote: string; who: string | null; at: string }[]; csmId: string | null; canEdit: boolean; csms: { id: string; name: string }[] } | null;
   dates: { total: number; done: number; next: { text: string; due: string | null } | null; dealId: string | null; apart: string | null } | null;
   proposals: { id: string; dealId: string; sent: boolean }[];
   canLink: boolean;
+  /** The admin lets deals start here, and this person sells. */
+  canStart: boolean; /** The connected CRM's name. */ crm: string | null;
 }
+export interface CrmChoices { dealStart: "crm" | "both"; wonCustomer: boolean; wonPromises: boolean; wonToCrm: boolean; peopleToCrm: boolean; canEdit: boolean; crm: string | null }
 
 export interface BuyersHome { team: boolean; count: number; buyers: (BuyerNow & { dealId: string; deal: string; amount: number; owner: string; mine: boolean; apart: SidesApart | null })[] }
 

@@ -1,6 +1,8 @@
-import { CrmHttpError, type CrmOwner, type CrmStage, type TokenGetter, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
+import { CrmHttpError, domainOf, nameParts, type CustomerCard, type NewCrmDeal, type CrmOwner, type CrmStage, type TokenGetter, type DealFieldUpdate, type ChangedActivitiesPage, type ChangedDealsPage, type CrmActivity, type CrmAdapter, type CrmPriceBookEntry, type FieldMapping } from "../types.js";
 
 const API = "v61.0";
+/** Text inside a SOQL quoted string. */
+const text = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
 /** Salesforce REST adapter. Access tokens come from the secrets vault via `getToken`; never stored in the database. */
 export class SalesforceAdapter implements CrmAdapter {
@@ -97,6 +99,45 @@ export class SalesforceAdapter implements CrmAdapter {
       path = page.nextRecordsUrl;
     }
     return out;
+  }
+
+  private async create(object: string, body: Record<string, unknown>): Promise<string> {
+    const res = await this.send(`/services/data/${API}/sobjects/${object}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return ((await res.json()) as { id: string }).id;
+  }
+
+  async ensureCompany(c: { name: string; website: string | null; crmOwnerId: string | null }): Promise<string> {
+    const domain = domainOf(c.website);
+    const found = await this.queryAll<{ Id: string; Website: string | null }>(domain
+      ? `SELECT Id, Website FROM Account WHERE Website LIKE '%${text(domain)}%' LIMIT 50` : `SELECT Id, Website FROM Account WHERE Name = '${text(c.name)}' LIMIT 1`);
+    const have = domain ? found.find((a) => domainOf(a.Website) === domain) : found[0];
+    return have?.Id ?? this.create("Account", { Name: c.name, ...(domain ? { Website: domain } : {}), ...(c.crmOwnerId ? { OwnerId: c.crmOwnerId } : {}) });
+  }
+
+  async createDeal(d: NewCrmDeal, mapping: FieldMapping): Promise<{ crmId: string }> {
+    return { crmId: await this.create("Opportunity", { Name: d.name.slice(0, 120), StageName: d.stageId, CloseDate: d.closeDate, [mapping.amountField ?? "Amount"]: d.amount, OwnerId: d.crmOwnerId, AccountId: d.companyCrmId,
+      ...(d.nextStep ? { NextStep: d.nextStep.slice(0, 255) } : {}) }) };
+  }
+
+  /** The account's Type becomes the org's own word for a customer, and a finished task on the account holds the note. */
+  async markCustomer(accountId: string, c: CustomerCard, note: string[]): Promise<string | null> {
+    let kept: string | null = null;
+    const now = (await this.queryAll<{ Type: string | null }>(`SELECT Type FROM Account WHERE Id = '${text(accountId)}'`))[0]?.Type;
+    if (!/customer/i.test(now ?? "")) {
+      const about = await this.get<{ fields: { name: string; updateable: boolean; picklistValues?: { value: string; active: boolean }[] }[] }>(`/services/data/${API}/sobjects/Account/describe`);
+      const type = about.fields.find((f) => f.name === "Type" && f.updateable)?.picklistValues?.find((v) => v.active && /customer/i.test(v.value) && !/former|past|lost|ex-/i.test(v.value))?.value;
+      if (type) await this.send(`/services/data/${API}/sobjects/Account/${accountId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Type: type }) });
+      else kept = `The note is in Salesforce, but its account Type has no value for a customer, so ${c.name}'s Type stays as it was`;
+    }
+    await this.create("Task", { Subject: `${c.name} is a customer`.slice(0, 255), Description: note.join("\n").slice(0, 32_000), WhatId: accountId, Status: "Completed", ActivityDate: new Date().toISOString().slice(0, 10) });
+    return kept;
+  }
+
+  async ensureContact(p: { name: string; title: string | null; email: string | null; companyCrmId: string }): Promise<void> {
+    const { first, last } = nameParts(p.name);
+    const have = await this.queryAll<{ Id: string }>(`SELECT Id FROM Contact WHERE AccountId = '${text(p.companyCrmId)}' AND (Name = '${text(p.name.trim())}'${p.email ? ` OR Email = '${text(p.email)}'` : ""}) LIMIT 1`);
+    if (have.length) return;
+    await this.create("Contact", { ...(first ? { FirstName: first.slice(0, 40) } : {}), LastName: last.slice(0, 80), AccountId: p.companyCrmId, ...(p.title ? { Title: p.title.slice(0, 128) } : {}), ...(p.email ? { Email: p.email } : {}) });
   }
 
   async listOwners(): Promise<CrmOwner[]> {

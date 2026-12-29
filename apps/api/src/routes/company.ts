@@ -4,6 +4,7 @@ import { datesApart, domainOfWebsite, signingStep, websiteProblem, type SharedSt
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { ourDomains } from "./confirm.js";
+import { canEditCustomer, canStartDeal, connectedCrm, csmChoices } from "./crmChoices.js";
 import { customerView } from "./csm.js";
 import { openDealsOf } from "./homes.js";
 import { openStages } from "../buyerPath.js";
@@ -22,15 +23,15 @@ function askNext(c: Awaited<ReturnType<typeof customerView>>) {
 async function company(db: Db, accountId: string | null, dealId: string | null, at: Date) {
   const account = accountId ? (await db.query<{ id: string; name: string; website: string | null; owner: string | null }>(
     "SELECT a.id, a.name, a.website, u.name AS owner FROM accounts a LEFT JOIN users u ON u.id = a.owner_id WHERE a.id = $1", [accountId])).rows[0] ?? null : null;
-  const rows = (await db.query<{ id: string; name: string; amount: string; stage: string; is_closed: boolean; is_won: boolean; owner: string; mine: boolean; close_date: string | null }>(
-    `SELECT d.id, d.name, d.amount, d.stage, d.is_closed, d.is_won, u.name AS owner, d.owner_id = app_user_id() AS mine, d.close_date::text AS close_date FROM deals d JOIN users u ON u.id = d.owner_id
+  const rows = (await db.query<{ id: string; name: string; amount: string; stage: string; is_closed: boolean; is_won: boolean; owner: string; mine: boolean; close_date: string | null; crm_id: string | null }>(
+    `SELECT d.id, d.name, d.amount, d.stage, d.is_closed, d.is_won, u.name AS owner, d.owner_id = app_user_id() AS mine, d.close_date::text AS close_date, d.crm_id FROM deals d JOIN users u ON u.id = d.owner_id
      WHERE ${account ? "d.account_id = $1" : "d.id = $1"} ORDER BY d.is_closed, d.amount DESC, d.name`, [account?.id ?? dealId])).rows;
   if (!account && !rows.length) return null;
   const open = account ? (await openDealsOf(db, [account.id], at)).get(account.id) ?? [] : [], stages = await openStages(db);
-  const deals = rows.map((d) => ({ id: d.id, name: d.name, amount: Number(d.amount), isClosed: d.is_closed, isWon: d.is_won, owner: d.owner, mine: d.mine,
+  const deals = rows.map((d) => ({ id: d.id, name: d.name, amount: Number(d.amount), isClosed: d.is_closed, isWon: d.is_won, owner: d.owner, mine: d.mine, inCrm: !!d.crm_id,
     stageLabel: d.is_closed ? (d.is_won ? "Won" : "Lost") : stages.find((s) => s.key === d.stage)?.label ?? d.stage, question: open.find((o) => o.id === d.id)?.question ?? null }));
   const profile = account ? (await db.query(
-    `SELECT c.*, c.renewal_date::text AS renewal_text, a.name, o.name AS ae_name, u.name AS csm_name FROM customer_profiles c JOIN accounts a ON a.id = c.account_id
+    `SELECT c.*, c.renewal_date::text AS renewal_text, c.customer_since::text AS since_text, a.name, o.name AS ae_name, u.name AS csm_name FROM customer_profiles c JOIN accounts a ON a.id = c.account_id
      LEFT JOIN users o ON o.id = a.owner_id LEFT JOIN users u ON u.id = c.csm_id WHERE c.account_id = $1`, [account.id])).rows[0] : null;
   const c = profile ? await customerView(db, profile, at) : null;
   const steps = account ? (await db.query<SharedStep>("SELECT text, due_date::text AS due_date, status, buyer_agreed FROM mutual_plan_steps WHERE account_id = $1 ORDER BY due_date NULLS LAST, position", [account.id])).rows : [];
@@ -38,11 +39,12 @@ async function company(db: Db, accountId: string | null, dealId: string | null, 
   const main = rows.find((d) => !d.is_closed), next = steps.find((s) => s.status !== "done");
   return {
     account, name: account?.name ?? rows[0]!.name, deals,
-    customer: c && { arr: c.arr, renewalDate: c.renewalDate, daysToRenewal: c.daysToRenewal, csm: c.csm, pulse: c.pulse, band: c.band, promises: c.promises, next: askNext(c) },
+    customer: c && { arr: c.arr, renewalDate: c.renewalDate, daysToRenewal: c.daysToRenewal, csm: c.csm, pulse: c.pulse, band: c.band, promises: c.promises, next: askNext(c), since: profile.since_text, because: profile.bought_because, csmId: profile.csm_id, canEdit: await canEditCustomer(db), csms: await csmChoices(db) },
     dates: steps.length ? { total: steps.length, done: steps.filter((s) => s.status === "done").length, next: next ? { text: next.text, due: next.due_date } : null, dealId: main?.id ?? null, apart: main ? datesApart(main.close_date, signingStep(steps)) : null } : null,
     proposals: (await db.query<{ id: string; dealId: string; sent: boolean }>(
       `SELECT p.id, p.deal_id AS "dealId", EXISTS (SELECT 1 FROM proposal_versions v WHERE v.proposal_id = p.id) AS sent FROM proposals p WHERE p.deal_id = ANY($1::uuid[])`, [rows.map((r) => r.id)])).rows,
     canLink: !account && !!rows[0]?.mine,
+    canStart: !!account && (await canStartDeal(db)), crm: await connectedCrm(db),
   };
 }
 

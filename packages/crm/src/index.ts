@@ -6,3 +6,5 @@ export { pushApprovedUpdates, syncActivities, syncDeals, type SyncResult } from 
 export * from "./oauth.js";
 export * from "./runner.js";
 export * from "./testData.js";
+export * from "./won.js";
+export { customerNote, pushOutbox, type OutboxResult } from "./outbox.js";
