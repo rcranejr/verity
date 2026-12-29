@@ -29,7 +29,7 @@ const TOPICS: [QuestionKey, string][] = [
   ["worth", "what it'?s worth|worth|values?|budgets?|roi|business cases?"],
   ["champion", "champions?"], ["competition", "competition|competitors?"],
 ];
-const ROLE_WORDS: [RoleKey, string][] = [
+export const ROLE_WORDS: [RoleKey, string][] = [
   ["rep", "reps?|sellers?|sales ?people|account executives?|aes?"], ["manager", "managers?"], ["vp", "vps?"], ["se", "ses?|sales engineers?|solutions engineers?"], ["csm", "csms?|customer success"],
   ["revops", "revops|rev ops"], ["cro", "cros?"], ["cco", "ccos?"], ["admin", "admins?"],
 ];
@@ -42,7 +42,7 @@ const PROPOSAL_WORDS: Record<string, string> = { "p.title": "titles?|headlines?"
 const esc = (s: string) => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const wordsFor = (f: ScreenField, of: ScreenOf = "deals"): string => (PROPOSAL_WORDS[f.key] ? `${esc(f.label)}|(?:proposal )${of === "proposals" ? "?" : ""}(?:${PROPOSAL_WORDS[f.key]})` : f.question ? TOPICS.find(([k]) => k === f.question)![1] : ALSO[f.key] ? `${esc(f.label)}|${ALSO[f.key]}` : esc(f.label));
 /** Words that carry no condition of their own, so leaving them out changes nothing. */
-const FILLER = new Set(("a an the of for in on at to by with and or that which where whose who is are be has have had been i we me my our us you want need would like please can could show see give list lists view screen page board boards build make create new add all any every each deal deals opportunity opportunities " +
+export const FILLER = new Set(("a an the of for in on at to by with and or that which where whose who is are be has have had been i we me my our us you want need would like please can could show see give list lists view screen page board boards build make create new add all any every each deal deals opportunity opportunities " +
   "open pipeline buyer buyers customer them their they it its this these those from as only just total sum number count how much many me sorted grouped group split sort first proposal proposals quote quotes one column columns also then so still yet total dollars now currently us let ask button there").split(" "));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -51,7 +51,7 @@ export function nameFromWords(message: string): string {
   const s = message.trim().replace(/\s+/g, " ").replace(/[.?!]+$/, "")
     .replace(/^(?:please |can you |could you |i want (?:to see )?|i'd like (?:to see )?|we need |let'?s )+/i, "")
     .replace(/^(?:show me|show|give me|build me|build|make me|make|create|add|list)\s+/i, "").replace(/^(?:a|an|the)\s+/i, "")
-    .replace(/^(?:new )?(?:screen|list|board|page|view)\s+(?:of|with|for|showing|that shows)\s+/i, "").replace(/,?\s+for (?:the )?[\w ]+s$/i, "").replace(/^(?:(?:all|my|our|the|of)\s+)+/i, "");
+    .replace(/^(?:new )?(?:screen|app|tool|list|board|page|view)\s+(?:of|with|for|showing|that shows)\s+/i, "").replace(/,?\s+for (?:the )?[\w ]+s$/i, "").replace(/^(?:(?:all|my|our|the|of)\s+)+/i, "");
   if (s.length <= SCREEN_LIMITS.nameMax) return cap(s);
   return cap(s.slice(0, SCREEN_LIMITS.nameMax - 1).replace(/\s+\S*$/, ""));
 }
@@ -179,8 +179,6 @@ export function screenFromWords(message: string, current: Screen | null, fields:
 
   const unused = [...new Set((m.toLowerCase().match(/[a-z0-9$][a-z0-9$%'-]*/g) ?? []).filter((w) => !FILLER.has(w)))];
   const asked = /\bdeals?\b|\bopportunit|\bpipeline\b|\bproposals?\b|\bquotes\b/i.test(message);
-  const other = !current && !asked && message.match(/\b(meetings?|calls?|contacts?|people|emails?|tasks?|activit(?:y|ies)|leads?|accounts?|customers?|companies|quotas?|commissions?|products?|tickets?|invoices?|contracts?)\b/i);
-  if (other) return { reply: `Screens can show deals and proposals so far, not ${other[1]!.toLowerCase()}. You could ask for deals or proposals instead, for example "${SCREEN_EXAMPLES[4]}".`, screen: null };
   if (!read && (current || !asked)) return { reply: `I couldn't read a screen from that. Say which deals or proposals, for example "${SCREEN_EXAMPLES[0]}".`, screen: null };
   if (!s.name) s.name = nameFromWords(message);
   const missed = unused.length ? ` I didn't use ${unused.slice(0, 6).map((w) => `"${w}"`).join(", ")}, so check it shows what you meant.` : "";

@@ -61,9 +61,6 @@ describe("a screen read from words alone", () => {
     expect(read("deals in Proposal").screen.def.of).toBeUndefined();
     expect(read("deals with no proposal").says).toEqual(["Proposal status is blank"]);
   });
-  it("says plainly what a screen can't show yet", () => {
-    expect(screenFromWords("Create a screen for all my meetings", null, fields)).toMatchObject({ screen: null, reply: expect.stringMatching(/^Screens can show deals and proposals so far, not meetings\./) });
-  });
   it("says which words it didn't use, and doesn't guess", () => {
     expect(read("deals over $20k in Germany").reply).toContain('I didn\'t use "germany"');
     expect(screenFromWords("make it nicer", null, fields).screen).toBeNull();

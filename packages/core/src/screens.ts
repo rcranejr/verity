@@ -12,17 +12,19 @@ import { ROLES, ROLE_KEYS } from "./ontology.js";
  */
 
 export const SCREEN_RULES: string[] = [
-  "Only the buyer confirms. A screen can show what's confirmed and ask the buyer, but nothing on it marks an answer confirmed.",
+  "Only the buyer confirms. An app can show what's confirmed and ask the buyer, but nothing in it marks an answer confirmed.",
   "A deal fact always shows whether the buyer confirmed it.",
-  "A screen never shows someone a deal they couldn't already see.",
+  "An app never shows someone a record, feature or button they couldn't already use.",
 ];
 
 export type ScreenView = "list" | "board" | "number";
 export const SCREEN_VIEWS: { key: ScreenView; label: string }[] = [{ key: "list", label: "List" }, { key: "board", label: "Board" }, { key: "number", label: "Number" }];
 
-/** What each row is. A proposal belongs to one deal, so it brings all of that deal's fields with it. */
-export type ScreenOf = "deals" | "proposals";
-export const SCREEN_OF: { key: ScreenOf; label: string }[] = [{ key: "deals", label: "Deals" }, { key: "proposals", label: "Proposals" }];
+/** What each row is. A proposal belongs to one deal, so it brings all of that deal's fields with it. The rest are in records.ts. */
+export const SCREEN_OF = ["deals", "proposals", "accounts", "people", "meetings", "evidence", "asks", "promises", "steps", "signals", "customers", "customer_promises", "expansion", "se_requests", "tech", "recaps"] as const;
+export type ScreenOf = (typeof SCREEN_OF)[number];
+/** Rows that are deals underneath: only open ones show unless asked, and their money can be confirmed. */
+export const isDealLike = (d: Pick<ScreenDef, "of">) => !d.of || d.of === "deals" || d.of === "proposals";
 /** How far a proposal has got, as on the Proposals page. */
 export const PROPOSAL_STEPS = [{ key: "drafted", label: "Drafted" }, { key: "sent", label: "Sent" }, { key: "opened", label: "Opened" }, { key: "shared", label: "Shared inside" }, { key: "questions", label: "Questions" }];
 
@@ -96,7 +98,7 @@ export const FILTER_OPS: Record<ScreenFieldType, FilterOp[]> = {
   text: ["contains", "is", "empty", "filled"], number: NUMBER_OPS, money: NUMBER_OPS, choice: ["is", "is_not", "empty", "filled"], boolean: ["is", "empty", "filled"],
   date: ["within_days", "this_month", "this_quarter", "past", "before", "after", "empty", "filled"],
 };
-export const canGroupBy = (f: ScreenField) => f.type === "choice" || f.type === "boolean" && f.key !== "mine" || f.key === "owner" || f.key === "account";
+export const canGroupBy = (f: ScreenField) => f.key === "deal" || f.key === "csm" || f.type === "choice" || f.type === "boolean" && f.key !== "mine" || f.key === "owner" || f.key === "account";
 /** The questions a buyer can be asked outright. Who champions us and who we're up against aren't among them. */
 export const ASKABLE = Object.keys(BUYER_QUESTIONS) as QuestionKey[];
 
@@ -114,7 +116,7 @@ export function screenProblems(s: Screen, fields: ScreenField[]): string[] {
   if (s.name.length > SCREEN_LIMITS.nameMax) p.push(`Keep the name under ${SCREEN_LIMITS.nameMax} characters.`);
   for (const r of s.roles) if (!(ROLE_KEYS as string[]).includes(r)) p.push(`"${r}" isn't a role in Selverity.`);
   if (d.filters.length > SCREEN_LIMITS.filters) p.push(`A screen can have at most ${SCREEN_LIMITS.filters} conditions.`);
-  if (d.columns.length > SCREEN_LIMITS.columns) p.push(`A screen can show at most ${SCREEN_LIMITS.columns} columns beside the deal.`);
+  if (d.columns.length > SCREEN_LIMITS.columns) p.push(`A screen can show at most ${SCREEN_LIMITS.columns} columns beside the name.`);
   if (new Set(d.columns).size !== d.columns.length) p.push("A column is listed twice.");
   for (const c of d.columns) if (!by.has(c)) p.push(`There's no field called "${c}" to show.`);
   for (const x of d.filters) {
@@ -133,7 +135,7 @@ export function screenProblems(s: Screen, fields: ScreenField[]): string[] {
     else if (typeof v !== "number" || !Number.isFinite(v) || (x.op === "within_days" && (v < 0 || v > 3650))) p.push(`"${f.label}" needs a number.`);
   }
   if (d.view === "board" && !d.groupBy) p.push("A board needs something to group by, such as stage or owner.");
-  if (d.groupBy) { const g = by.get(d.groupBy); if (!g || !canGroupBy(g)) p.push(`Deals can't be grouped by "${g?.label ?? d.groupBy}".`); }
+  if (d.groupBy) { const g = by.get(d.groupBy); if (!g || !canGroupBy(g)) p.push(`It can't be grouped by "${g?.label ?? d.groupBy}".`); }
   if (d.sort && !by.has(d.sort.field)) p.push(`There's no field called "${d.sort.field}" to sort by.`);
   if (d.ask && !ASKABLE.includes(d.ask)) p.push("That isn't a question Selverity can put to a buyer.");
   return p;
@@ -148,7 +150,7 @@ export function filterText(x: ScreenFilter, fields: ScreenField[]): string {
   if (!f) return `${x.field} (no longer there)`;
   const num = (v: unknown) => (f.type === "money" ? usd(Number(v)) : String(v));
   const labels = orList((Array.isArray(x.value) ? x.value : []).map((v) => f.options?.find((o) => o.key === v)?.label ?? v));
-  if (f.key === "mine") return x.value ? "The viewer's own deals" : "Other people's deals";
+  if (f.key === "mine") return x.value ? (f.label === "My own deals" ? "The viewer's own deals" : "The viewer's own") : "Other people's";
   switch (x.op) {
     case "is": return f.type === "choice" ? `${f.label}: ${labels}` : f.type === "boolean" ? `${f.label}: ${x.value ? "yes" : "no"}` : `${f.label} is ${x.value}`;
     case "is_not": return `${f.label}: not ${labels}`;
@@ -209,7 +211,7 @@ function holds(x: ScreenFilter, f: ScreenField, v: ScreenRecord["values"][string
 /** The deals a screen shows, in order, with its totals and groups. The definition must have passed screenProblems. */
 export function runScreen(def: ScreenDef, records: ScreenRecord[], fields: ScreenField[], today: string, fyStartMonth = 1): ScreenResult {
   const by = new Map(fields.map((f) => [f.key, f]));
-  const filters = def.filters.some((x) => x.field === "status") ? def.filters : [{ field: "status", op: "is" as const, value: ["open"] }, ...def.filters];
+  const filters = !isDealLike(def) || def.filters.some((x) => x.field === "status") ? def.filters : [{ field: "status", op: "is" as const, value: ["open"] }, ...def.filters];
   const hit = records.filter((r) => filters.every((x) => holds(x, by.get(x.field)!, r.values[x.field] ?? null, today, fyStartMonth)));
   const money = moneyField(def), sort = def.sort ?? { field: money, dir: "desc" as const }, sf = by.get(sort.field), sign = sort.dir === "asc" ? 1 : -1;
   // Choices sort in their own order (stages run left to right), everything else by value. Blanks go last either way.
@@ -233,7 +235,7 @@ export function runScreen(def: ScreenDef, records: ScreenRecord[], fields: Scree
       key, label: key === "" ? "Not set" : g.type === "boolean" ? (key === "true" ? "Yes" : "No") : g.options?.find((o) => o.key === key)?.label ?? key,
       count: rs.length, amount: amount(rs), confirmed: amount(sure(rs)), ids: rs.map((r) => r.id),
     }));
-    if (g.type !== "choice") groups.sort((a, b) => b.amount - a.amount);
+    if (g.type !== "choice") groups.sort((a, b) => b.amount - a.amount || b.count - a.count);
   }
   return { records: hit, count: hit.length, amount: amount(hit), confirmed: amount(sure(hit)), groups };
 }

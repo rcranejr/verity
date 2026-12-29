@@ -49,7 +49,7 @@ let screenCalls: string[] = [];
 function fakeScreen(content: string) {
   screenCalls.push(content);
   const field = screenCalls.length === 1 ? "win_chance" : "q.worth";
-  return say({ reply: "Here are the deals where value isn't confirmed.", screen: { name: "Value to confirm", roles: ["rep"], view: "list", filters: [{ field, op: "is_not", value: "verified" }], columns: ["name", "account", "amount", "q.worth"], groupBy: null, sort: { field: "amount", dir: "desc" }, ask: "worth" } });
+  return say({ reply: "Here are the deals where value isn't confirmed.", app: { name: "Value to confirm", roles: ["rep"], blocks: [{ kind: "records", of: "deals", view: "list", filters: [{ field, op: "is_not", value: "verified" }], columns: ["name", "account", "amount", "q.worth"], groupBy: null, sort: { field: "amount", dir: "desc" }, ask: "worth" }, { kind: "feature", feature: "forecast" }, { kind: "action", action: "log" }] } });
 }
 
 /** A stand-in for Claude in Ask: names a panel first, then answers from the facts, mixing in lines the check must drop. */
@@ -75,7 +75,7 @@ function fakeAsk(content: string) {
 
 const fakeModel = {
   messages: {
-    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("match what a seller offers") ? say(fakeFit) : req.system.includes("brief a salesperson on one company") ? say(fakeLearn) : req.system.includes("decide where to start at one company") ? say(fakeBets) : req.system.includes("one first conversation with one team") ? say(fakeApproach) : req.system.includes("send from their own mailbox") ? say(fakeEmail) : req.system.includes("then someone there talked") ? say(fakeReading) : req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("build screens for a sales team") ? fakeScreen(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
+    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("match what a seller offers") ? say(fakeFit) : req.system.includes("brief a salesperson on one company") ? say(fakeLearn) : req.system.includes("decide where to start at one company") ? say(fakeBets) : req.system.includes("one first conversation with one team") ? say(fakeApproach) : req.system.includes("send from their own mailbox") ? say(fakeEmail) : req.system.includes("then someone there talked") ? say(fakeReading) : req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("build apps for a sales team") ? fakeScreen(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
       content: [{ type: "text", text: JSON.stringify({
         recap: { subject: "Recap: business case", body: "Marcus, thanks for the time today.", nextSteps: [{ text: "Send the order form", owner: "rep1", due: null }] },
         crmUpdates: [
@@ -2414,7 +2414,7 @@ describe("an account's website", () => {
 describe("screens a company builds", () => {
   const req = async (who: keyof Seed["users"], method: "GET" | "POST", url: string, payload?: object) => app.inject({ method, url, headers: await as(who), ...(payload ? { payload } : {}) });
   const valueScreen = { name: "Value to confirm", roles: ["rep"], def: { view: "list", filters: [{ field: "q.worth", op: "is_not", value: ["verified"] }], columns: ["account", "amount", "q.worth"], groupBy: null, sort: { field: "amount", dir: "desc" }, ask: "worth" } };
-  const names = (r: { result: { records: { values: { name: string } }[] } }) => r.result.records.map((x) => x.values.name);
+  const names = (r: { results: { records: { values: { name: string } }[] }[] }) => r.results[0]!.records.map((x) => x.values.name);
   let id = "";
   // An earlier test switches rep3 off.
   beforeAll(async () => { expect((await app.inject({ method: "PATCH", url: `/admin/users/${s.users.rep3}`, headers: await as("admin"), payload: { active: true } })).statusCode).toBe(200); });
@@ -2431,7 +2431,7 @@ describe("screens a company builds", () => {
   it("are drawn by Claude from field names, checked, and sent back once to fix", async () => {
     screenCalls = [];
     const r = (await req("admin", "POST", "/screens/propose", { message: "Deals where value isn't confirmed" })).json();
-    expect(r).toMatchObject({ by: "claude", notice: null, screen: valueScreen });
+    expect(r).toMatchObject({ by: "claude", notice: null, screen: { name: "Value to confirm", roles: ["rep"], def: { blocks: [{ kind: "records", ...valueScreen.def }, { kind: "feature", feature: "forecast" }, { kind: "action", action: "log" }] } } });
     expect(screenCalls).toHaveLength(2);
     expect(screenCalls[1]).toContain("win_chance");
     expect(screenCalls.join()).not.toContain("Rep1 deal"); // Claude never gets the deals
@@ -2441,8 +2441,8 @@ describe("screens a company builds", () => {
     const real = gw.run; gw.run = async () => { throw new OutputError("no"); };
     try {
       const r = (await req("admin", "POST", "/screens/propose", { message: "Deals over $50k where the buyer hasn't confirmed value" })).json();
-      expect(r).toMatchObject({ by: "app", notice: expect.stringContaining("Claude couldn't answer"), screen: { def: { ask: "worth" } } });
-      expect((await req("admin", "POST", "/screens/preview", r.screen)).json()).toMatchObject({ problems: [], result: { count: expect.any(Number) } });
+      expect(r).toMatchObject({ by: "app", notice: expect.stringContaining("Claude couldn't answer"), screen: { def: { blocks: [{ ask: "worth" }] } } });
+      expect((await req("admin", "POST", "/screens/preview", r.screen)).json()).toMatchObject({ problems: [], results: [{ count: expect.any(Number) }] });
     } finally { gw.run = real; }
   });
 
@@ -2471,7 +2471,7 @@ describe("screens a company builds", () => {
   });
 
   it("let only the deal's owner ask its buyer, and show when they did", async () => {
-    const row = async (who: keyof Seed["users"]) => (await req(who, "GET", `/screens/${id}`)).json().result.records.find((r: { id: string }) => r.id === s.deals.rep3);
+    const row = async (who: keyof Seed["users"]) => (await req(who, "GET", `/screens/${id}`)).json().results[0].records.find((r: { id: string }) => r.id === s.deals.rep3);
     expect(await row("rep3")).toMatchObject({ canAsk: true, askedAt: null });
     expect(await row("admin")).toMatchObject({ canAsk: false });
     expect((await req("rep3", "POST", `/deals/${s.deals.rep3}/confirm`, { buyerName: "Lee", items: [{ questionKey: "worth", statement: "What is fixing this worth to you?", kind: "question" }] })).statusCode).toBe(201);
@@ -2492,11 +2492,11 @@ describe("screens a company builds", () => {
   it("stop and say so when a field they filter on is gone, and only lose a column when it isn't", async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL }); await db.connect();
     try {
-      await db.query("UPDATE custom_screens SET live_version = 2, def = jsonb_set(def, '{columns}', '[\"amount\", \"deal.gone\"]') WHERE id = $1", [id]);
-      expect((await req("rep3", "GET", `/screens/${id}`)).json()).toMatchObject({ problems: [], def: { columns: ["amount"] }, result: { count: 1 } });
-      await db.query("UPDATE custom_screens SET def = jsonb_set(def, '{filters}', '[{\"field\": \"deal.gone\", \"op\": \"is\", \"value\": \"x\"}]') WHERE id = $1", [id]);
+      await db.query("UPDATE custom_screens SET live_version = 2, def = jsonb_set(def, '{blocks,0,columns}', '[\"amount\", \"deal.gone\"]') WHERE id = $1", [id]);
+      expect((await req("rep3", "GET", `/screens/${id}`)).json()).toMatchObject({ problems: [], def: { blocks: [{ columns: ["amount"] }] }, results: [{ count: 1 }] });
+      await db.query("UPDATE custom_screens SET def = jsonb_set(def, '{blocks,0,filters}', '[{\"field\": \"deal.gone\", \"op\": \"is\", \"value\": \"x\"}]') WHERE id = $1", [id]);
       const r = (await req("rep3", "GET", `/screens/${id}`)).json();
-      expect([r.result, r.problems.length]).toEqual([null, 1]);
+      expect([r.results, r.problems.length]).toEqual([null, 1]);
     } finally { await db.end(); }
   });
 
@@ -2510,11 +2510,11 @@ describe("screens a company builds", () => {
       const proposal = (await req("rep3", "POST", `/deals/${deal}/proposal`)).json().id;
       const r = (await req("admin", "POST", "/screens/propose", { message: "Create a screen for all my proposals with summaries" })).json();
       // An admin owns no deals, so "my" can't mean an empty screen.
-      expect(r).toMatchObject({ reply: expect.stringContaining("so this shows all the proposals you can see"), screen: { def: { of: "proposals", filters: [] } } });
-      const quill = (who: typeof r) => who.result.records.find((x: { id: string }) => x.id === deal);
+      expect(r).toMatchObject({ reply: expect.stringContaining("so this shows all the proposals you can see"), screen: { def: { blocks: [{ of: "proposals", filters: [] }] } } });
+      const quill = (who: typeof r) => who.results[0].records.find((x: { id: string }) => x.id === deal);
       const p = (await req("admin", "POST", "/screens/preview", r.screen)).json();
-      expect(quill(p)).toMatchObject({ proposalId: proposal, values: { name: "Quill Freight", "p.status": "drafted", "p.annual": 90000 }, summary: [{ text: "Quill Freight wants to cut late deliveries.", said: true }, { text: "The goal: one view of every truck.", said: false }] });
-      expect(p.result.records.every((x: { proposalId: string | null }) => x.proposalId)).toBe(true); // deals without one aren't rows
+      expect(quill(p)).toMatchObject({ link: `/proposals/${proposal}`, values: { name: "Quill Freight", "p.status": "drafted", "p.annual": 90000 }, summary: [{ text: "Quill Freight wants to cut late deliveries.", said: true }, { text: "The goal: one view of every truck.", said: false }] });
+      expect(p.results[0].records.every((x: { hasProposal: boolean }) => x.hasProposal)).toBe(true); // deals without one aren't rows
       // With nothing yet about what the buyer wants, it says what's on offer, as a plain fact.
       await db.query("DELETE FROM account_plans WHERE account_id = $1", [acc]);
       expect(quill((await req("admin", "POST", "/screens/preview", r.screen)).json()).summary).toEqual([{ text: "$90K a year for annual subscription.", said: null, source: null }]);
@@ -2524,6 +2524,48 @@ describe("screens a company builds", () => {
       expect(quill((await req("rep2", "GET", `/screens/${pub}`)).json())).toBeUndefined();
       expect((await req("rep3", "POST", "/screens/propose", { message: "my proposals" })).statusCode).toBe(403);
     } finally { gw.run = real; await db.end(); }
+  });
+
+  it("can be made of every kind of record, each limited to what the viewer can see", async () => {
+    const build = (await req("admin", "GET", "/screens/build")).json(), blocks = build.sources.map((x: { key: string; columns: string[]; sort: object }) => ({ kind: "records", of: x.key, view: "list", filters: [], columns: x.columns, sort: x.sort }));
+    expect(blocks).toHaveLength(16);
+    for (let i = 0; i < blocks.length; i += 6) {
+      const r = await req("admin", "POST", "/screens/preview", { name: "All", roles: [], def: { blocks: blocks.slice(i, i + 6) } });
+      expect([r.statusCode, r.json().problems], r.body.slice(0, 300)).toEqual([200, []]);
+    }
+    const db = new pg.Client({ connectionString: ADMIN_URL }); await db.connect();
+    try {
+      const acc = (await db.query("INSERT INTO accounts (tenant_id, name, owner_id) VALUES ($1,'Harbor Foods',$2) RETURNING id", [s.tenantA, s.users.rep3])).rows[0].id;
+      await db.query("INSERT INTO account_signals (tenant_id, account_id, kind, headline, detail, suggested_opener, occurred_at, source) VALUES ($1,$2,'trigger','Harbor opens a plant','New plant','Congrats', now(), 'news')", [s.tenantA, acc]);
+      const id = (await req("admin", "POST", "/screens", { name: "Signals", roles: [], def: { blocks: [{ kind: "records", of: "signals", view: "list", filters: [], columns: ["account"], actions: ["outreach", "module"] }, { kind: "feature", feature: "team_forecast" }, { kind: "feature", feature: "forecast" }, { kind: "action", action: "log" }] }, baseVersion: 0, publish: true })).json().id;
+      const rep = (await req("rep3", "GET", `/screens/${id}`)).json(), lead = (await req("mgr2", "GET", `/screens/${id}`)).json();
+      expect(rep.results[0].records.map((x: { values: { name: string } }) => x.values.name)).toContain("Harbor opens a plant");
+      expect(rep.results[0].records[0]).toMatchObject({ accountId: expect.any(String), link: expect.stringMatching(/^\/accounts\//) });
+      // The same app has the team forecast for a leader, and doesn't for a rep.
+      expect(rep.def.blocks.map((b: { feature?: string; kind: string }) => b.feature ?? b.kind)).toEqual(["records", "forecast", "action"]);
+      expect(lead.def.blocks.map((b: { feature?: string; kind: string }) => b.feature ?? b.kind)).toContain("team_forecast");
+      expect(rep.def.blocks[0].actions).not.toContain("module");
+      const other = { authorization: `Bearer ${await token(`sso-${s.users.otherRep}`, `org_${s.tenantB}`)}` };
+      expect((await app.inject({ url: `/screens/${id}`, headers: other })).statusCode).toBe(404);
+      expect((await app.inject({ url: "/screens/choices/account", headers: other })).body).not.toContain("Harbor Foods");
+    } finally { await db.end(); }
+  });
+
+  it("open any action's own form, for the people it belongs to", async () => {
+    const open = (who: keyof Seed["users"], action: string, more: object = {}) => req(who, "POST", "/ask/open", { action, ...more });
+    const build = (await req("admin", "GET", "/screens/build")).json();
+    for (const a of build.actions as { key: string }[]) for (const who of ["admin", "rep3", "mgr2"] as const) {
+      const r = await open(who, a.key), j = r.json();
+      expect([200, 403], `${a.key} ${who} ${r.body.slice(0, 200)}`).toContain(r.statusCode);
+      if (r.statusCode === 200) expect(!!(j.panel || j.line || j.choose?.options.length), `${a.key} ${who} ${r.body.slice(0, 200)}`).toBe(true);
+    }
+    expect((await open("rep3", "log")).json().choose.options.map((o: { id: string }) => o.id)).toContain(s.deals.rep3);
+    expect((await open("rep3", "log", { dealId: s.deals.rep3 })).json()).toMatchObject({ panel: { panel: "log", id: s.deals.rep3, name: "Rep3 deal" } });
+    // Someone else's deal, a deal out of sight and an unknown action don't open.
+    expect((await open("admin", "log", { dealId: s.deals.rep3 })).json().line).toContain("Only the deal's owner");
+    expect((await open("rep2", "log", { dealId: s.deals.rep3 })).statusCode).toBe(404);
+    expect((await open("admin", "constructor")).statusCode).toBe(404);
+    expect((await open("rep3", "module")).statusCode).toBe(403);
   });
 
   it("are opened from Ask with the words carried over", async () => {

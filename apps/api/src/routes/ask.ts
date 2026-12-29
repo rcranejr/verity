@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { actionInWords, askActionsFor, askAction, askPanelsFor, asksToChange, pageInWords, replyInWords, whoMay, checkAskLines, checkFill, dayKey, DEFAULT_ASKS, fillFromWords, formInWords, isAskForm, matchPeople, effectiveFeatures, matchNamed, openGaps, panelsInWords, questionInWords, questionLabel,
+import { APP_ACTIONS, FORM_KEYS, appActionsFor, type AskActionDef, actionInWords, askActionsFor, askAction, askPanelsFor, asksToChange, pageInWords, replyInWords, whoMay, checkAskLines, checkFill, dayKey, DEFAULT_ASKS, fillFromWords, formInWords, isAskForm, matchPeople, effectiveFeatures, matchNamed, openGaps, panelsInWords, questionInWords, questionLabel,
   type ActionAccess, type AskActionKey, type AskFill, type AskLine, type AskPanelKey, type AskSource, type QuestionKey, type TruthQuestion } from "@verity/core";
 import { askV5, OutputError, type AiGateway, type AskOutput, type SourceRef } from "@verity/ai";
 import type { Db } from "@verity/db";
@@ -411,8 +411,8 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
       else {
         const page = formInWords(message) ? null : pageInWords(message, (to) => !PAGE_ROLES[to] || PAGE_ROLES[to]!.includes(world.me.role));
         if (page?.to === "/screens/build") {
-          if (!world.access.vibe) cant = "Building a screen needs Vibe access. An admin can give it to you on the Users page.";
-          else { go = { ...page, to: `/screens/build?ask=${encodeURIComponent(message)}` }; cant = "A screen is built where you can see it on your deals first. Your words are carried over, and nobody else sees it until it's published."; }
+          if (!world.access.vibe) cant = "Building an app needs Vibe access. An admin can give it to you on the Users page.";
+          else { go = { ...page, to: `/screens/build?ask=${encodeURIComponent(message)}` }; cant = "An app is built where you can see it first. Your words are carried over, and nobody else sees it until it's published."; }
         } else if (page?.to === "/vibe" && !world.access.vibe) cant = "Changing how Selverity works needs Vibe access. An admin can give it to you on the Users page.";
         else if (page) { go = page.to === "/vibe" ? { ...page, to: `/vibe?ask=${encodeURIComponent(message)}` } : page; cant = page.to === "/vibe" ? "That changes Selverity for your whole company, so it's worked out in Vibe. Your words are carried over, and nothing changes until it's published." : `That's done on the ${page.label} page.`; }
         else read = readPrompt(message, world, context, today);
@@ -490,6 +490,50 @@ export const askRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiG
     if (r.statusCode >= 400) return reply.code(r.statusCode).send({ error: body?.error ?? "That couldn't be saved", ...(body?.problems ? { problems: body.problems } : {}) });
     return { saved: made.saved(body), link: made.link(body) };
   });
+
+  /** Opens one form or change on its own, for a button in an app a customer built. Which ones a person may use is decided here, as in Ask. */
+  app.post("/ask/open", (req, reply) =>
+    inContext(req, async (db) => {
+      const b = z.object({ action: z.string().max(40), dealId: id, accountId: id, targetId: z.string().max(300).nullable().optional(), tz: z.string().max(60).optional() }).safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "That can't be opened" });
+      const { action } = b.data, at = now(), tz = validZone(b.data.tz), { me, access, actions } = await loadAccess(db, !!gateway);
+      const def = Object.hasOwn(APP_ACTIONS, action) ? APP_ACTIONS[action] : undefined;
+      if (!def) return reply.code(404).send({ error: "Selverity doesn't have that action" });
+      if (!appActionsFor(access).includes(action)) return reply.code(403).send({ error: whoMay(def as AskActionDef, access) });
+      const form = FORM_KEYS.includes(action), blank = { headline: "", fill: null, change: null };
+      const deal = b.data.dealId ? (await db.query<{ id: string; name: string; account_id: string | null; mine: boolean; is_closed: boolean; owner: string }>("SELECT d.id, d.name, d.account_id, d.owner_id = app_user_id() AS mine, d.is_closed, u.name AS owner FROM deals d JOIN users u ON u.id = d.owner_id WHERE d.id = $1", [b.data.dealId])).rows[0] : undefined;
+      const accountId = b.data.accountId ?? deal?.account_id ?? null;
+      const account = accountId ? (await db.query<{ id: string; name: string }>("SELECT id, name FROM accounts WHERE id = $1", [accountId])).rows[0] : undefined;
+      if ((b.data.dealId && !deal) || (b.data.accountId && !account)) return reply.code(404).send({ error: "That isn't there any more, or you can't see it" });
+      if (action === "forecast_call") {
+        const { quarter, checkpoint } = await currentForecast(db, at);
+        const sent = (await db.query("SELECT 1 FROM forecast_submissions WHERE user_id = app_user_id() AND scope = 'self' AND fiscal_year = $1 AND fiscal_quarter = $2 AND checkpoint_week = $3", [quarter.fiscalYear, quarter.quarter, checkpoint])).rowCount;
+        if (sent) return { line: "Your call for this checkpoint is already in and locked." };
+        return { panel: { panel: action, id: null, name: null, label: def.label, ...blank } };
+      }
+      // Something has to say which deal or account it's about.
+      if (def.needs === "deal" && !deal) {
+        const mine = (await db.query<{ id: string; label: string }>(`SELECT id, name AS label FROM deals WHERE NOT is_closed ${form ? "AND owner_id = app_user_id()" : ""} ORDER BY amount DESC LIMIT 300`)).rows;
+        return mine.length ? { choose: { kind: "deal", options: mine } } : { line: form ? "You don't have an open deal of your own to do this on." : "There are no open deals to choose from." };
+      }
+      if (def.needs === "account" && !account) {
+        const all = (await db.query<{ id: string; label: string }>("SELECT id, name AS label FROM accounts ORDER BY name LIMIT 500")).rows;
+        return all.length ? { choose: { kind: "account", options: all } } : { line: "There are no accounts to choose from." };
+      }
+      if (form) {
+        if (deal!.is_closed) return { line: `${deal!.name} is closed, so it can't be changed here.` };
+        if (!deal!.mine) return { line: `Only the deal's owner, ${deal!.owner}, can do that.` };
+        return { panel: { panel: action, id: deal!.id, name: deal!.name, label: def.label, ...blank } };
+      }
+      if (!actions.includes(action as AskActionKey)) return reply.code(403).send({ error: whoMay(def as AskActionDef, access) });
+      const scope: Scope = { dealId: deal?.id ?? null, accountId: account?.id ?? null, named: !!(deal ?? account), name: deal?.name ?? account?.name ?? null };
+      const c = await prepareChange({ db, userId: req.ctx.userId, role: me.role, at, tz, scope }, action as AskActionKey, "", dayKey(at, tz));
+      if ("line" in c) return c;
+      // The row's own record, when that's what the action works on.
+      const own = c.change.targets.some((t) => t.id === b.data.targetId) ? [b.data.targetId!] : c.change.targets.length === 1 ? [c.change.targets[0]!.id] : c.change.chosen;
+      return { panel: { panel: "change", id: action, name: def.label, label: def.label, ...blank, change: { ...c.change, chosen: own } } };
+    }),
+  );
 
   /** Prompts to start from, made from the person's own records. */
   app.get("/ask/starters", (req) =>

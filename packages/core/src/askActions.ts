@@ -183,7 +183,7 @@ export const ASK_ACTIONS = define({
   user_edit: { label: "Change a person's access", about: "change a colleague's role, manager, sign-in or Vibe access", roles: ["admin"], apart: true, words: /^(give|grant|remove|take|change|set|make|turn|deactivate|reactivate|update)\b.*\b(access|role|manager|user|account executive|rep|admin|csm|se|vp|cro|revops)\b|^(deactivate|reactivate)\b/i, pick: "Person", none: "people", button: "Save the person",
     fields: [pickOne("role", "Role", ROLE_OPTIONS), pickOne("managerId", "Manager", [], opt), pickOne("active", "Can sign in", [["no", "No", /\bdeactivate\b/i], ["yes", "Yes", /\breactivate\b/i]]), pickOne("vibeAccess", "Vibe access", [["no", "No", /^(remove|take|turn off)\b.*\bvibe\b/i], ["yes", "Yes", /^(give|grant|turn on)\b.*\bvibe\b/i]])],
     note: "Vibe access lets someone change how Selverity works for your whole company." },
-  user_add: { label: "Add a person", about: "add a colleague to Selverity", roles: ["admin"], apart: true, words: /^(add|invite|create)\b.*(\b(user|colleague|teammate)\b|@)/i, button: "Add the person",
+  user_add: { label: "Add a user", about: "add a colleague to Selverity", roles: ["admin"], apart: true, words: /^(add|invite|create)\b.*(\b(user|colleague|teammate)\b|@)/i, button: "Add the person",
     fields: [text("name", "Name", /\b(?:[Aa]dd|[Ii]nvite|user|colleague|teammate)\s+([A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)+)/), text("email", "Email", /([\w.+-]+@[\w-]+\.[\w.-]+)/), pickOne("role", "Role", ROLE_OPTIONS), pickOne("managerId", "Manager", [], opt)] },
   module: { label: "Turn a methodology on or off", about: "turn a sales methodology on or off for the company", roles: ["admin"], apart: true, words: new RegExp(`^(turn|switch|enable|disable|activate)\\b.*\\b(methodolog\\w+|module|${MODULES.map((m) => m.name).filter((n) => !n.startsWith("Selverity")).join("|")})\\b`, "i"), pick: "Methodology", none: "methodologies to change", button: "Save it",
     fields: [pickOne("enabled", "On or off", [["no", "Off", /\b(off|disable)\b/i], ["yes", "On", /\b(on|enable|activate)\b/i]]), text("licenseRef", "License reference, if it needs one", /\blicen[cs]e\s*:?\s+(\S+)/i, opt)] },
@@ -221,7 +221,7 @@ export function actionInWords(prompt: string, allowed: AskActionKey[]): AskActio
 }
 
 const GO: [string, string, RegExp][] = [
-  ["/screens/build", "Build a screen", /^(?:build|make|create|add|draft)\b.*\b(screens?|boards?|dashboards?)\b/i],
+  ["/screens/build", "Build an app", /^(?:build|make|create|add|draft)\b.*\b(apps?|screens?|boards?|dashboards?)\b/i],
   ["/vibe", "Vibe", /\b(gates?|custom fields?|fields?|buyer journey|stage map|vibe)\b/i],
   ["/settings/capture", "Capture", /\b(gmail|google|outlook|microsoft|calendar|zoom|recorder|capture|mailbox)\b/i],
   ["/admin/integrations", "CRM connection", /\b(hubspot|salesforce|crm|sync|integrations?)\b/i],
