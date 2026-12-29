@@ -110,3 +110,24 @@ export function buyerNow({ path, people }: { path: PathState; people: BuyerPerso
   const who = whoToAsk(people, def.proof[0] ?? null);
   return { step: at.key, question: at.question, help: at.help, changed: at.status === "at_risk", who: who && { name: who.name, title: who.title }, matters: who?.matters ? { text: who.matters.text, confirmed: who.matters.confirmed } : null };
 }
+
+// ------------------------------------------------------------------------------------------------ the two sides
+
+/** Which side of the deals a person is looking from: our stages and calls, or the buyer's questions. */
+export type Side = "ours" | "buyer";
+export interface OurSide { /** The rep's forecast call. */ call: string | null; stage: string; /** Open sales stages, in order. */ stages: { key: string; label: string }[]; closeLabel?: string | null }
+/** Where our side is further along than the buyer: what we say, and the question they may still be on. */
+export interface SidesApart { ours: string; question: string; line: string }
+
+const EARLY: BuyerStepKey[] = ["worth_fixing", "matters", "works_here"];
+/**
+ * Our side against the buyer's. We're ahead when we call Commit before they're down to how to start, or when we're in a late
+ * stage or Best case while they're still working out the basics. Null when the two sides fit.
+ */
+export function sidesApart(us: OurSide, buyer: Pick<BuyerNow, "step" | "question" | "changed"> | null): SidesApart | null {
+  if (!buyer || buyer.step === "paid_off") return null;
+  const at = us.stages.findIndex((s) => s.key === us.stage), late = at >= 0 && at >= us.stages.length - (us.stages.length >= 4 ? 2 : 1);
+  const early = EARLY.includes(buyer.step), by = us.closeLabel ? ` for ${us.closeLabel}` : "";
+  const ours = us.call === "commit" && (buyer.step !== "start" || buyer.changed) ? `We say Commit${by}` : late && early ? `We\u2019re at ${us.stages[at]!.label}` : us.call === "best_case" && early ? `We say Best case${by}` : null;
+  return ours ? { ours, question: buyer.question, line: `${ours}. They may ${buyer.changed ? "be back to" : "still be"} asking \u201c${buyer.question}\u201d` } : null;
+}

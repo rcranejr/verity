@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { buyerStepFor, whoToAsk, questionLabel, buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { buyerNow, sidesApart, buyerStepFor, whoToAsk, questionLabel, buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
 import { runwayFor, verifiedDays } from "../momentum.js";
 import type pg from "pg";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
@@ -11,7 +11,7 @@ import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { currentForecast, forecastContext } from "./forecast.js";
 import { stopsForDeals } from "../stopping.js";
 import { openClaims } from "./confirm.js";
-import { pathsForDeals } from "../buyerPath.js";
+import { closeLabelOf, openStages, pathsForDeals } from "../buyerPath.js";
 
 const MEETING_MINUTES = 45;
 const kfmt = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
@@ -202,12 +202,18 @@ export async function todayFor(db: Db, userId: string, at: Date, tz: string) {
     return { name: who?.name ?? null, question: step?.question ?? null, changed: !!step && truth.get(a.dealId!)!.questions.find((q) => q.key === a.questionKey)?.status === "at_risk",
       matters: who?.matters?.text ?? null, mattersConfirmed: who?.matters?.confirmed ?? false };
   };
+  const stages = await openStages(db);
+  /** Where our call or stage is ahead of this buyer. */
+  const apartOf = (id: string | null) => {
+    const p = id ? paths.get(id) : undefined, d = open.find((x) => x.id === id), c = id ? meta.get(id)?.close_date : null;
+    return p && d ? sidesApart({ call: d.repCategory ?? null, stage: d.stage, stages, closeLabel: closeLabelOf(c ? new Date(c).toISOString().slice(0, 10) : null) }, buyerNow(p)) : null;
+  };
   const nextUp = withDone.find((a) => !a.done);
   const evidenceBacked = Math.max(f.evidence.commit - ctx.closedWon, 0);
 
   return {
     name: me.name, dateLabel: day.label, timeZone: tz,
-    actions: buyerMoves.map((a) => ({ ...a, buyer: buyerOf(a) })), alsoToday: withDone.filter((a) => a.kind === "submit_forecast" || a.kind === "plan").slice(0, 4),
+    actions: buyerMoves.map((a) => ({ ...a, buyer: buyerOf(a), apart: apartOf(a.dealId) })), alsoToday: withDone.filter((a) => a.kind === "submit_forecast" || a.kind === "plan").slice(0, 4),
     meetings: withGoals,
     momentum: {
       dial: { quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked, toGo: ctx.quota === null ? null : Math.max(ctx.quota - ctx.closedWon - evidenceBacked, 0) },

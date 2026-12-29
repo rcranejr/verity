@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { MODULES, QUESTION_KEYS, dealTurtle, stageGapText, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type StageConfig } from "@verity/core";
+import { buyerNow, sidesApart, MODULES, QUESTION_KEYS, dealTurtle, stageGapText, computeVelocity, crmCategory, evidenceCategory, isEnabled, planSignals, scoreModule, type PlanInput, type StageConfig } from "@verity/core";
 import { loadModuleSettings } from "./modules.js";
 import { loadPlan } from "./accounts.js";
 import { audit } from "@verity/db";
@@ -10,7 +10,7 @@ import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney } from "../ontology.js";
 import { stopsForDeals } from "../stopping.js";
 import { intentForDeals } from "../intent.js";
-import { pathsForDeals } from "../buyerPath.js";
+import { closeLabelOf, openStages, pathsForDeals } from "../buyerPath.js";
 import { checkGates, loadDealRdf } from "../shacl.js";
 
 /** The deal as RDF data with its provenance. */
@@ -117,7 +117,12 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       const stop = deal.is_closed || deal.let_go_at ? null : (await stopsForDeals(db, [deal.id], at, new Map([[deal.id, intent]]))).get(deal.id) ?? null;
       const { path, people } = (await pathsForDeals(db, [{ id: deal.id, accountId: deal.account_id, isClosed: deal.is_closed, isWon: deal.is_won,
         statuses: Object.fromEntries(truth.questions.map((q) => [q.key, q.status])) }])).get(deal.id)!;
-      return { intent, stop, path, people, deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
+      // Our side: the sales stages and how long it's been in this one, and where we're ahead of the buyer.
+      const ourStages = await openStages(db);
+      const ours = { stages: ourStages, daysInStage: entered && !deal.is_closed ? Math.max(0, Math.floor((at.getTime() - new Date(entered).getTime()) / 86_400_000)) : null };
+      const close = (await db.query<{ d: string | null }>("SELECT close_date::text AS d FROM deals WHERE id = $1", [deal.id])).rows[0]!.d;
+      const apart = deal.is_closed ? null : sidesApart({ call: deal.rep_category, stage: deal.stage, stages: ourStages, closeLabel: closeLabelOf(close) }, buyerNow({ path, people }));
+      return { intent, stop, path, people, ours, apart, deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
     }),
   );
 

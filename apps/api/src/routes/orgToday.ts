@@ -1,10 +1,11 @@
 import { COMPANY_ROLES, LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
-import { BUYER_PATH, buyerStepFor, openGaps, currentGate, evidenceCategory, gateWithRole, fiscalQuarterOf, quarterBounds, type FiscalQuarter, type GateDef, type QuestionKey } from "@verity/core";
+import { BUYER_PATH, buyerNow, sidesApart, type BuyerNow, currentGate, evidenceCategory, gateWithRole, fiscalQuarterOf, quarterBounds, type FiscalQuarter, type GateDef } from "@verity/core";
 import { loadOntology } from "../ontology.js";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
+import { closeLabelOf, openStages, pathsForDeals } from "../buyerPath.js";
 import { runwayFor } from "../momentum.js";
 
 const DAY = 86_400_000;
@@ -17,8 +18,8 @@ export type Person = { id: string; name: string; role: string; manager_id: strin
 
 /** The deals of a set of people in one quarter, each with its truth, its evidence forecast and the buyer gate it's working on. */
 export async function dealsFor(db: Db, ids: string[], q: FiscalQuarter, at: Date, journey: GateDef[]) {
-  const rows = (await db.query<{ id: string; name: string; owner_id: string; amount: string; stage: string; is_closed: boolean; is_won: boolean; rep_category: string | null; close_date: string | null; entered: Date | null; buyer: boolean; sent: boolean }>(
-    `SELECT d.id, d.name, d.owner_id, d.amount, d.stage, d.is_closed, d.is_won, d.rep_category, d.close_date::text AS close_date,
+  const rows = (await db.query<{ id: string; name: string; owner_id: string; account_id: string | null; amount: string; stage: string; is_closed: boolean; is_won: boolean; rep_category: string | null; close_date: string | null; entered: Date | null; buyer: boolean; sent: boolean }>(
+    `SELECT d.id, d.name, d.owner_id, d.account_id, d.amount, d.stage, d.is_closed, d.is_won, d.rep_category, d.close_date::text AS close_date,
        (SELECT max(h.entered_at) FROM deal_stage_history h WHERE h.deal_id = d.id) AS entered,
        EXISTS (SELECT 1 FROM evidence e WHERE e.deal_id = d.id AND e.source_type <> 'rep_entry') AS buyer,
        EXISTS (SELECT 1 FROM proposals p JOIN proposal_versions v ON v.proposal_id = p.id JOIN proposal_recipients r ON r.version_id = v.id WHERE p.deal_id = d.id) AS sent
@@ -29,7 +30,7 @@ export async function dealsFor(db: Db, ids: string[], q: FiscalQuarter, at: Date
     const statuses = Object.fromEntries(t.questions.map((x) => [x.key, x.status]));
     const amount = Number(r.amount);
     const ev = r.is_closed ? (r.is_won ? "won" : "lost") : evidenceCategory({ id: r.id, amount, stage: r.stage, isClosed: false, isWon: false, truthScore: t.score, closePlanVerified: statuses.process === "verified" });
-    return { id: r.id, name: r.name, ownerId: r.owner_id, amount, isClosed: r.is_closed, isWon: r.is_won, call: r.rep_category ?? "pipeline", evidence: ev, truth: t.score, statuses,
+    return { id: r.id, name: r.name, ownerId: r.owner_id, accountId: r.account_id, stage: r.stage, amount, isClosed: r.is_closed, isWon: r.is_won, call: r.rep_category ?? "pipeline", evidence: ev, truth: t.score, statuses,
       gate: currentGate({ statuses, buyerEvidence: r.buyer, proposalSent: r.sent, isWon: r.is_won }, journey),
       daysInStage: r.entered ? Math.floor((at.getTime() - new Date(r.entered).getTime()) / DAY) : null, closeDate: r.close_date };
   });
@@ -57,17 +58,29 @@ function gates(deals: Deal[], journey: GateDef[]) {
   });
 }
 
-/** Where open deals sit, by the question the buyer is asking themselves. */
-function buyerSteps(deals: Deal[]) {
-  const open = deals.filter((d) => !d.isClosed).map((d) => {
-    const gap = openGaps(Object.entries(d.statuses).map(([key, status]) => ({ key: key as QuestionKey, status }))).find((g) => buyerStepFor(g.key));
-    return { ...d, at: gap ? buyerStepFor(gap.key)!.key : "start" };
-  });
-  return BUYER_PATH.filter((s) => s.proof.length).map((s, i) => {
-    const at = open.filter((d) => d.at === s.key), days = at.map((d) => d.daysInStage).filter((x): x is number => x !== null).sort((a, b) => a - b);
-    return { gate: i + 1, name: s.question, count: at.length, amount: at.reduce((a, d) => a + d.amount, 0), medianDays: days.length ? days[Math.floor(days.length / 2)]! : null,
+type Placed = Deal & { buyer: BuyerNow };
+/** Open deals grouped in order, each group with its money and how long deals have been in their stage. */
+function grouped(deals: Placed[], groups: { name: string; has: (d: Placed) => boolean }[]) {
+  return groups.map(({ name, has }, i) => {
+    const at = deals.filter(has), days = at.map((d) => d.daysInStage).filter((x): x is number => x !== null).sort((a, b) => a - b);
+    return { gate: i + 1, name, count: at.length, amount: at.reduce((a, d) => a + d.amount, 0), medianDays: days.length ? days[Math.floor(days.length / 2)]! : null,
       deals: [...at].sort((a, b) => b.amount - a.amount).slice(0, 12).map((d) => ({ id: d.id, name: d.name, amount: d.amount })) };
   });
+}
+
+/** The same open deals from both sides: by our sales stage, by the question the buyer is on, and where the two don't fit. */
+async function bothSides(db: Db, all: Deal[]) {
+  const open = all.filter((d) => !d.isClosed), stages = await openStages(db);
+  const paths = await pathsForDeals(db, open.map((d) => ({ id: d.id, accountId: d.accountId, statuses: d.statuses, isClosed: false, isWon: false })));
+  const deals: Placed[] = open.map((d) => ({ ...d, buyer: buyerNow(paths.get(d.id)!)! }));
+  const apart = deals.flatMap((d) => { const x = sidesApart({ call: d.call, stage: d.stage, stages, closeLabel: closeLabelOf(d.closeDate) }, d.buyer); return x ? [{ id: d.id, name: d.name, amount: d.amount, line: x.line }] : []; })
+    .sort((a, b) => b.amount - a.amount);
+  return {
+    stageSteps: grouped(deals, [...stages.map((s) => ({ name: s.label, has: (d: Placed) => d.stage === s.key })),
+      ...(deals.some((d) => !stages.some((s) => s.key === d.stage)) ? [{ name: "Another stage", has: (d: Placed) => !stages.some((s) => s.key === d.stage) }] : [])]),
+    buyerSteps: grouped(deals, BUYER_PATH.filter((s) => s.proof.length || deals.some((d) => d.buyer.step === s.key)).map((s) => ({ name: s.question, has: (d) => d.buyer.step === s.key }))),
+    apart: { count: apart.length, amount: apart.reduce((a, d) => a + d.amount, 0), deals: apart.slice(0, 3) },
+  };
 }
 
 /** Coaching moments: where a manager's question moves the most money, each with the question to ask. Never about the leader's own deals. */
@@ -176,7 +189,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         quarter: { label: `Q${q.quarter} FY${String(q.fiscalYear).slice(-2)}`, daysLeft, start: q.start, end: q.end },
         headline: n.call || n.backed ? `The ${company ? "company\u2019s" : "team\u2019s"} call is ${money(n.call)}. The evidence backs ${money(n.backed)}.` : `No deals close in this quarter yet.`,
         number: { quota, ...n, gap: n.call - n.backed },
-        buyerSteps: buyerSteps(deals), gates: g, pattern: worst && worst.count ? { gate: worst.name, count: worst.count, amount: worst.amount } : null,
+        ...(await bothSides(db, deals)), gates: g, pattern: worst && worst.count ? { gate: worst.name, count: worst.count, amount: worst.amount } : null,
         coach, reps, others, approvals,
         beyond: { seOpen, renewalsArr: Number(renewals.arr ?? 0), renewalsN: Number(renewals.n), expansionHanded: handed },
         teams, biggest,
