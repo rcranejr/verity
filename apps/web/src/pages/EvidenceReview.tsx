@@ -21,7 +21,7 @@ const OUTCOMES: [Outcome, string][] = [["holds", "Evidence holds"], ["coach", "C
 const outcomeLabel = (o: Outcome) => OUTCOMES.find((x) => x[0] === o)![1];
 const first = (n: string) => n.split(" ")[0];
 
-/** Manager Hub v1: the weekly evidence review. */
+/** The weekly evidence review. It opens inside the Coaching page. */
 export function EvidenceReview() {
   const [which, setWhich] = useState<"this" | "last">("this");
   const q = useQuery({ queryKey: ["review", which], queryFn: () => api<Week>(`/review/week?week=${which}`) });
@@ -33,8 +33,8 @@ export function EvidenceReview() {
     <>
       <div className="page-head">
         <div>
-          <div className="crumb">Manager Hub · week of {new Date(`${d.week.start}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
-          <h1>Weekly evidence review</h1>
+          <div className="crumb">Week of {new Date(`${d.week.start}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+          
           <div className="note" style={{ maxWidth: 640 }}>What buyers confirmed and contradicted, and the deals where the evidence and the call don&rsquo;t match yet. Twenty minutes, once a week.</div>
         </div>
         <div className="seg" role="tablist" aria-label="Week">

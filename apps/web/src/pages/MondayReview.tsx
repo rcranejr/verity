@@ -2,17 +2,19 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { promiseTally } from "@verity/core";
-import { api, moneyK, type ConfirmedHome, type TeamPaceData } from "../api";
-import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
+import { api, moneyK, type ConfirmedHome, type Me, type TeamPaceData } from "../api";
+import { CallTop, useForecastOpen } from "../components/CallTop";
+import { ForecastTabs } from "../components/ForecastTabs";
 import { TeamStops } from "../components/Stops";
 import { PromiseForm, PromiseRow, today, type Promised } from "../components/Promises";
 import { Skeleton } from "../components/ui";
 
-type Week = { week: { start: string }; reps: { id: string; name: string; confirmed: number; toReview: number }[]; list: { dealId: string; name: string; rep: string; amount: number; reasons: { text: string; ask: string }[] }[] };
+type Week = { week: { start: string }; reps: { id: string; name: string; confirmed: number; toReview: number }[]; list: { dealId: string; name: string; rep: string; amount: number; reasons: { kind: string; text: string; ask: string }[] }[] };
 const first = (n: string) => n.split(" ")[0]!;
 
 /** The one meeting: the number, last week's promises, then one deal and one promise per person. Fifteen minutes. */
-export function MondayReview({ meId }: { meId: string }) {
+export function MondayReview({ me }: { me: Me }) {
+  const meId = me.id, open = useForecastOpen("team");
   const week = useQuery({ queryKey: ["review", "this"], queryFn: () => api<Week>("/review/week?week=this") });
   const conf = useQuery({ queryKey: ["confirmed-revenue", "team"], queryFn: () => api<ConfirmedHome>("/home/confirmed?scope=team") });
   const promises = useQuery({ queryKey: ["promises", "team"], queryFn: () => api<Promised[]>("/promises/team") });
@@ -32,15 +34,13 @@ export function MondayReview({ meId }: { meId: string }) {
 
   return (
     <>
-      <div className="page-head"><div>
-        <div className="crumb">Week of {new Date(`${monday}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric" })} · 15 minutes</div>
-        <h1>Monday review</h1>
-      </div><div className={`pill ${set.length === reps.length && reps.length ? "verified" : "commit"}`}>{set.length} of {reps.length} have a promise this week</div></div>
+      <div className="callhead"><div>
+        <div className="note">Week of {new Date(`${monday}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric" })} · 15 minutes</div>
+        <h1 className="what">Monday review</h1>
+      </div>{me.role !== "cco" && <ForecastTabs />}</div>
 
       <h2 className="stephead"><span>1</span> The number <em>2 minutes</em></h2>
-      <ConfirmedRevenue scope="team">
-        {conf.data && conf.data.moved.length > 0 && <div style={{ fontSize: 14, color: "#cbd5e1" }}>Since Monday: {conf.data.moved.map((m) => `${m.name} ${m.up ? "joined" : "dropped out"} (${moneyK(m.amount)})`).join(", ")}.</div>}
-      </ConfirmedRevenue>
+      <CallTop scope="team" />
 
       <TeamStops />
 
@@ -54,13 +54,14 @@ export function MondayReview({ meId }: { meId: string }) {
       </section>
 
       <h2 className="stephead"><span>3</span> Rep check-ins <em>10 minutes</em></h2>
-      <div className="note">Ask about one deal, then agree one next step. You&rsquo;ll check it here next Monday.</div>
+      <div className="note">Ask about one deal, then agree one next step. You&rsquo;ll check it here next Monday. {set.length} of {reps.length} have a promise this week.</div>
       <div className="monday">
         {reps.map((r) => {
           const deals = list.filter((x) => x.rep === r.name), at = (skipped[r.id] ?? 0) % Math.max(deals.length, 1), d = deals[at];
           // Nothing out of line: talk about the deal closest to counting.
           const near = conf.data?.next.find((n) => n.owner === r.name);
-          const about = d ? { id: d.dealId, name: d.name, amount: d.amount, why: `${d.reasons[0]!.text}.`.replace(/([.”])\.$/, "$1"), ask: d.reasons[0]!.ask } : near ? { id: near.id, name: near.name, amount: near.amount, why: `The buyer still has to confirm ${near.needs}.`, ask: `How will you hear ${near.needs} from the buyer this week?` } : null;
+          const about = d ? { id: d.dealId, name: d.name, amount: d.amount, why: `${d.reasons[0]!.text}.`.replace(/([.”])\.$/, "$1"), ask: d.reasons[0]!.ask, said: d.reasons[0]!.kind === "contradiction" } : near ? { id: near.id, name: near.name, amount: near.amount, why: `The buyer still has to confirm ${near.needs}.`, ask: `How will you hear ${near.needs} from the buyer this week?`, said: false } : null;
+          const buyer = open.data && [...open.data.ourWord, ...open.data.uncalled, ...open.data.could].find((x) => x.id === about?.id);
           const mine = fresh.filter((p) => p.ownerId === r.id || p.withId === r.id), p = pace.data?.reps.find((x) => x.id === r.id);
           return (
             <section key={r.id} className="card" aria-label={r.name}>
@@ -72,12 +73,13 @@ export function MondayReview({ meId }: { meId: string }) {
                 <div className="tile" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <div><Link to={`/deals/${about.id}`} style={{ fontWeight: 600 }}>{about.name}</Link> <span className="note">{moneyK(about.amount)}</span></div>
                   <div style={{ fontSize: 14 }}>{about.why}</div>
-                  <div style={{ fontSize: 15, fontWeight: 600 }}>Ask {first(r.name)}: {about.ask}</div>
+                  {buyer && <div style={{ fontSize: 14 }}>The buyer may {buyer.changed ? "be back to" : "still be"} asking <b>{buyer.question}</b></div>}
+                  <div style={{ fontSize: 15, fontWeight: 600 }}>Ask {first(r.name)}: {buyer && !about.said ? buyer.ask : about.ask}</div>
                   {deals.length > 1 && <button className="btn link" onClick={() => setSkipped((s) => ({ ...s, [r.id]: at + 1 }))}>Talk about another deal ({at + 1} of {deals.length})</button>}
                 </div>
               ) : <div className="note">No open deal needs a talk. Ask what would help most this week.</div>}
               {mine.map((x) => <PromiseRow key={x.id} p={x} showDeal />)}
-              {!mine.some((x) => x.ownerId === r.id) && <PromiseForm key={about?.id ?? "none"} fixed={{ ownerId: r.id, dealId: about?.id ?? null }} label={`${first(r.name)} will`} placeholder="e.g. Get Priya to confirm who signs" />}
+              {!mine.some((x) => x.ownerId === r.id) && <PromiseForm key={`${about?.id ?? "none"}${buyer ? buyer.question : ""}`} suggest={buyer && !about?.said ? buyer.task : ""} fixed={{ ownerId: r.id, dealId: about?.id ?? null }} label={`${first(r.name)} will`} placeholder="e.g. Get Priya to confirm who signs" />}
               {!mine.some((x) => x.ownerId === meId) && <details><summary className="note" style={{ cursor: "pointer" }}>Promise {first(r.name)} something back</summary><div style={{ marginTop: 8 }}><PromiseForm fixed={{ withId: r.id, dealId: about?.id ?? null }} label="I will" placeholder="e.g. Call their CFO with you" /></div></details>}
             </section>
           );
@@ -85,7 +87,7 @@ export function MondayReview({ meId }: { meId: string }) {
         {reps.length === 0 && <div className="card empty">Nobody reports to you yet.</div>}
       </div>
 
-      <div className="note">Need more detail? <Link to="/coaching">Every deal to review</Link>, <Link to="/team-pace">next quarter&rsquo;s pace</Link>, <Link to="/team-forecast">the team forecast</Link> or <Link to="/forecast-check">the forecast check</Link>.</div>
+      <div className="note">Need more detail? <Link to="/coaching?review=1">Every deal to review</Link>, <Link to="/team-pace">next quarter&rsquo;s pace</Link>, <Link to="/team-forecast">the team forecast</Link> or <Link to="/forecast-check">the forecast check</Link>.</div>
     </>
   );
 }

@@ -40,7 +40,7 @@ const SETTINGS: Item[] = [
 ];
 const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Customer success", vp: "VP", cro: "Chief Revenue Officer", cco: "Chief Customer Officer", revops: "RevOps" };
 /** Screens that belong to one of the three, so the menu shows where you are. */
-const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/accounts": /^\/deals/, "/forecast": /^\/(team-)?forecast/ };
+const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/accounts": /^\/deals/, "/forecast": /^\/((team-)?forecast|coaching|team-pace)/ };
 
 /** The screens that can be seen from our side or the buyer's. An app a customer built can hold any of them. */
 const TWO_SIDED = /^\/(today(\/mine)?|deals(\/[0-9a-f-]{36}(\/call)?)?|meetings\/[0-9a-f-]{36}|accounts(\/[0-9a-f-]{36})?|screens\/[0-9a-f-]{36})\/?$/;

@@ -926,6 +926,29 @@ describe("account cockpit, mutual plan, SE Workbench and customers", () => {
     await admin.end();
   });
 
+  it("the forecast opens on the call and what buyers back, and coaching counts the buyer's own answers", async () => {
+    const mgr = await as("mgr1"), rep = await as("rep1"), get = async (url: string, headers: Record<string, string>) => app.inject({ url, headers });
+    const t = (await get("/forecast/open?scope=team", mgr)).json(), n = (await get("/home/org", mgr)).json().number;
+    expect([t.call, t.backed, t.won, t.quota]).toEqual([n.call, n.backed, n.won, n.quota]);                                   // the same figures as Today
+    const mine = (await get("/forecast/open", rep)).json();
+    expect(mine.scope).toBe("mine");
+    expect([...mine.ourWord, ...mine.uncalled, ...mine.could].every((d: { mine: boolean }) => d.mine)).toBe(true);
+    expect((await get("/forecast/open?scope=team", rep)).statusCode).toBe(403);
+    expect((await get(`/forecast/open?scope=team&managerId=${s.users.mgr2}`, mgr)).statusCode).toBe(404);                      // not on this manager's team
+    expect((await get("/coaching/grid", rep)).statusCode).toBe(403);
+
+    const grid = async () => (await get("/coaching/grid", mgr)).json().reps;
+    const r = (await grid()).find((x: { id: string }) => x.id === s.users.rep1);
+    expect((await grid()).some((x: { id: string }) => x.id === s.users.rep3)).toBe(false);
+    expect(r.cells).toHaveLength(6);
+    expect(r.cells.every((c: { answered: number; of: number }) => c.answered <= c.of && c.of <= r.deals)).toBe(true);
+    expect(r.one.asked).toBeNull();
+    const due = "2027-01-08", id = (await app.inject({ method: "POST", url: "/promises", headers: mgr, payload: { ownerId: r.id, dealId: r.one.deal.id, withId: s.users.mgr1, text: r.one.task, due } })).json().id;
+    expect((await grid()).find((x: { id: string }) => x.id === r.id).one.asked).toEqual({ due, kept: false, answer: null });
+    expect((await get("/promises/team", mgr)).json().some((p: { id: string }) => p.id === id)).toBe(true);                    // and it's on the Monday review
+    await app.inject({ method: "POST", url: `/promises/${id}`, headers: mgr, payload: { dropped: true } });
+  });
+
   it("the cockpit shows account truth, the thesis, gaps and white space, only to people who can see the account", async () => {
     const c = (await app.inject({ url: `/accounts/${acct}/cockpit`, headers: await as("rep1") })).json();
     expect(c.cockpit.truth).toBeGreaterThanOrEqual(0);
