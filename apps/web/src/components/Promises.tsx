@@ -6,7 +6,7 @@ import { api } from "../api";
 import { Pill } from "./ui";
 
 export interface Promised {
-  id: string; dealId: string | null; deal: string | null; ownerId: string | null; who: string; buyer: boolean; withId: string | null; text: string;
+  id: string; dealId: string | null; deal: string | null; /** The account plan it belongs to, when it isn't on a deal. */ betId?: string | null; account?: string | null; accountId?: string | null; ownerId: string | null; who: string; buyer: boolean; withId: string | null; text: string;
   due: string; firstDue: string; keptOn: string | null; keptBy: "us" | "buyer" | null; onPage: boolean; canChange: boolean; createdAt: string;
   /** The leader who asked for this, and what the person found out. */
   askedBy: string | null; answer: string | null; mine: boolean;
@@ -37,7 +37,7 @@ export function PromiseRow({ p, showDeal }: { p: Promised; showDeal?: boolean })
       <div style={{ flex: "1 1 240px", minWidth: 0 }}>
         <div style={{ fontSize: 14, lineHeight: 1.45 }}><b>{asked ? `${p.askedBy!.split(" ")[0]} asked` : p.who}</b>: {p.text}</div>
         {p.answer && <div style={{ fontSize: 14, lineHeight: 1.45 }}>&ldquo;{p.answer}&rdquo;</div>}
-        <div className="note">{p.keptOn ? `Done ${day(p.keptOn)}` : `By ${day(p.due)}`}{p.due !== p.firstDue ? `, first promised for ${day(p.firstDue)}` : ""}{showDeal && p.deal && <> · <Link to={`/deals/${p.dealId}`}>{p.deal}</Link></>}{p.onPage ? " · on the buyer's page" : ""}</div>
+        <div className="note">{p.keptOn ? `Done ${day(p.keptOn)}` : `By ${day(p.due)}`}{p.due !== p.firstDue ? `, first promised for ${day(p.firstDue)}` : ""}{showDeal && p.deal && <> · <Link to={`/deals/${p.dealId}`}>{p.deal}</Link></>}{showDeal && !p.deal && p.account && <> · <Link to={`/accounts/${p.accountId}/plan?play=${p.betId}`}>{p.account}</Link></>}{p.onPage ? " · on the buyer's page" : ""}</div>
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         <Pill kind={KIND[state]}>{PROMISE_LABELS[state]}</Pill>
@@ -59,7 +59,7 @@ export function PromiseRow({ p, showDeal }: { p: Promised; showDeal?: boolean })
 }
 
 /** What one person will do, by when. */
-export function PromiseForm({ fixed, suggest = "", label, placeholder, onAdded }: { /** Who it's from and what it's about. */ fixed: { dealId?: string | null; ownerId?: string; buyerName?: string; withId?: string; onPage?: boolean }; suggest?: string; label: string; placeholder?: string; onAdded?: () => void }) {
+export function PromiseForm({ fixed, suggest = "", label, placeholder, onAdded, button = "Promise" }: { button?: string; /** Who it's from and what it's about. */ fixed: { dealId?: string | null; betId?: string | null; ownerId?: string; buyerName?: string; withId?: string; onPage?: boolean }; suggest?: string; label: string; placeholder?: string; onAdded?: () => void }) {
   const qc = useQueryClient();
   const [text, setText] = useState(suggest);
   const [due, setDue] = useState(nextFriday(today()));
@@ -68,7 +68,7 @@ export function PromiseForm({ fixed, suggest = "", label, placeholder, onAdded }
     <form style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }} onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 3) add.mutate(); }}>
       <label className="field" style={{ flex: "3 1 220px", minWidth: 0 }}>{label}<input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder={placeholder} /></label>
       <label className="field" style={{ flex: "0 1 150px" }}>By<input type="date" required min={today()} value={due} onChange={(e) => setDue(e.target.value)} /></label>
-      <button className="btn primary" disabled={add.isPending || text.trim().length < 3}>Promise</button>
+      <button className="btn primary" disabled={add.isPending || text.trim().length < 3}>{button}</button>
       {add.error && <div className="error">{(add.error as Error).message}</div>}
     </form>
   );

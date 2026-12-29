@@ -8,13 +8,13 @@ type Kind = "first" | "share" | "second" | "intro" | "after_reply";
 interface Draft { subject: string; body: string; unsourced: string[]; to: { name: string; title: string | null; email: string | null } | null }
 
 /** A short email for the rep to read, change and send from their own mailbox. Selverity never sends it. */
-export function EmailDraft({ g, bet, kind, to, act, close }: { g: Guide; bet: GuideBet; kind: Kind; to: string | null; act: Act; close: () => void }) {
+export function EmailDraft({ g, bet, kind, to, act, close, about }: { /** The question to ask, when it isn't the play's own. */ about?: string; g: Guide; bet: GuideBet; kind: Kind; to: string | null; act: Act; close: () => void }) {
   const [person, setPerson] = useState(to ?? "");
   const [d, setD] = useState<Draft | null>(null);
   const [ask, setAsk] = useState("");
   const [copied, setCopied] = useState(false);
   const write = useMutation({
-    mutationFn: (instruction: string | null) => api<Draft>(`/accounts/${g.account.id}/guide/bets/${encodeURIComponent(bet.id)}/email`, { method: "POST", body: JSON.stringify({ kind, person: person.trim() || null, instruction, current: d && instruction ? { subject: d.subject, body: d.body } : null }) }),
+    mutationFn: (instruction: string | null) => api<Draft>(`/accounts/${g.account.id}/guide/bets/${encodeURIComponent(bet.id)}/email`, { method: "POST", body: JSON.stringify({ kind, person: person.trim() || null, instruction, ask: about ?? null, current: d && instruction ? { subject: d.subject, body: d.body } : null }) }),
     onSuccess: (r) => { setD(r); setAsk(""); },
   });
   const sent = useMutation({ mutationFn: () => act({ path: `/bets/${encodeURIComponent(bet.id)}/touches`, method: "POST", body: { kind: "sent", person: person.trim() || null } }), onSuccess: close });

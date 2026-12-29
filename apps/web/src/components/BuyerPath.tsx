@@ -45,7 +45,7 @@ export function DealPeople({ room, onSaved }: { room: DealRoom; onSaved: () => v
   const { people, deal } = room, [all, setAll] = useState(false);
   return (
     <section className="card copeople">
-      <h2>People, and what matters to them</h2>
+      <h2>Who decides, and what matters to them</h2>
       {people.length === 0 && <div className="note">Nobody on their side has a name here yet. They show up as they talk to you, or when you add them to the account plan.</div>}
       {(all ? people : people.slice(0, 3)).map((p) => <Person key={p.name} p={p} dealId={deal.id} canAct={room.canAct} onSaved={onSaved} />)}
       {people.length > 3 && <button className="btn link" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${people.length - 3} more`}</button>}

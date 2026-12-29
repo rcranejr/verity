@@ -529,6 +529,53 @@ describe("the guided plan", () => {
     expect(x.bets.map((b) => [b.unit, b.id])).toEqual([["Freight", bet]]);
   });
 
+  it("runs one thread from an open square to a play, a deal and something they own", async () => {
+    type M = { headline: string; totals: { owned: number; deals: number; open: number }; cells: { unit: string; product: string; status: string; amount: number; playId: string | null; deal: { id: string } | null }[]; unplaced: { name: string }[]; canEdit: boolean };
+    type P = G & { plays: string[]; goal: { now: number; total: number; target: number; short: number }; ideas: { unit: string; product: string }[]; bets: { id: string; unit: string; title: string; amount: number | null; amountFrom: string; date: string; pencilled: boolean; deal: { id: string } | null; moves: { text: string; from: string }[] }[] };
+    const map = async (): Promise<M> => (await call("rep2", "GET", `/accounts/${id}/map`)).json(), at = async () => (await map()).cells.find((c) => c.unit === "Yard")!;
+    const headers = await as("rep2"), put = (body: object) => app.inject({ method: "PUT", url: `/accounts/${id}/map/square`, headers, payload: body });
+    expect((await put({ unit: "Yard", productId: null, product: "Gate cameras", status: "open", amount: 80000 })).statusCode).toBe(200);
+    expect(await at()).toMatchObject({ status: "open", amount: 80000, playId: null });
+    let x = (await call("rep2", "GET", `/accounts/${id}/guide`)).json() as P;
+    expect(x.ideas).toContainEqual(expect.objectContaining({ unit: "Yard", product: "Gate cameras" }));
+    await admin.query("UPDATE white_space SET reasons = $2 WHERE account_id = $1 AND business_unit = 'Yard'", [id, JSON.stringify([{ signalId: "s1", quote: "Gate waits doubled this year", url: null, title: "News" }])]);
+    x = (await call("rep2", "POST", `/accounts/${id}/guide/bets`, { unit: "Yard", product: "Gate cameras", statement: "Trucks queue at the gate." })).json();
+    expect((x.bets.find((b) => b.unit === "Yard") as unknown as { reasons: object[] }).reasons).toEqual([{ text: "Gate waits doubled this year", quote: "Gate waits doubled this year", url: null, title: "News" }]);
+    const yard = () => x.bets.find((b) => b.unit === "Yard")!, play = yard().id;
+    expect(yard()).toMatchObject({ title: "Gate cameras, Yard", amount: 80000, amountFrom: "square", pencilled: true });
+    expect(yard().moves.map((m) => m.from)).toEqual(["auto", "auto", "auto", "auto"]);
+    // The same team can have a second play for something else.
+    expect((await call("rep2", "POST", `/accounts/${id}/guide/bets`, { unit: "Yard", product: "Gate cameras", statement: "Again" })).statusCode).toBe(409);
+    x = (await call("rep2", "PATCH", `/accounts/${id}/guide/bets/${play}`, { amount: 90000, date: "2027-09-01" })).json();
+    expect(yard()).toMatchObject({ amount: 90000, amountFrom: "you", date: "2027-09-01", pencilled: false });
+    x = (await call("rep2", "PATCH", `/accounts/${id}/guide`, { goal: 500000 })).json();
+    expect(x.goal).toMatchObject({ target: 500000, short: 500000 - x.goal.total });
+    // A dated move is a promise, so it's in the Monday review too.
+    const due = "2027-02-01";
+    expect((await call("rep2", "POST", "/promises", { betId: play, text: "Visit the west gate", due })).statusCode).toBe(201);
+    x = (await call("rep2", "GET", `/accounts/${id}/guide`)).json();
+    expect(yard().moves).toContainEqual(expect.objectContaining({ text: "Visit the west gate", from: "yours" }));
+    expect((await call("rep1", "POST", "/promises", { betId: play, text: "Not theirs to add", due })).statusCode).toBe(404);
+    const deal = (await admin.query("INSERT INTO deals (tenant_id, account_id, owner_id, name, stage, amount, close_date) SELECT tenant_id, id, owner_id, 'Gate cameras', 'discovery', 75000, '2027-08-15' FROM accounts WHERE id = $1 RETURNING id", [id])).rows[0].id;
+    x = (await call("rep2", "PATCH", `/accounts/${id}/guide/bets/${play}`, { dealId: deal })).json();
+    expect(yard()).toMatchObject({ amount: 75000, amountFrom: "deal", date: "2027-08-15", deal: { id: deal } });
+    expect(await at()).toMatchObject({ status: "in_pipeline", amount: 75000, playId: play, deal: { id: deal } });
+    expect((await call("rep2", "GET", `/deals/${deal}/company`)).json().plays).toContainEqual({ id: play, dealId: deal });
+    // Research can't take a deal off its square, and closing the deal anywhere settles it.
+    await admin.query("UPDATE deals SET is_closed = true WHERE id = $1", [deal]);
+    expect(await at()).toMatchObject({ status: "open", deal: null });
+    await admin.query("UPDATE deals SET is_closed = false WHERE id = $1", [deal]);
+    expect(await at()).toMatchObject({ status: "in_pipeline" });
+    await admin.query("UPDATE deals SET is_closed = true, is_won = true WHERE id = $1", [deal]);
+    expect(await at()).toMatchObject({ status: "owned", amount: 75000 });
+    x = (await call("rep2", "GET", `/accounts/${id}/guide`)).json();
+    expect(x.plays).not.toContain(play);
+    expect((await call("rep1", "GET", `/accounts/${id}/map`)).statusCode).toBe(404);
+    expect((await app.inject({ method: "PUT", url: `/accounts/${id}/map/square`, headers: await as("rep1"), payload: { unit: "Yard", productId: null, product: "Gate cameras", status: "open", amount: 1 } })).statusCode).toBe(404);
+    await call("rep2", "PATCH", `/accounts/${id}/guide/bets/${play}`, { dropped: true });
+    await admin.query("DELETE FROM promises WHERE bet_id = $1", [play]);
+  });
+
   it("nobody else can read or change it", async () => {
     expect((await call("rep1", "GET", `/accounts/${id}/guide`)).statusCode).toBe(404);
     for (const [m, u, p] of [["PATCH", "", { parked: true }], ["POST", "/learn", {}], ["POST", "/suggest", {}], ["POST", "/bets", { unit: "X", statement: "Y" }], ["PATCH", `/bets/${bet}`, { statement: "Z" }], ["POST", `/bets/${bet}/approach`, {}],

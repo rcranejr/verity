@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { agreedPoint, aheadOf, FOLLOW_UPS, notePoints, outreach, rankBets, type Backed, type QuestionKey } from "@verity/core";
+import { agreedPoint, aheadOf, FOLLOW_UPS, outreach, planGoal, planQuarters, playAmount, playDate, rankBets, type Backed, type FitReason, type Misfit, type QuestionKey } from "@verity/core";
 import { audit, type Db, type RequestContext } from "@verity/db";
 import {
   chooseBetsV1, groundBets, groundLearned, groundPeople, learnAccountV1, planApproachV1, readReplyV1, unsourcedNumbers, writeOutreachV1,
@@ -8,7 +8,8 @@ import {
 } from "@verity/ai";
 import { peopleToCrm } from "./crmChoices.js";
 import type { InContext } from "../app.js";
-import { asTouch, labelOf, loadBets, type AccountBets, type Bet, type StoredApproach, type TouchRow } from "../bets.js";
+import { linkDeal, loadSquares, saveReplies, withNamed, type MapCell } from "../accountMap.js";
+import { asTouch, labelOf, loadBets, type AccountBets, type Bet, type StoredApproach } from "../bets.js";
 import { buyerWords, ensurePlan, loadBuild, profileFor, research } from "./accountBuild.js";
 import { canSetWebsite, loadPlan } from "./accounts.js";
 import { canEdit } from "./cockpit.js";
@@ -17,9 +18,10 @@ import { loadProfiles } from "./sellProfiles.js";
 const uuid = z.string().uuid();
 const betId = z.string().regex(/^(deal:)?[0-9a-f-]{36}$/);
 const line = (max: number) => z.string().trim().min(1).max(max);
-const settings = z.object({ chosen: betId, parked: z.boolean() }).partial();
-const newBet = z.object({ unit: line(80), statement: line(600), productId: uuid.nullish() });
-const betEdit = z.object({ statement: line(600), dealId: uuid.nullable(), dropped: z.literal(true) }).partial();
+const money = z.number().min(0).max(1e10).nullable();
+const settings = z.object({ chosen: betId, parked: z.boolean(), goal: money }).partial();
+const newBet = z.object({ unit: line(80), statement: line(600), productId: uuid.nullish(), product: line(120).nullish() });
+const betEdit = z.object({ statement: line(600), dealId: uuid.nullable(), dropped: z.literal(true), amount: money, date: z.string().date().nullable() }).partial();
 const touchBody = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("sent"), person: z.string().trim().max(120).nullish() }),
   z.object({ kind: z.literal("warm"), person: line(120), note: z.string().trim().max(500).nullish() }),
@@ -27,14 +29,17 @@ const touchBody = z.discriminatedUnion("kind", [
 ]).refine((t) => t.kind !== "replied" || t.outcome !== "talked" || !!t.note, "Say what they told you")
   .refine((t) => t.kind !== "replied" || t.outcome !== "referred" || !!t.referredTo, "Add who they pointed you to");
 const emailBody = z.object({
-  kind: z.enum(["first", "share", "second", "intro", "after_reply"]), person: z.string().trim().max(120).nullish(), instruction: z.string().trim().max(500).nullish(),
+  kind: z.enum(["first", "share", "second", "intro", "after_reply"]), person: z.string().trim().max(120).nullish(), instruction: z.string().trim().max(500).nullish(), /** The question to ask, when the deal has a more pressing one. */ ask: z.string().trim().max(300).nullish(),
   current: z.object({ subject: z.string().max(200), body: z.string().max(4000) }).nullish(),
 });
 
 type Build = NonNullable<Awaited<ReturnType<typeof loadBuild>>>;
 type Person = { name: string; title: string | null; contacted: boolean; email: string | null; url: string | null };
-interface Loaded { b: Build; a: AccountBets; people: Person[]; learned: { found: Backed[]; missing: string[] } | null; website: string | null; me: string }
+interface Loaded { b: Build; a: AccountBets; people: Person[]; learned: { found: Backed[]; missing: string[] } | null; website: string | null; me: string; squares: MapCell[]; moves: MoveRow[]; steps: StepRow[]; goal: number | null; arr: number | null }
+interface MoveRow { id: string; bet_id: string | null; deal_id: string | null; text: string; due: string; kept: boolean; who: string; canChange: boolean }
+interface StepRow { text: string; due: string | null; status: string; agreed: boolean; owners: string | null }
 
+const SIGNAL_FROM: Record<string, string> = { filing: "Filing", linkedin: "LinkedIn", jobs: "Job posts", news: "News", web: "Website", call: "On a call", email: "By email" };
 const firstName = (s: string) => s.split(" ")[0]!;
 const asText = (b: Backed) => b.text;
 
@@ -43,10 +48,21 @@ async function load(db: Db, id: string, now: Date): Promise<Loaded | null> {
   const p = await loadPlan(db, id);
   if (!p) return null;
   const b = (await loadBuild(db, id))!, a = (await loadBets(db, [id], now)).get(id)!;
-  // Until Claude has gone through the research, show the facts the plan already holds.
-  const learned = p.plan?.learned ?? (p.plan?.snapshot?.length ? { found: p.plan.snapshot.map((f: { label: string; value: string; url?: string | null }) => ({ text: `${f.label}: ${f.value}`, quote: "", url: f.url ?? null, title: null })), missing: [] } : null);
+  const heard = (await db.query<{ headline: string; source: string; url: string | null; occurred_at: Date; person_name: string | null; person_title: string | null }>(
+    "SELECT headline, source, url, occurred_at, person_name, person_title FROM account_signals WHERE account_id = $1 AND dismissed_by IS NULL AND occurred_at <= $2 ORDER BY occurred_at DESC LIMIT 6", [id, now])).rows;
+  // Until Claude has gone through the research, show what Selverity already holds: the plan's facts and the news about them.
+  const known: Backed[] = [...(p.plan?.snapshot ?? []).map((f: { label: string; value: string; url?: string | null }) => ({ text: `${f.label}: ${f.value}`, quote: "", url: f.url ?? null, title: null })),
+    ...heard.map((s) => ({ text: s.headline, quote: "", url: s.url, title: `${SIGNAL_FROM[s.source] ?? s.source}, ${new Date(s.occurred_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}` }))];
+  const learned = p.plan?.learned ?? (known.length ? { found: known, missing: [] } : null);
   const me = (await db.query<{ id: string }>("SELECT app_user_id() AS id")).rows[0]!.id;
-  return { b, a, learned, me, website: p.account.website, people: p.stakeholders.map((s) => ({ name: s.name, title: s.title, contacted: s.contacted, email: s.email ?? null, url: s.source_url ?? null })) };
+  const mine = a.bets.map((x) => x.id).filter((x) => !x.startsWith("deal:")), deals = a.openDeals.map((d) => d.id);
+  const moves = (await db.query<MoveRow>(
+    `SELECT p.id, p.bet_id, p.deal_id, p.text, p.due::text AS due, p.kept_at IS NOT NULL AS kept, coalesce(p.buyer_name, u.name) AS who, coalesce(p.owner_id = app_user_id() OR p.created_by = app_user_id() OR p.deal_id IN (SELECT id FROM deals WHERE owner_id = app_user_id()), false) AS "canChange"
+     FROM promises p LEFT JOIN users u ON u.id = p.owner_id WHERE p.dropped_at IS NULL AND (p.bet_id = ANY($1::uuid[]) OR p.deal_id = ANY($2::uuid[])) ORDER BY p.due`, [mine, deals])).rows;
+  const steps = (await db.query<StepRow>("SELECT text, due_date::text AS due, status, buyer_agreed AS agreed, owners FROM mutual_plan_steps WHERE account_id = $1 ORDER BY due_date NULLS LAST, position", [id])).rows;
+  const goal = (await db.query<{ goal: number | null }>("SELECT goal_amount::float8 AS goal FROM account_plans WHERE account_id = $1", [id])).rows[0]?.goal ?? null;
+  const arr = (await db.query<{ arr: number | null }>("SELECT arr::float8 AS arr FROM customer_profiles WHERE account_id = $1", [id])).rows[0]?.arr ?? null;
+  return { squares: await loadSquares(db, id, b.profile?.id ?? null), moves, steps, goal, arr, b, a, learned, me, website: p.account.website, people: withNamed(p.stakeholders.map((s) => ({ name: s.name, title: s.title, contacted: s.contacted, email: s.email ?? null, url: s.source_url ?? null })), heard, (s) => ({ name: s.person_name!, title: s.person_title, contacted: false, email: null, url: s.url })) };
 }
 
 /** What we'd sell for a bet, with the questions and proof that come with it. */
@@ -58,7 +74,7 @@ function plainApproach(l: Loaded, x: Bet, question: string | null): StoredApproa
   const people = [...l.people].sort((m, n) => Number(n.contacted) - Number(m.contacted)).slice(0, 3);
   const blocked = x.against.find((r) => r.blocks);
   return {
-    people: people.map((m) => ({ name: m.name, title: m.title, why: m.contacted ? "You've already spoken with them, so start here and ask for an introduction." : "They're on the list of people at this account." })),
+    people: people.map((m) => ({ name: m.name, title: m.title, why: m.contacted && !x.deal ? "You've already talked. Ask for an introduction." : "" })),
     opener: question ?? "What takes up most of your team's time right now?",
     whyOpener: "It asks about their work and it's easy to answer. A pitch would be easy to ignore.",
     avoid: [...(blocked ? [`Don't pitch against what they already use. ${blocked.text}`] : []), `Don't describe ${p?.name ?? "the product"} until they've told you how they work today.`],
@@ -70,16 +86,42 @@ function plainApproach(l: Loaded, x: Bet, question: string | null): StoredApproa
   };
 }
 
+/** The square on the account this play is about: its team and product, or the one its deal sits on. */
+const squareOf = (l: Loaded, x: Bet) => l.squares.find((c) => c.unit === x.unit && (x.product_id ? c.productId === x.product_id : !!x.product_name && c.product === x.product_name)) ?? (x.deal ? l.squares.find((c) => c.deal?.id === x.deal!.id) : undefined) ?? null;
+const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
+
+/** What we do on a play and when: the dates shared with the buyer, what people said they'd do, and the follow-ups that come due by themselves. */
+function movesOf(l: Loaded, x: Bet, people: { name: string }[], o: ReturnType<typeof outreach>, started: Date | null, ask: string | null, now: Date) {
+  const mine = l.moves.filter((m) => m.bet_id === x.id || (x.deal && m.deal_id === x.deal.id)).map((m) => ({ id: m.id, text: m.text, due: m.due as string | null, who: m.who as string | null, done: m.kept, from: "yours" as "yours" | "shared" | "auto", agreed: false, canChange: m.canChange }));
+  // The shared dates belong to the company, so they go with its biggest open deal.
+  const shared = x.deal && x.deal.id === l.a.openDeals[0]?.id ? l.steps.map((s) => ({ id: null, text: s.text, due: s.due, who: s.owners, done: s.status === "done", from: "shared" as const, agreed: s.agreed, canChange: false })) : [];
+  const auto = (text: string, due: string, done = false) => ({ id: null, text, due, who: null, done, from: "auto" as const, agreed: false, canChange: false });
+  const own: ReturnType<typeof auto>[] = [], f = x.approach?.followUps ?? {}, who = x.person ?? people[0]?.name ?? "the first person";
+  if (x.stage === "hunch" && !x.deal) {
+    const from = started ?? now, at = (n: number) => day(new Date(new Date(from).getTime() + n * 86_400_000)), sent = o.sent;
+    own.push(auto(started ? "First email sent" : `Write to ${who}`, day(from), !!started));
+    const text = { share: f.share ?? "If there's no reply, send something useful", second: f.second ?? "Try a second person", change: "Still nothing? Change the way in" };
+    FOLLOW_UPS.forEach((s, i) => own.push(auto(text[s.step as keyof typeof text], at(s.day), sent > i + 1)));
+  } else if (ask && !shared.some((s) => !s.done) && !mine.some((m) => !m.done)) own.push(auto(`Ask: \u201c${ask}\u201d`, day(now)));
+  return [...mine, ...shared, ...own].sort((a, b) => Number(b.done) - Number(a.done) || (a.due ?? "9").localeCompare(b.due ?? "9"));
+}
+
 const usual = (l: Loaded, x: Bet) => l.b.cells.find((c) => c.productId === x.product_id && c.unit === x.unit)?.question ?? l.b.cells.find((c) => c.productId === x.product_id)?.question ?? null;
 
-function betView(l: Loaded, x: Bet, now: Date) {
+function betView(l: Loaded, x: Bet, now: Date, nth: number) {
   const touches = x.touches.map(asTouch), o = outreach(touches, now), ahead = aheadOf(x.verified), p = productOf(l, x), question = usual(l, x);
   const talked = [...x.touches].reverse().find((t) => t.kind === "replied" && t.outcome === "talked");
   const reading = talked?.reading ?? null;
   const ap = x.approach ?? plainApproach(l, x, question);
   const first = x.touches.filter((t) => t.kind === "sent")[0];
   const started = x.touches.slice(x.touches.map((t) => t.kind).lastIndexOf("replied") + 1).find((t) => t.kind === "sent") ?? null;
+  const square = squareOf(l, x), size = playAmount({ own: x.amount, deal: x.deal?.amount ?? null, square: square?.amount ?? null, typical: square?.typical ?? null });
+  const when = playDate({ close: x.deal?.close_date ? day(x.deal.close_date) : null, target: x.target_date, createdAt: new Date(x.created_at), nth, now });
+  const next = ahead.next && (reading?.topic === ahead.next.key ? { ...ahead.next, ask: reading.question, why: reading.why } : ahead.next.key === "why_change" && question ? { ...ahead.next, ask: question } : ahead.next);
+  const name = p?.name ?? x.product_name ?? square?.product ?? null;
   return {
+    title: name ? `${name}, ${square?.unit ?? x.unit}` : x.unit, place: square ? { unit: square.unit, productId: square.productId, product: square.product } : null, amount: size.amount, amountFrom: size.from, date: when.date, pencilled: when.pencilled,
+    moves: movesOf(l, x, ap.people, o, started ? new Date(started.at) : null, next?.ask ?? null, now),
     id: x.id, unit: x.unit, statement: x.statement, whyNow: x.why_now, reasons: x.reasons, against: x.against, label: labelOf(x), stage: x.stage, byHand: x.origin === "rep", saved: !x.id.startsWith("deal:"),
     product: p ? { id: p.id, name: p.name } : null,
     deal: x.deal ? { id: x.deal.id, name: x.deal.name, amount: x.deal.amount, mine: x.deal.owner_id === l.me } : null,
@@ -92,14 +134,18 @@ function betView(l: Loaded, x: Bet, now: Date) {
       ...x.touches.filter((t) => t.outcome === "talked").reverse().slice(0, 3).map((t) => ({ who: t.person_name, text: t.note!, at: t.at, confirmed: false }))],
     changed: reading ? { headline: reading.headline, changes: reading.changes } : null, contradicted: x.contradicted,
     ahead: ahead.steps,
-    next: ahead.next && (reading?.topic === ahead.next.key ? { ...ahead.next, ask: reading.question, why: reading.why } : ahead.next.key === "why_change" && question ? { ...ahead.next, ask: question } : ahead.next),
+    next,
   };
 }
 
 async function guide(db: Db, id: string, now: Date) {
   const l = await load(db, id, now);
   if (!l) return null;
-  const views = new Map(l.a.bets.map((x) => [x.id, betView(l, x, now)]));
+  const views = new Map(l.a.bets.map((x, i) => [x.id, betView(l, x, now, l.a.bets.slice(0, i).filter((y) => !y.deal && !y.target_date).length)]));
+  // A deal that closed is history, or already something they own. The rest run in date order.
+  const closed = new Set(l.a.bets.filter((x) => x.deal_id && !x.deal).map((x) => x.id));
+  const plays = [...views.values()].filter((v) => !closed.has(v.id)).sort((a, b) => a.date.localeCompare(b.date));
+  const owned = l.arr ?? l.squares.filter((c) => c.status === "owned").reduce((s, c) => s + c.amount, 0);
   const { move } = l.a;
   return {
     account: { id: l.b.account.id, name: l.b.account.name, website: l.website }, motion: l.a.motion, profile: l.b.profile && { id: l.b.profile.id, name: l.b.profile.name, products: l.b.profile.products.map((p) => ({ id: p.id, name: p.name })) }, profiles: l.b.profiles,
@@ -107,11 +153,15 @@ async function guide(db: Db, id: string, now: Date) {
     research: l.b.research, pasted: l.b.pasted, learned: l.learned, fitStale: l.b.fitStale, parkedAt: l.a.parkedAt,
     bets: rankBets([...views.values()]), chosenId: l.a.chosenId, currentId: l.a.current?.id ?? null,
     openDeals: l.a.openDeals.filter((d) => !l.a.bets.some((x) => !x.id.startsWith("deal:") && x.deal_id === d.id)).map((d) => ({ id: d.id, name: d.name })),
+    plays: plays.map((v) => v.id), goal: planGoal(owned, plays.map((v) => ({ id: v.id, title: v.title, amount: v.amount })), l.goal), quarters: planQuarters(now),
+    // Open squares nobody has made a play of yet, biggest first.
+    ideas: l.squares.filter((c) => c.status === "open" && !l.a.bets.some((x) => !closed.has(x.id) && x.unit === c.unit && (x.product_id ? x.product_id === c.productId : x.product_name ? x.product_name === c.product : false)))
+      .sort((a, b) => b.amount - a.amount).slice(0, 3).map((c) => ({ unit: c.unit, productId: c.productId, product: c.product, amount: c.amount || c.typical, why: c.why })),
     people: l.people, move, canSetWebsite: await canSetWebsite(db, id),
   };
 }
 
-/** The guided plan: learn, choose a bet, get in, prove it. One screen at a time, one decision on each. */
+/** The account plan: the goal, the plays, and on each one the evidence, the people, the dated moves and what could stop it. */
 export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway; now: () => Date }> = async (app, { inContext, gateway, now }) => {
   const MISSING = { error: "Account not found, or it isn't yours" }, NO_BET = { error: "That bet isn't on this account" };
   const OFF = { error: "Claude is turned off on this server, so it can't do this part. You can still do it yourself." };
@@ -135,6 +185,7 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
         await db.query("UPDATE account_plans SET chosen_bet_id = $2, parked_at = NULL WHERE account_id = $1", [id, bet]);
       }
       if (v.data.parked !== undefined) await db.query("UPDATE account_plans SET parked_at = $2 WHERE account_id = $1", [id, v.data.parked ? now() : null]);
+      if (v.data.goal !== undefined) await db.query("UPDATE account_plans SET goal_amount = $2 WHERE account_id = $1", [id, v.data.goal]);
       await audit(db, req.ctx, { actorType: "user", action: "guide.settings", entityType: "account", entityId: id, details: v.data });
       return view(db, id);
     }));
@@ -160,7 +211,7 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
       if (!(await editable(db, id))) return reply.code(404).send(MISSING);
       await ensurePlan(db, req.ctx, id);
       const l = (await load(db, id, now()))!, profile = profileFor(await loadProfiles(db), l.b.profile?.id);
-      const stays = l.a.bets.filter((x) => x.origin === "rep" || x.touches.length || x.deal_id || x.id === l.a.chosenId);
+      const stays = l.a.bets.filter((x) => x.origin === "rep" || x.touches.length || x.deal_id || x.id === l.a.chosenId || x.amount !== null || x.target_date || l.moves.some((m) => m.bet_id === x.id));
       const dropped = (await db.query<{ unit: string }>("SELECT unit FROM account_bets WHERE account_id = $1 AND dropped_at IS NOT NULL", [id])).rows.map((r) => r.unit);
       const taken = [...stays.map((x) => x.unit), ...dropped];
       const plays = l.b.cells.filter((c) => c.status === "open" && c.found > 0);
@@ -180,7 +231,7 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
       if (!found.length && !stays.length) return reply.code(409).send({ error: "I couldn't find a bet I can back with a source. Add what you know about them, or write your own." });
       await db.query("DELETE FROM account_bets WHERE account_id = $1 AND origin = 'ai' AND dropped_at IS NULL AND NOT id = ANY($2::uuid[])", [id, stays.filter((x) => !x.id.startsWith("deal:")).map((x) => x.id)]);
       for (const x of found) await db.query(
-        `INSERT INTO account_bets (tenant_id, account_id, unit, product_id, statement, why_now, reasons, against, origin, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ai',app_user_id()) ON CONFLICT (tenant_id, account_id, unit) DO NOTHING`,
+        `INSERT INTO account_bets (tenant_id, account_id, unit, product_id, statement, why_now, reasons, against, origin, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ai',app_user_id()) ON CONFLICT DO NOTHING`,
         [req.ctx.tenantId, id, x.unit, profile?.products.find((p) => p.key === x.productKey)?.id ?? null, x.statement, x.whyNow ? JSON.stringify(x.whyNow) : null, JSON.stringify(x.reasons), JSON.stringify(x.against)]);
       await audit(db, req.ctx, { actorType: gateway ? "ai" : "user", action: "guide.bets", entityType: "account", entityId: id, details: { bets: found.length } });
       return view(db, id);
@@ -195,11 +246,15 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
       const product = v.data.productId ? (await db.query("SELECT 1 FROM sell_products WHERE id = $1", [v.data.productId])).rowCount : 1;
       if (!product) return reply.code(400).send({ error: "That product isn't in what you sell" });
       await ensurePlan(db, req.ctx, id);
+      // What the research found for that square comes with it, for and against.
+      const square = (await db.query<{ reasons: FitReason[]; misfit: Misfit | null }>("SELECT reasons, misfit FROM white_space WHERE account_id = $1 AND business_unit = $2 AND (product_id = $3 OR ($3::uuid IS NULL AND product = $4)) LIMIT 1", [id, v.data.unit, v.data.productId ?? null, v.data.product ?? null])).rows[0];
+      const backed = (r: Misfit): Backed => ({ text: r.quote, quote: r.quote, url: r.url, title: r.title });
       const n = (await db.query(
-        `INSERT INTO account_bets (tenant_id, account_id, unit, product_id, statement, origin, created_by) VALUES ($1,$2,$3,$4,$5,'rep',app_user_id())
-         ON CONFLICT (tenant_id, account_id, unit) DO UPDATE SET statement = EXCLUDED.statement, product_id = EXCLUDED.product_id, why_now = NULL, reasons = '[]', against = '[]', approach = NULL, origin = 'rep', dropped_at = NULL WHERE account_bets.dropped_at IS NOT NULL`,
-        [req.ctx.tenantId, id, v.data.unit, v.data.productId ?? null, v.data.statement])).rowCount;
-      if (!n) return reply.code(409).send({ error: `There's already a bet on ${v.data.unit}` });
+        `INSERT INTO account_bets (tenant_id, account_id, unit, product_id, statement, origin, created_by, product_name, reasons, against) VALUES ($1,$2,$3,$4,$5,'rep',app_user_id(),$6,$7,$8)
+         ON CONFLICT (tenant_id, account_id, unit, (coalesce(product_id::text, product_name, ''))) DO UPDATE SET statement = EXCLUDED.statement, product_id = EXCLUDED.product_id, why_now = NULL, reasons = EXCLUDED.reasons, against = EXCLUDED.against, approach = NULL, origin = 'rep', dropped_at = NULL WHERE account_bets.dropped_at IS NOT NULL`,
+        [req.ctx.tenantId, id, v.data.unit, v.data.productId ?? null, v.data.statement, v.data.productId ? null : v.data.product ?? null,
+          JSON.stringify((square?.reasons ?? []).filter((r) => r.quote).slice(0, 3).map(backed)), JSON.stringify(square?.misfit ? [{ ...backed(square.misfit), blocks: false }] : [])])).rowCount;
+      if (!n) return reply.code(409).send({ error: `That's already a play for ${v.data.unit}` });
       await audit(db, req.ctx, { actorType: "user", action: "guide.bet_add", entityType: "account", entityId: id, details: { unit: v.data.unit } });
       return reply.code(201).send(await view(db, id));
     }));
@@ -212,16 +267,18 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
       if (!(await editable(db, id))) return reply.code(404).send(MISSING);
       const bet = await own(db, req.ctx, id, req.params.bet);
       if (!bet) return reply.code(404).send(NO_BET);
-      const { statement, dealId, dropped } = v.data;
+      const { statement, dealId, dropped, amount, date } = v.data;
+      if (amount !== undefined) await db.query("UPDATE account_bets SET amount = $2 WHERE id = $1", [bet, amount]);
+      if (date !== undefined) await db.query("UPDATE account_bets SET target_date = $2 WHERE id = $1", [bet, date]);
       if (statement) await db.query("UPDATE account_bets SET statement = $2 WHERE id = $1", [bet, statement]);
       if (dealId !== undefined) {
         if (dealId && !(await db.query("SELECT 1 FROM deals WHERE id = $1 AND account_id = $2 AND NOT is_closed", [dealId, id])).rowCount) return reply.code(400).send({ error: "That isn't an open deal on this account" });
         if (dealId && (await db.query("SELECT 1 FROM account_bets WHERE deal_id = $1 AND id <> $2", [dealId, bet])).rowCount) return reply.code(409).send({ error: "Another bet is already tied to that deal" });
-        await db.query("UPDATE account_bets SET deal_id = $2 WHERE id = $1", [bet, dealId]);
-        await saveReplies(db, req.ctx, bet);
+        await linkDeal(db, req.ctx, id, bet, dealId);
       }
       if (dropped) {
-        await db.query("UPDATE account_bets SET dropped_at = $2, deal_id = NULL WHERE id = $1", [bet, now()]);
+        await linkDeal(db, req.ctx, id, bet, null);
+        await db.query("UPDATE account_bets SET dropped_at = $2 WHERE id = $1", [bet, now()]);
         await db.query("UPDATE account_plans SET chosen_bet_id = NULL WHERE account_id = $1 AND chosen_bet_id = $2", [id, bet]);
       }
       await audit(db, req.ctx, { actorType: "user", action: dropped ? "guide.bet_drop" : "guide.bet_edit", entityType: "account", entityId: id, details: { bet, ...v.data } });
@@ -305,11 +362,11 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
       if (!(await editable(db, id))) return reply.code(404).send(MISSING);
       const l = (await load(db, id, now()))!, x = l.a.bets.find((b) => b.id === req.params.bet);
       if (!x) return reply.code(404).send(NO_BET);
-      const w = betView(l, x, now()), { kind, person, instruction, current } = v.data, p = productOf(l, x);
+      const w = betView(l, x, now(), 0), { kind, person, instruction, current } = v.data, p = productOf(l, x);
       const rep = (await db.query<{ name: string }>("SELECT name FROM users WHERE id = app_user_id()")).rows[0]!.name;
       const known = [...w.approach.people, ...l.people].find((m) => m.name.toLowerCase() === person?.toLowerCase());
       const to = person ? { name: person, title: known?.title ?? null } : null;
-      const question = kind === "after_reply" ? w.next?.ask ?? null : kind === "share" ? null : w.approach.opener;
+      const question = v.data.ask ? v.data.ask : kind === "after_reply" ? w.next?.ask ?? null : kind === "share" ? null : w.approach.opener;
       const warm = x.touches.filter((t) => t.kind === "warm");
       const given = [
         ...(x.why_now ? [`Read in public: ${x.why_now.text} "${x.why_now.quote}"`] : []), ...(kind === "after_reply" ? [] : x.reasons.map((r) => `Read in public: ${r.text}`)),
@@ -345,19 +402,6 @@ export const guideRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: A
       `INSERT INTO account_bets (tenant_id, account_id, unit, statement, origin, deal_id, created_by)
        SELECT $1, d.account_id, d.name || CASE WHEN EXISTS (SELECT 1 FROM account_bets b WHERE b.account_id = d.account_id AND b.unit = d.name) THEN ' (deal)' ELSE '' END, 'You already have an open deal here.', 'rep', d.id, app_user_id()
        FROM deals d WHERE d.id::text = $2 AND d.account_id = $3 AND NOT d.is_closed RETURNING id`, [ctx.tenantId, dealId, accountId])).rows[0]?.id ?? null;
-  }
-
-  /** Copies what the rep heard to the deal, as "To confirm". The buyer confirms it from there. */
-  async function saveReplies(db: Db, ctx: RequestContext, bet: string) {
-    const rows = (await db.query<TouchRow & { deal_id: string }>(
-      "SELECT t.*, b.deal_id FROM bet_touches t JOIN account_bets b ON b.id = t.bet_id JOIN deals d ON d.id = b.deal_id WHERE t.bet_id = $1 AND t.outcome = 'talked' AND NOT t.evidence_saved ORDER BY t.at", [bet])).rows;
-    for (const t of rows) {
-      for (const p of notePoints(t.note!)) await db.query(
-        `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, summary, occurred_at, created_by, created_at)
-         VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,$7,'user',clock_timestamp())`, [ctx.tenantId, t.deal_id, p.questionKey ?? "why_change", `user:${ctx.userId}`, t.person_name, p.summary, t.at]);
-      await db.query("UPDATE bet_touches SET evidence_saved = true WHERE id = $1", [t.id]);
-      await audit(db, ctx, { actorType: "user", action: "evidence.rep_note", entityType: "deal", entityId: t.deal_id, details: { from: "guide" } });
-    }
   }
 
   const facts = (l: Loaded, x: Bet): BetFacts => ({ unit: x.unit, statement: x.statement, whyNow: x.why_now?.text ?? null, reasons: x.reasons.map(asText), against: x.against.map(asText), product: productOf(l, x)?.name ?? null });

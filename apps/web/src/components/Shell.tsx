@@ -11,10 +11,11 @@ import { Avatar, Icon } from "./ui";
 
 type Item = { to: string; label: string; icon: string; roles?: Me["role"][]; feature?: string; /** Needs Vibe access, which no role includes. */ vibe?: boolean };
 const LEADERS: Me["role"][] = ["manager", "vp", "cro", "revops", "admin"];
-/** The three screens the work happens on. Solutions engineers and customer success get their workbench as Today. */
+/** The four screens the work happens on. Solutions engineers and customer success get their workbench as Today. */
 const MAIN: Item[] = [
   { to: "/today", label: "Today", icon: "today" },
   { to: "/accounts", label: "Accounts", icon: "accounts" },
+  { to: "/deals", label: "Deals", icon: "deals", roles: ["rep", "manager", "vp", "cro", "revops", "admin", "se"] },
   { to: "/forecast", label: "Forecast", icon: "forecast", roles: ["rep", "manager", "vp", "cro", "revops", "admin"], feature: "forecast" },
 ];
 /** Everything else, one click away. */
@@ -39,8 +40,8 @@ const SETTINGS: Item[] = [
   { to: "/vibe", label: "Vibe", icon: "spark", feature: "claude_builder", vibe: true },
 ];
 const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Customer success", vp: "VP", cro: "Chief Revenue Officer", cco: "Chief Customer Officer", revops: "RevOps" };
-/** Screens that belong to one of the three, so the menu shows where you are. */
-const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/accounts": /^\/deals/, "/forecast": /^\/((team-)?forecast|coaching|team-pace)/ };
+/** Screens that belong to one of the four, so the menu shows where you are. */
+const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/forecast": /^\/((team-)?forecast|coaching|team-pace)/ };
 
 /** The screens that can be seen from our side or the buyer's. An app a customer built can hold any of them. */
 const TWO_SIDED = /^\/(today(\/mine)?|deals(\/[0-9a-f-]{36}(\/call)?)?|meetings\/[0-9a-f-]{36}|accounts(\/[0-9a-f-]{36})?|screens\/[0-9a-f-]{36})\/?$/;
@@ -66,7 +67,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
   const waiting = useQuery({ queryKey: ["vibe", "waiting"], queryFn: () => api<{ count: number }>("/vibe/waiting"), enabled: decides, refetchInterval: 60_000 }).data?.count ?? 0;
   // Apps this company built, for the roles they were built for.
   const screens = useQuery({ queryKey: ["screens"], queryFn: () => api<{ id: string; name: string }[]>("/screens") }).data ?? [];
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const link = (i: Item) => (
     <NavLink key={i.to} to={i.to === "/forecast" && LEADERS.includes(me.role) ? "/team-forecast" : i.to} className={({ isActive }) => (isActive || PART_OF[i.to]?.test(pathname) ? "active" : undefined)}>
       <Icon name={i.icon} />{i.label}{i.to === "/vibe" && waiting > 0 && <span className="navcount" aria-label={`${waiting} waiting for you`}>{waiting}</span>}
@@ -133,7 +134,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
       </nav>}
       <main>
         <UpdateBanner />
-        {!asking && <div className="topbar"><AskBar />{TWO_SIDED.test(pathname) && !(me.role === "cco" && pathname === "/today") && <SideSwitch />}</div>}
+        {!asking && <div className="topbar"><AskBar />{TWO_SIDED.test(pathname) && (!/^\/accounts\/./.test(pathname) || search.includes("view=customer")) && !(me.role === "cco" && pathname === "/today") && <SideSwitch />}</div>}
         {me.demo?.outdated && rebuild !== "done" && (
           <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", background: "#fffbeb", borderColor: "#fde68a" }}>
             <div style={{ flex: "1 1 360px" }}><b>This demo was built before the latest features, so some screens are empty.</b>

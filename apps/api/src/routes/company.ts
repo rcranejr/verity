@@ -28,7 +28,7 @@ async function company(db: Db, accountId: string | null, dealId: string | null, 
      WHERE ${account ? "d.account_id = $1" : "d.id = $1"} ORDER BY d.is_closed, d.amount DESC, d.name`, [account?.id ?? dealId])).rows;
   if (!account && !rows.length) return null;
   const open = account ? (await openDealsOf(db, [account.id], at)).get(account.id) ?? [] : [], stages = await openStages(db);
-  const deals = rows.map((d) => ({ id: d.id, name: d.name, amount: Number(d.amount), isClosed: d.is_closed, isWon: d.is_won, owner: d.owner, mine: d.mine, inCrm: !!d.crm_id,
+  const deals = rows.map((d) => ({ id: d.id, name: d.name, amount: Number(d.amount), isClosed: d.is_closed, isWon: d.is_won, owner: d.owner, mine: d.mine, inCrm: !!d.crm_id, closeDate: d.close_date,
     stageLabel: d.is_closed ? (d.is_won ? "Won" : "Lost") : stages.find((s) => s.key === d.stage)?.label ?? d.stage, question: open.find((o) => o.id === d.id)?.question ?? null }));
   const profile = account ? (await db.query(
     `SELECT c.*, c.renewal_date::text AS renewal_text, c.customer_since::text AS since_text, a.name, o.name AS ae_name, u.name AS csm_name FROM customer_profiles c JOIN accounts a ON a.id = c.account_id
@@ -37,12 +37,15 @@ async function company(db: Db, accountId: string | null, dealId: string | null, 
   const steps = account ? (await db.query<SharedStep>("SELECT text, due_date::text AS due_date, status, buyer_agreed FROM mutual_plan_steps WHERE account_id = $1 ORDER BY due_date NULLS LAST, position", [account.id])).rows : [];
   // The shared dates belong to the company, so they're held against its biggest open deal.
   const main = rows.find((d) => !d.is_closed), next = steps.find((s) => s.status !== "done");
+  // The play each deal grew from, so the deal can point back to the plan.
+  const plays = (await db.query<{ deal_id: string; id: string }>("SELECT deal_id, id FROM account_bets WHERE deal_id = ANY($1::uuid[]) AND dropped_at IS NULL", [rows.map((r) => r.id)])).rows;
   return {
     account, name: account?.name ?? rows[0]!.name, deals,
     customer: c && { arr: c.arr, renewalDate: c.renewalDate, daysToRenewal: c.daysToRenewal, csm: c.csm, pulse: c.pulse, band: c.band, promises: c.promises, next: askNext(c), since: profile.since_text, because: profile.bought_because, csmId: profile.csm_id, canEdit: await canEditCustomer(db), csms: await csmChoices(db) },
-    dates: steps.length ? { total: steps.length, done: steps.filter((s) => s.status === "done").length, next: next ? { text: next.text, due: next.due_date } : null, dealId: main?.id ?? null, apart: main ? datesApart(main.close_date, signingStep(steps)) : null } : null,
+    dates: steps.length ? { total: steps.length, done: steps.filter((s) => s.status === "done").length, next: next ? { text: next.text, due: next.due_date } : null, dealId: main?.id ?? null, steps, apart: main ? datesApart(main.close_date, signingStep(steps)) : null } : null,
     proposals: (await db.query<{ id: string; dealId: string; sent: boolean }>(
       `SELECT p.id, p.deal_id AS "dealId", EXISTS (SELECT 1 FROM proposal_versions v WHERE v.proposal_id = p.id) AS sent FROM proposals p WHERE p.deal_id = ANY($1::uuid[])`, [rows.map((r) => r.id)])).rows,
+    plays: plays.map((p) => ({ id: p.id, dealId: p.deal_id })),
     canLink: !account && !!rows[0]?.mine,
     canStart: !!account && (await canStartDeal(db)), crm: await connectedCrm(db),
   };

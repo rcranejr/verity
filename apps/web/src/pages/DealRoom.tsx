@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { dealStory, DEFAULT_ASKS, INTENT_LABELS, openGaps, QUESTIONS, agreedPoint, type Intent, type QuestionKey } from "@verity/core";
-import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type CompanyHome, type Evidence, type Me, type MethodologyScore } from "../api";
+import { DEFAULT_ASKS, mustBeTrue, INTENT_LABELS, openGaps, QUESTIONS, agreedPoint, type Intent, type QuestionKey } from "@verity/core";
+import { api, CATEGORY_LABELS, money, QUESTION_LABELS, STATUS_LABELS, type DealRoom as Room, type CompanyHome, type Evidence, type Guide, type Me, type MethodologyScore } from "../api";
 import { Bar, Icon, Pill, ScoreRing, Skeleton, scoreColor, shortDate } from "../components/ui";
 import { TechnicalWin } from "../components/TechnicalWin";
 import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/EvidenceActions";
@@ -11,7 +11,8 @@ import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
 import { StopCard } from "../components/Stops";
 import { DealPeople } from "../components/BuyerPath";
-import { Hero, type HeroStep } from "../components/Hero";
+import { EmailDraft, type Act } from "../components/GuideForms";
+import { Road } from "../components/Road";
 import { CloseDeal } from "../components/DealStart";
 import { useSide } from "../components/Side";
 import { Docs } from "./Company";
@@ -45,7 +46,7 @@ export function DealView({ id, me, home }: { id: string; me: Me; home: CompanyHo
   const planOnly = lensModule?.elements.filter((e) => e.signals.every((sig) => sig.startsWith("plan."))) ?? [];
   const techEmpty = !connected.technical.items.length && !connected.technical.team.length && !connected.technical.requests.length;
   const count = (s: string) => truth.questions.filter((q) => q.status === s).length;
-  const isOwner = deal.owner_id === me.id;
+  const isOwner = deal.owner_id === me.id, play = home.plays.find((p) => p.dealId === deal.id)?.id;
 
   // Reality check: rep entries compared with what buyers said on the same question.
   const checks = evidence.filter((e) => e.source_type === "rep_entry").map((rep) => {
@@ -61,56 +62,21 @@ export function DealView({ id, me, home }: { id: string; me: Me; home: CompanyHo
   return (
     <>
       {!deal.is_closed && <StopCard dealId={deal.id} stop={room.data.stop} letGoAt={deal.let_go_at} canAct={room.data.canAct} />}
-      <DealHero room={room.data} home={home} theirs={theirs} />
-      <div className="cotwo">
-        <NextStep room={room.data} isOwner={isOwner} />
-        <DealPeople room={room.data} onSaved={refresh} />
+      <DealTop room={room.data} home={home} theirs={theirs} isOwner={isOwner} />
+      <Road room={room.data} home={home} />
+      <NextStep room={room.data} isOwner={isOwner} />
+      <div className="dtwo">
+        <TrueBefore room={room.data} />
+        <div className="col">
+          <DealPeople room={room.data} onSaved={refresh} />
+          {!theirs && <ForecastCard room={room.data} isOwner={isOwner} />}
+        </div>
       </div>
-      <Story room={room.data} />
       <Docs>
         {isOwner && !deal.is_closed ? <ProposalButton dealId={deal.id} have={home.proposals.some((p) => p.dealId === deal.id)} /> : home.proposals.filter((p) => p.dealId === deal.id).map((p) => <Link key={p.id} to={`/proposals/${p.id}`}>Proposal</Link>)}
         {deal.account_id && <><Link to={`/accounts/${deal.account_id}/mutual-plan`}>Shared dates{home.dates ? `, ${home.dates.done} of ${home.dates.total} done` : ""}</Link>
-          <Link to={`/accounts/${deal.account_id}/plan`}>Account plan</Link><Link to={`/accounts/${deal.account_id}/details?section=white-space`}>Where we fit</Link></>}
+          <Link to={`/accounts/${deal.account_id}/plan${play ? `?play=${play}` : ""}`}>Account plan</Link></>}
       </Docs>
-      {!theirs && <>
-      <section className="card" style={{ padding: "14px 20px", display: "flex", flexWrap: "wrap", gap: "14px 28px", alignItems: "flex-start" }}>
-        <div>
-          <div className="lbl">Forecast call</div>
-          <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
-            <span className="note">Rep</span>{connected.forecast.rep ? <Pill kind={connected.forecast.rep}>{CATEGORY_LABELS[connected.forecast.rep]}</Pill> : <Pill kind="missing">Not set</Pill>}
-            <span className="note">CRM</span><Pill kind={connected.forecast.crm}>{CATEGORY_LABELS[connected.forecast.crm]}</Pill>
-            <span className="note">Evidence</span><Pill kind={connected.forecast.evidence === "commit" ? "commit-ev" : connected.forecast.evidence}>{CATEGORY_LABELS[connected.forecast.evidence]}</Pill>
-          </div>
-        </div>
-        <div style={{ minWidth: 180 }}>
-          <div className="lbl">Next step</div>
-          <div style={{ fontSize: 14, marginTop: 6 }}>{deal.next_step ?? <span className="note">None on record</span>}</div>
-        </div>
-        {isOwner && !deal.is_closed && !(home.crm && home.deals.find((d) => d.id === deal.id)?.inCrm) && <CloseDeal id={deal.id} crm={home.crm} />}
-        <div>
-          <div className="lbl">Activity, 14 days</div>
-          <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600, color: connected.recentActivities < 2 ? "var(--red)" : undefined }}>{connected.recentActivities}</div>
-        </div>
-        {connected.meetings.length > 0 && (
-          <div>
-            <div className="lbl">Meetings</div>
-            {connected.meetings.map((m) => (
-              <Link key={m.id} to={`/meetings/${m.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>
-                {new Date(m.occurred_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })} · {m.subject ?? "Meeting"} →
-              </Link>
-            ))}
-          </div>
-        )}
-        {(connected.crmUpdates.length > 0 || connected.followUps.length > 0) && (
-          <div>
-            <div className="lbl">Waiting on {isOwner ? "you" : deal.owner_name.split(" ")[0]}</div>
-            {connected.crmUpdates.length > 0 && <Link to="/today#crm-updates" style={{ display: "block", fontSize: 14, marginTop: 6 }}>{connected.crmUpdates.length} CRM update{connected.crmUpdates.length === 1 ? "" : "s"} to approve →</Link>}
-            {connected.followUps.map((f) => <Link key={f.id} to={`/follow-ups/${f.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>Recap draft: {f.subject} →</Link>)}
-          </div>
-        )}
-      </section>
-      </>}
-
       <div className="dealcards">
           <div className="col">
             {theirs && !deal.is_closed && <IntentCard intent={room.data.intent} />}
@@ -247,65 +213,100 @@ export function DealView({ id, me, home }: { id: string; me: Me; home: CompanyHo
 
 const daysTo = (d: string) => Math.floor((Date.parse(`${d.slice(0, 10)}T23:59:59`) - Date.now()) / 86_400_000);
 
-/** Where the deal is, by our stages or the question the buyer is on, and where the two don't fit. */
-function DealHero({ room, home, theirs }: { room: Room; home: CompanyHome; theirs: boolean }) {
-  const { deal, ours, path, apart, connected } = room;
-  const open = home.deals.filter((d) => !d.isClosed), nth = open.findIndex((d) => d.id === deal.id);
-  const stageAt = ours.stages.findIndex((s) => s.key === deal.stage), q = path.steps.find((s) => s.key === path.current);
-  const steps: HeroStep[] = theirs
-    ? path.steps.map((s) => ({ key: s.key, label: s.question, state: s.key === path.current ? (s.status === "at_risk" ? "warn" : "now") : s.status === "verified" ? "past" : s.status === "at_risk" ? "warn" : "next",
-        note: s.key === "paid_off" ? "After they buy" : s.status === "verified" ? "Answered" : s.status === "claimed" ? "To confirm" : s.status === "at_risk" ? "At risk" : undefined }))
-    : ours.stages.map((s, i) => ({ key: s.key, label: s.label, state: deal.is_won || i < stageAt ? "past" : i === stageAt ? "now" : "next" }));
+/** The money, how far off signing is, and where the deal stands on our stages or the buyer's questions. */
+function DealTop({ room, home, theirs, isOwner }: { room: Room; home: CompanyHome; theirs: boolean; isOwner: boolean }) {
+  const { deal, ours, path, apart } = room, left = deal.close_date ? daysTo(deal.close_date) : null;
+  const stageAt = ours.stages.findIndex((s) => s.key === deal.stage), q = path.steps.find((s) => s.key === path.current), play = home.plays.find((p) => p.dealId === deal.id)?.id;
   const stage = deal.is_closed ? (deal.is_won ? "Closed won" : "Closed lost") : ours.stages[stageAt]?.label ?? deal.stage.replace("_", " ");
-  const call = connected.forecast.rep ?? connected.forecast.crm;
+  const when = deal.is_closed ? (deal.is_won ? "won" : "lost") : left === null ? "no signing date yet" : left < 0 ? `the signing date passed ${-left} day${left === -1 ? "" : "s"} ago` : left === 0 ? "due to sign today" : `${left} day${left === 1 ? "" : "s"} from signing`;
+  const steps = theirs ? path.steps.filter((s) => s.key !== "paid_off" || deal.is_won).map((s) => ({ key: s.key as string, label: s.question, state: s.key === path.current ? (s.status === "at_risk" ? "warn" : "now") : s.status === "verified" ? "past" : s.status === "at_risk" ? "warn" : "next" }))
+    : ours.stages.map((s, i) => ({ key: s.key, label: s.label, state: deal.is_won || i < stageAt ? "past" : i === stageAt ? "now" : "next" }));
   const dates = home.dates?.dealId === deal.id && !deal.is_closed ? home.dates.apart?.replace(apart ? /^We say [^.]+\. / : "", "") : null;
   return (
-    <Hero label={theirs ? "The question the buyer is on" : "Our sales stages"}
-      eyebrow={[open.length > 1 && nth >= 0 ? `Deal ${nth + 1} of ${open.length}, ${deal.name}` : deal.name, theirs && q ? (q.status === "at_risk" ? "they may be back to asking" : "they may be asking") : null].filter(Boolean).join(": ")}
-      title={theirs ? (q ? `\u201c${q.question}\u201d` : "They chose not to go ahead.") : `${stage}${!deal.is_closed && ours.daysInStage ? `, ${ours.daysInStage} day${ours.daysInStage === 1 ? "" : "s"}` : ""}`}
-      help={theirs ? q?.help : null} amount={money(deal.amount)}
-      amountNote={deal.is_closed ? deal.owner_name : `${deal.owner_name.split(" ")[0]} calls it ${CATEGORY_LABELS[call]}. ${deal.close_date ? `${daysTo(deal.close_date) < 0 ? "Was due to close" : "Closes"} ${shortDate(deal.close_date)}` : "No close date"}`} steps={steps}>
-      {(apart || dates) && <div className="clash" role="note"><strong>The two sides disagree.</strong>{apart && <span>{theirs ? `${apart.ours}.` : apart.line}</span>}{dates && <span>{dates}</span>}</div>}
-    </Hero>
+    <header className="dtop">
+      <div className="row1">
+        <div>
+          <div className="note">{deal.name}. {theirs && q ? `${q.status === "at_risk" ? "They may be back to asking" : "They may be asking"} \u201c${q.question}\u201d` : `${stage}${!deal.is_closed ? " stage" : ""}${!deal.is_closed && ours.daysInStage ? `, ${ours.daysInStage} day${ours.daysInStage === 1 ? "" : "s"}` : ""}`}{!isOwner ? `. ${deal.owner_name}` : ""}{play && deal.account_id && <>. Started from a play in the <Link to={`/accounts/${deal.account_id}/plan?play=${play}`}>account plan</Link></>}</div>
+          <h1>{money(deal.amount)}, {when}</h1>
+        </div>
+        {isOwner && !deal.is_closed && !(home.crm && home.deals.find((d) => d.id === deal.id)?.inCrm) && <CloseDeal id={deal.id} crm={home.crm} />}
+      </div>
+      <ol className="dline" aria-label={theirs ? "The question the buyer is on" : "Our sales stages"}>{steps.map((s) => <li key={s.key} className={s.state} aria-current={s.state === "now" ? "step" : undefined}><i aria-hidden="true" /><span>{s.label}</span></li>)}</ol>
+      {(apart || dates) && <div className="dapart" role="note"><b>The two sides disagree.</b> {apart && <span>{theirs ? `${apart.ours}.` : apart.line}</span>} {dates && <span>{dates}</span>}</div>}
+    </header>
   );
 }
 
-/** The one thing to do next on this deal. */
+const MARK: Record<string, [string, string]> = { verified: ["check", "Confirmed"], claimed: ["dash", "To confirm"], at_risk: ["alert", "They took it back, or it doesn\u2019t match"], missing: ["alert", "Open"] };
+/** What has to be true before they sign, in their words. A gap is shown as a gap, with the question that fills it. */
+function TrueBefore({ room }: { room: Room }) {
+  const statuses = Object.fromEntries(room.truth.questions.map((q) => [q.key, q.status])), all = mustBeTrue(room.path.steps, room.evidence, statuses), yes = all.filter((x) => x.status === "verified").length;
+  return (
+    <section className="card dtrue">
+      <div className="card-head"><h2>{room.deal.is_closed ? "What was true when it closed" : "What has to be true before they sign"}</h2><span className="note">{yes} of {all.length} in their own words</span></div>
+      <ul>{all.map((x) => { const [icon, label] = MARK[x.status]!; return (
+        <li key={x.key} className={x.status}><Icon name={icon} size={20} /><div><span className="note">{x.title}</span>
+          <p className={x.text ? undefined : "gap"}>{x.text ? (x.quoted ? <>&ldquo;{x.text}&rdquo;</> : x.text) : x.key === "works_here" ? "The technical list settles this." : "We don\u2019t know yet."}</p>
+          <span className="by">{x.text ? `${[x.who, x.at && shortDate(x.at)].filter(Boolean).join(", ")}. ${label}` : ""}{!x.text && !room.deal.is_closed && x.question ? <>Ask: &ldquo;{DEFAULT_ASKS[x.question]}&rdquo;</> : ""}</span></div></li>); })}</ul>
+    </section>
+  );
+}
+
+/** Our call against what the buyer's words support, and what's waiting on the rep. */
+function ForecastCard({ room, isOwner }: { room: Room; isOwner: boolean }) {
+  const { deal, connected } = room, f = connected.forecast, owner = deal.owner_name.split(" ")[0];
+  return (
+    <section className="card dcall">
+      <h2>Forecast</h2>
+      <dl><dt>{isOwner ? "Your call" : `${owner}\u2019s call`}</dt><dd>{f.rep ? CATEGORY_LABELS[f.rep] : "Not set"}</dd><dt>What the CRM says</dt><dd>{CATEGORY_LABELS[f.crm]}</dd><dt>What the buyer&rsquo;s words support</dt><dd>{CATEGORY_LABELS[f.evidence]}</dd>
+        <dt>Activity, last 14 days</dt><dd className={connected.recentActivities < 2 ? "low" : undefined}>{connected.recentActivities}</dd></dl>
+      {deal.next_step && <div><div className="note">Next step on record</div>{deal.next_step}</div>}
+      {connected.meetings.map((m) => <Link key={m.id} to={`/meetings/${m.id}`}>{new Date(m.occurred_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}, {m.subject ?? "Meeting"}</Link>)}
+      {(connected.crmUpdates.length > 0 || connected.followUps.length > 0) && <div><div className="note">Waiting on {isOwner ? "you" : owner}</div>
+        {connected.crmUpdates.length > 0 && <Link to="/today#crm-updates">{connected.crmUpdates.length} CRM update{connected.crmUpdates.length === 1 ? "" : "s"} to approve</Link>}
+        {connected.followUps.map((u) => <Link key={u.id} to={`/follow-ups/${u.id}`}>Recap draft: {u.subject}</Link>)}</div>}
+    </section>
+  );
+}
+
+/** The one thing to do next on this deal, and the email that does it. */
 function NextStep({ room, isOwner }: { room: Room; isOwner: boolean }) {
-  const { truth, evidence, deal, connected } = room;
+  const { truth, evidence, deal, connected, people } = room, [params] = useSearchParams(), late = !deal.is_closed && !!deal.close_date && daysTo(deal.close_date) < 0;
+  const [writing, setWriting] = useState(isOwner && !!deal.account_id && params.get("write") === "date");
   const next = openGaps(truth.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status })))[0];
   const heard = next?.status === "claimed" ? evidence.find((e) => e.question_key === next.key && e.status === "claimed") : undefined;
-  const call = connected.meetings.find((m) => Date.parse(m.occurred_at) > Date.now() - 3_600_000), mine = isOwner && !deal.is_closed;
-  if (deal.is_closed) return <section className="card conext"><div className="note">This deal is closed</div><h2>{deal.is_won ? "They bought. Find out if it paid off." : "Keep what you learned for next time."}</h2>{deal.is_won && deal.account_id && <div className="g-btns"><Link className="btn light" to={`/accounts/${deal.account_id}?view=customer`}>Open the customer</Link></div>}</section>;
+  const call = connected.meetings.find((m) => Date.parse(m.occurred_at) > Date.now() - 3_600_000), mine = isOwner && !deal.is_closed, who = people.find((p) => p.heard)?.name ?? null;
+  if (deal.is_closed) return <section className="dnext"><div><div className="sub">This deal is closed</div><h2>{deal.is_won ? "They bought. Find out if it paid off." : "Keep what you learned for next time."}</h2></div>{deal.account_id && <div className="g-btns"><Link className="btn light" to={`/accounts/${deal.account_id}${deal.is_won ? "?view=customer" : ""}`}>{deal.is_won ? "Open the customer" : "See what else is open there"}</Link></div>}</section>;
+  const ask = late || !next ? "What has to happen before you can sign?" : DEFAULT_ASKS[next.key];
   return (
-    <section className="card conext" aria-label="Next step">
-      <div className="note">Do this next{call ? `: ${call.subject ?? "call"}, ${new Date(call.occurred_at).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}` : ""}</div>
-      {!next ? <h2>Every question is confirmed. Agree the signing date.</h2> : heard ? <><h2>Get them to confirm: &ldquo;{heard.summary}&rdquo;</h2><p>You heard it. Only their word makes it count.</p></>
-        : <><h2>Ask: &ldquo;{DEFAULT_ASKS[next.key]}&rdquo;</h2><p>{next.status === "at_risk" ? "What the buyer said goes against what we have on this." : `Nobody has told you the answer to \u201c${QUESTION_LABELS[next.key]}\u201d yet.`}</p></>}
-      <div className="g-btns">
-        {call && <Link className="btn light" to={`/meetings/${call.id}?view=before`}>Get ready for the call</Link>}
-        {mine && heard && <button className={`btn${call ? "" : " light"}`} onClick={() => document.getElementById("confirm")?.scrollIntoView({ behavior: "smooth", block: "center" })}>Send it to them</button>}
-        {next && !heard && !call && <Link className="btn light" to={`/deals/${deal.id}/call?view=before`}>Get ready for a call</Link>}
-        <Link className="btn" to={`/deals/${deal.id}/call?view=after`}>Say what happened</Link>
-        {mine && !next && deal.account_id && <Link className={`btn${call ? "" : " light"}`} to={`/accounts/${deal.account_id}/mutual-plan`}>Open the shared dates</Link>}
-      </div>
-    </section>
+    <>
+      <section className="dnext" aria-label="Next step">
+        <div>
+          <div className="sub">Do this next{call ? `: ${call.subject ?? "call"}, ${new Date(call.occurred_at).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}` : ""}</div>
+          {late ? <><h2>Ask{who ? ` ${who.split(" ")[0]}` : ""}: &ldquo;{ask}&rdquo;</h2><p>The signing date has passed, so the forecast needs a new one from them.</p></>
+            : !next ? <h2>Every question is confirmed. Agree the signing date.</h2> : heard ? <><h2>Get them to confirm: &ldquo;{heard.summary}&rdquo;</h2><p>You heard it. Only their word makes it count.</p></>
+            : <><h2>Ask{who ? ` ${who.split(" ")[0]}` : ""}: &ldquo;{ask}&rdquo;</h2><p>{next.status === "at_risk" ? "What the buyer said goes against what we have on this." : `Nobody has told you the answer to \u201c${QUESTION_LABELS[next.key]}\u201d yet.`}</p></>}
+        </div>
+        <div className="g-btns">
+          {mine && heard && !late ? <button className="btn light" onClick={() => document.getElementById("confirm")?.scrollIntoView({ behavior: "smooth", block: "center" })}>Send it to them</button>
+            : mine && deal.account_id && !writing && <button className="btn light" onClick={() => setWriting(true)}>Write it for me</button>}
+          <Link className="btn dark" to={call ? `/meetings/${call.id}?view=before` : `/deals/${deal.id}/call?view=before`}>Get ready for {call ? "the" : "a"} call</Link>
+          <Link className="btn dark" to={`/deals/${deal.id}/call?view=after`}>Say what happened</Link>
+        </div>
+      </section>
+      {writing && deal.account_id && <DealEmail accountId={deal.account_id} dealId={deal.id} ask={ask} to={who} close={() => setWriting(false)} />}
+    </>
   );
 }
 
-const SAID = { confirmed: ["verified", "Confirmed"], to_confirm: ["claimed", "To confirm"], took_back: ["at_risk", "They took it back"], unknown: ["missing", "Open"] } as const;
-/** The buyer's story in their words. A gap is shown as a gap, with the question that fills it. */
-function Story({ room }: { room: Room }) {
-  const buyers = room.evidence.filter((e) => e.source_type !== "rep_entry").length;
-  return (
-    <section className="card">
-      <div className="card-head"><h2>Their story so far</h2><span className="note">{buyers ? `From ${buyers} thing${buyers === 1 ? "" : "s"} the buyer said or did` : "The buyer hasn\u2019t said anything yet"}</span></div>
-      <div className="story">{dealStory(room.evidence).map((s) => (
-        <div key={s.key}><span className="note">{s.title}</span><p className={s.text ? undefined : "gap"}>{s.text ? (s.quoted ? <>&ldquo;{s.text}&rdquo;</> : s.text) : "We don\u2019t know yet."}</p>
-          <span className="by">{s.text ? <>{s.who && <span className="note">{s.who}{s.at ? `, ${shortDate(s.at)}` : ""}</span>}<Pill kind={SAID[s.state][0]}>{SAID[s.state][1]}</Pill></> : !room.deal.is_closed && <span className="note">Ask: &ldquo;{DEFAULT_ASKS[s.key as QuestionKey]}&rdquo;</span>}</span></div>
-      ))}</div>
-    </section>
-  );
+/** The question above as a short email, from the rep's own mailbox. */
+function DealEmail({ accountId, dealId, ask, to, close }: { accountId: string; dealId: string; ask: string; to: string | null; close: () => void }) {
+  const qc = useQueryClient(), q = useQuery({ queryKey: ["guide", accountId], queryFn: () => api<Guide>(`/accounts/${accountId}/guide`) });
+  const act: Act = async ({ path, method, body }) => { const g = await api<Guide>(`/accounts/${accountId}/guide${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }); for (const k of ["guide", "deal", "company"]) void qc.invalidateQueries({ queryKey: [k] }); return g; };
+  const bet = q.data?.bets.find((b) => b.deal?.id === dealId);
+  if (q.isLoading) return <Skeleton height={200} />;
+  if (!q.data || !bet || !q.data.canEdit) return <div className="error">{(q.error as Error)?.message ?? "Only the account\u2019s owner can write from here."}</div>;
+  return <div className="guide"><EmailDraft g={q.data} bet={bet} kind={bet.stage === "hunch" ? "first" : "after_reply"} to={to ?? bet.person} about={ask} act={act} close={close} /></div>;
 }
 
 /** Everything the buyer agreed to, and everything still open. */
@@ -339,22 +340,6 @@ function IntentCard({ intent }: { intent: Intent }) {
       </div>
       <div className="note">{intent.line}</div>
       {intent.actions.map((a, i) => <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 14 }}><span>{a.text}</span><span className="note" style={{ whiteSpace: "nowrap" }}>{shortDate(a.at)}</span></div>)}
-    </section>
-  );
-}
-
-const REVIEW: Record<string, string> = { holds: "Evidence holds", coach: "Let's talk about this one", move_call: "The call should move" };
-
-/** The latest note from the weekly evidence review, so the rep sees what their manager decided. */
-function LatestReview({ dealId }: { dealId: string }) {
-  const q = useQuery({ queryKey: ["deal-reviews", dealId], queryFn: () => api<{ outcome: string; note: string | null; reviewer: string; week: string }[]>(`/deals/${dealId}/reviews`) });
-  const r = q.data?.[0];
-  if (!r) return null;
-  return (
-    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div className="lbl">Weekly review · {r.reviewer} · week of {shortDate(r.week)}</div>
-      <div style={{ fontWeight: 600 }}>{REVIEW[r.outcome] ?? r.outcome}</div>
-      {r.note && <div style={{ fontSize: 14, lineHeight: 1.5 }}>&ldquo;{r.note}&rdquo;</div>}
     </section>
   );
 }

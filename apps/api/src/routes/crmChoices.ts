@@ -5,6 +5,8 @@ import { LEADER_ROLES } from "@verity/core";
 import { crmChoices, makeCustomer, queueForCrm } from "@verity/crm";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
+import { linkDeal, placeDeal } from "../accountMap.js";
+import { canEdit } from "./cockpit.js";
 import { openStages } from "../buyerPath.js";
 import type { CrmConfig } from "./integrations.js";
 import { writeBackNow } from "./today.js";
@@ -13,7 +15,7 @@ const uuid = z.string().uuid();
 const choicesBody = z.object({ dealStart: z.enum(["crm", "both"]), wonCustomer: z.boolean(), wonPromises: z.boolean(), wonToCrm: z.boolean(), peopleToCrm: z.boolean() }).partial().strict();
 const COLUMN = { dealStart: "deal_start", wonCustomer: "won_customer", wonPromises: "won_promises", wonToCrm: "won_to_crm", peopleToCrm: "people_to_crm" } as const;
 const day = z.string().date();
-const dealBody = z.object({ name: z.string().trim().min(2).max(200), amount: z.number().min(0).max(1e10), closeDate: day });
+const dealBody = z.object({ name: z.string().trim().min(2).max(200), amount: z.number().min(0).max(1e10), closeDate: day, /** The play or the square on the account it came from. */ betId: uuid.nullish(), square: z.object({ unit: z.string().trim().min(1).max(80), productId: uuid.nullable(), product: z.string().trim().max(120).nullable() }).nullish() });
 const customerBody = z.object({ arr: z.number().min(0).max(1e10), renewalDate: day.nullable(), csmId: uuid.nullable() }).partial().strict();
 const SELLERS: string[] = ["rep", ...LEADER_ROLES];
 const roleOf = async (db: Db) => (await db.query<{ role: string }>("SELECT role FROM users WHERE id = app_user_id()")).rows[0]?.role ?? "";
@@ -64,6 +66,13 @@ export const crmChoiceRoutes: FastifyPluginAsync<{ inContext: InContext; now: ()
       const stage = (await openStages(db))[0]!.key;
       const id = (await db.query<{ id: string }>(
         "INSERT INTO deals (tenant_id, account_id, owner_id, name, amount, stage, close_date) VALUES ($1, $2, app_user_id(), $3, $4, $5, $6) RETURNING id", [req.ctx.tenantId, a.id, b.data.name, b.data.amount, stage, b.data.closeDate])).rows[0]!.id;
+      const { betId, square } = b.data;
+      if ((betId || square) && (await canEdit(db, a.id))) {
+        const bet = betId ? (await db.query<{ id: string }>("SELECT id FROM account_bets WHERE id = $1 AND account_id = $2 AND dropped_at IS NULL", [betId, a.id])).rows[0]?.id
+          : (await db.query<{ id: string }>("SELECT id FROM account_bets WHERE account_id = $1 AND unit = $2 AND (product_id = $3 OR ($3::uuid IS NULL AND product_name = $4)) AND dropped_at IS NULL", [a.id, square!.unit, square!.productId, square!.product])).rows[0]?.id;
+        if (bet) await linkDeal(db, req.ctx, a.id, bet, id);
+        if (square) await placeDeal(db, req.ctx.tenantId, a.id, id, square);
+      }
       const toCrm = await queueForCrm(db, req.ctx, "deal", id);
       await audit(db, req.ctx, { actorType: "user", action: "deal.start", entityType: "deal", entityId: id, details: { accountId: a.id, toCrm } });
       return { id, toCrm };

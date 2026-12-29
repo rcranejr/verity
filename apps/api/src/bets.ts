@@ -14,6 +14,7 @@ export interface StoredApproach {
 interface BetRow {
   id: string; account_id: string; unit: string; product_id: string | null; statement: string; why_now: Backed | null; reasons: Backed[]; against: Against[];
   approach: StoredApproach | null; origin: "ai" | "rep"; deal_id: string | null;
+  product_name: string | null; amount: number | null; target_date: string | null; created_at: Date;
 }
 interface DealRow { id: string; account_id: string; name: string; amount: number; close_date: Date | null; owner_id: string }
 interface EvidenceRow { deal_id: string; question_key: QuestionKey; status: "verified" | "claimed" | "contradicted"; source_type: string; speaker: string | null; quote: string | null; summary: string; occurred_at: Date }
@@ -47,7 +48,7 @@ export async function loadBets(db: Db, ids: string[], now: Date): Promise<Map<st
   const [accounts, plans, bets, touches, deals, researched, signals, customers] = await Promise.all([
     db.query<{ account_id: string; name: string }>("SELECT id AS account_id, name FROM accounts WHERE id = ANY($1::uuid[])", [ids]),
     db.query<{ account_id: string; motion: Motion | null; chosen_bet_id: string | null; parked_at: Date | null }>("SELECT account_id, motion, chosen_bet_id, parked_at FROM account_plans WHERE account_id = ANY($1::uuid[])", [ids]),
-    db.query<BetRow>("SELECT id, account_id, unit, product_id, statement, why_now, reasons, against, approach, origin, deal_id FROM account_bets WHERE account_id = ANY($1::uuid[]) AND dropped_at IS NULL ORDER BY created_at", [ids]),
+    db.query<BetRow>("SELECT id, account_id, unit, product_id, product_name, statement, why_now, reasons, against, approach, origin, deal_id, amount::float8 AS amount, target_date::text AS target_date, created_at FROM account_bets WHERE account_id = ANY($1::uuid[]) AND dropped_at IS NULL ORDER BY created_at", [ids]),
     db.query<TouchRow & { account_id: string; bet_id: string }>("SELECT * FROM bet_touches WHERE account_id = ANY($1::uuid[]) ORDER BY at, id", [ids]),
     db.query<Omit<DealRow, "amount"> & { amount: string }>("SELECT id, account_id, name, amount, close_date, owner_id FROM deals WHERE account_id = ANY($1::uuid[]) AND NOT is_closed ORDER BY amount DESC", [ids]),
     db.query<{ account_id: string }>("SELECT DISTINCT account_id FROM account_research WHERE account_id = ANY($1::uuid[])", [ids]),
@@ -68,7 +69,7 @@ export async function loadBets(db: Db, ids: string[], now: Date): Promise<Map<st
     const c = customerOf.get(id)?.[0];
     const motion = plan?.motion ?? inferMotion({ wonDeals: c?.won ?? 0, owned: c?.owned ?? 0, isCustomer: !!c?.customer });
     const own = open.filter((d) => !stored.some((b) => b.deal_id === d.id)).map((d): BetRow => ({
-      id: `deal:${d.id}`, account_id: id, unit: d.name, product_id: null, statement: "You already have an open deal here.", why_now: null, reasons: [], against: [], approach: null, origin: "rep", deal_id: d.id }));
+      id: `deal:${d.id}`, account_id: id, unit: d.name, product_id: null, statement: "You already have an open deal here.", why_now: null, reasons: [], against: [], approach: null, origin: "rep", deal_id: d.id, product_name: null, amount: null, target_date: null, created_at: now }));
     const all = [...stored, ...own].map((b): Bet => {
       const said = evidence.filter((e) => e.deal_id === b.deal_id), t = mine.filter((x) => x.bet_id === b.id);
       // The latest word on each question wins, so something taken back isn't confirmed any more.

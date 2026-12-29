@@ -49,13 +49,16 @@ describe("the admin's CRM choices", () => {
   it("without a CRM, a rep starts a deal, wins it, and the customer is there with the right people able to change it", async () => {
     expect((await req("rep3", "POST", `/accounts/${acc}/deals`, deal)).statusCode).toBe(404);          // not their company
     expect((await req("rep1", "POST", `/accounts/${acc}/deals`, { ...deal, closeDate: "2027-01-01" })).statusCode).toBe(400);
-    const made = await req("rep1", "POST", `/accounts/${acc}/deals`, deal);
+    const made = await req("rep1", "POST", `/accounts/${acc}/deals`, { ...deal, square: { unit: "Second site", productId: null, product: "Cranes" } });
     expect([made.statusCode, made.json()]).toEqual([201, { id: expect.any(String), toCrm: false }]);
     expect((await req("rep1", "POST", `/accounts/${acc}/deals`, deal)).statusCode).toBe(409);
+    const square = async () => (await req("rep1", "GET", `/accounts/${acc}/map`)).json().cells[0];
+    expect(await square()).toMatchObject({ unit: "Second site", product: "Cranes", status: "in_pipeline", amount: 60000 });
     const id = made.json().id;
     expect((await req("rep1", "POST", "/promises", { dealId: id, text: "Train the night shift", due: "2027-03-20" })).statusCode).toBeLessThan(300);
     expect((await req("mgr1", "POST", `/deals/${id}/close`, { won: true })).statusCode).toBe(404);     // the owner closes it
     expect((await req("rep1", "POST", `/deals/${id}/close`, { won: true })).json()).toEqual({ accountId: acc, created: true, promises: 1 });
+    expect(await square()).toMatchObject({ status: "owned", amount: 60000, deal: null });
     expect((await req("rep1", "POST", `/deals/${id}/close`, { won: false })).statusCode).toBe(404);
     const c = (await req("rep1", "GET", `/accounts/${acc}/company`)).json();
     expect(c.customer).toMatchObject({ arr: 60000, renewalDate: "2028-03-10", since: "2027-03-10", csm: "Avery", canEdit: false, csms: [], promises: [{ text: "Train the night shift", status: "open" }] });
