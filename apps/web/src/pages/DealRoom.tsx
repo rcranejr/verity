@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dealStory, DEFAULT_ASKS, INTENT_LABELS, openGaps, QUESTIONS, agreedPoint, type Intent, type QuestionKey } from "@verity/core";
@@ -62,7 +62,7 @@ export function DealView({ id, me, home }: { id: string; me: Me; home: CompanyHo
       {!deal.is_closed && <StopCard dealId={deal.id} stop={room.data.stop} letGoAt={deal.let_go_at} canAct={room.data.canAct} />}
       <DealHero room={room.data} home={home} theirs={theirs} />
       <div className="cotwo">
-        <NextStep room={room.data} isOwner={isOwner} onSaved={refresh} />
+        <NextStep room={room.data} isOwner={isOwner} />
         <DealPeople room={room.data} onSaved={refresh} />
       </div>
       <Story room={room.data} />
@@ -94,7 +94,7 @@ export function DealView({ id, me, home }: { id: string; me: Me; home: CompanyHo
             <div className="lbl">Meetings</div>
             {connected.meetings.map((m) => (
               <Link key={m.id} to={`/meetings/${m.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>
-                {new Date(m.occurred_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })} · {m.subject ?? "Meeting"} · brief →
+                {new Date(m.occurred_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })} · {m.subject ?? "Meeting"} →
               </Link>
             ))}
           </div>
@@ -119,11 +119,7 @@ export function DealView({ id, me, home }: { id: string; me: Me; home: CompanyHo
           </div>
           <div className="col">
           {!deal.is_closed && <div id="confirm"><BuyerConfirmCard dealId={deal.id} onAnswered={refresh} /></div>}
-          {!theirs && isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
-          {!theirs && <details className="card" style={{ padding: "12px 16px" }}>
-            <summary className="note" style={{ cursor: "pointer" }}>Upload a transcript by hand</summary>
-            <div style={{ marginTop: 10 }}><TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} /></div>
-          </details>}</div>
+          {!deal.is_closed && <Talked dealId={deal.id} calls={calls} />}</div>
       </div>
 
       <details className="card fold">
@@ -273,8 +269,8 @@ function DealHero({ room, home, theirs }: { room: Room; home: CompanyHome; their
 }
 
 /** The one thing to do next on this deal. */
-function NextStep({ room, isOwner, onSaved }: { room: Room; isOwner: boolean; onSaved: () => void }) {
-  const { truth, evidence, deal, connected } = room, [told, setTold] = useState(false);
+function NextStep({ room, isOwner }: { room: Room; isOwner: boolean }) {
+  const { truth, evidence, deal, connected } = room;
   const next = openGaps(truth.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status })))[0];
   const heard = next?.status === "claimed" ? evidence.find((e) => e.question_key === next.key && e.status === "claimed") : undefined;
   const call = connected.meetings.find((m) => Date.parse(m.occurred_at) > Date.now() - 3_600_000), mine = isOwner && !deal.is_closed;
@@ -285,12 +281,12 @@ function NextStep({ room, isOwner, onSaved }: { room: Room; isOwner: boolean; on
       {!next ? <h2>Every question is confirmed. Agree the signing date.</h2> : heard ? <><h2>Get them to confirm: &ldquo;{heard.summary}&rdquo;</h2><p>You heard it. Only their word makes it count.</p></>
         : <><h2>Ask: &ldquo;{DEFAULT_ASKS[next.key]}&rdquo;</h2><p>{next.status === "at_risk" ? "What the buyer said goes against what we have on this." : `Nobody has told you the answer to \u201c${QUESTION_LABELS[next.key]}\u201d yet.`}</p></>}
       <div className="g-btns">
-        {call && <Link className="btn light" to={`/meetings/${call.id}`}>Get ready for the call</Link>}
+        {call && <Link className="btn light" to={`/meetings/${call.id}?view=before`}>Get ready for the call</Link>}
         {mine && heard && <button className={`btn${call ? "" : " light"}`} onClick={() => document.getElementById("confirm")?.scrollIntoView({ behavior: "smooth", block: "center" })}>Send it to them</button>}
-        {mine && next && !heard && !told && <button className={`btn${call ? "" : " light"}`} onClick={() => setTold(true)}>They told me</button>}
+        {next && !heard && !call && <Link className="btn light" to={`/deals/${deal.id}/call?view=before`}>Get ready for a call</Link>}
+        <Link className="btn" to={`/deals/${deal.id}/call?view=after`}>Say what happened</Link>
         {mine && !next && deal.account_id && <Link className={`btn${call ? "" : " light"}`} to={`/accounts/${deal.account_id}/mutual-plan`}>Open the shared dates</Link>}
       </div>
-      {told && next && <RepEntry dealId={deal.id} question={next.key} onSaved={() => { setTold(false); onSaved(); }} />}
     </section>
   );
 }
@@ -361,55 +357,14 @@ function LatestReview({ dealId }: { dealId: string }) {
   );
 }
 
-function RepEntry({ dealId, question, onSaved }: { dealId: string; question?: string; onSaved: () => void }) {
-  const [questionKey, setQ] = useState(question ?? "why_now");
-  const [summary, setSummary] = useState("");
-  const m = useMutation({
-    mutationFn: () => api(`/deals/${dealId}/entries`, { method: "POST", body: JSON.stringify({ questionKey, summary }) }),
-    onSuccess: () => { setSummary(""); onSaved(); },
-  });
-  const submit = (e: FormEvent) => { e.preventDefault(); m.mutate(); };
+/** One place to say what happened, for a call, a chat or a recording. */
+function Talked({ dealId, calls }: { dealId: string; calls: Room["calls"] }) {
   return (
-    <form onSubmit={submit} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <h2>Add what you know</h2>
-      <div className="note">Saved as "To confirm" and counted at a quarter weight until a buyer confirms it.</div>
-      <select value={questionKey} onChange={(e) => setQ(e.target.value)} aria-label="Question">
-        {QUESTIONS.map((q) => <option key={q.key} value={q.key}>{q.label}</option>)}
-      </select>
-      <textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={3} aria-label="What you know" placeholder="e.g. They need to be live before the April peak season" />
-      {m.error && <div className="error">{(m.error as Error).message}</div>}
-      <button className="btn primary" disabled={summary.trim().length < 3 || m.isPending}>{m.isPending ? "Saving…" : "Save entry"}</button>
-    </form>
-  );
-}
-
-function TranscriptUpload({ dealId, onDone, calls }: { dealId: string; onDone: () => void; calls: Room["calls"] }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [source, setSource] = useState("zoom");
-  const m = useMutation({
-    mutationFn: async () => api<{ lines: number; buyerSpeakers: string[]; evidenceStored: number | null; readBack: string[] }>(`/deals/${dealId}/calls`, {
-      method: "POST",
-      body: JSON.stringify({ source, title: file!.name.replace(/\.vtt$/i, ""), occurredAt: new Date(file!.lastModified).toISOString(), vtt: await file!.text() }),
-    }),
-    onSuccess: () => { setFile(null); onDone(); },
-  });
-  return (
-    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <h2>Call transcripts</h2>
-      <div className="note">Upload a transcript file (.vtt) from Zoom, Teams or Meet. Selverity adds the buyer's words as evidence.</div>
-      <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source"><option value="zoom">Zoom</option><option value="teams">Teams</option><option value="meet">Google Meet</option></select>
-      <label className="btn" style={{ justifyContent: "center", borderStyle: "dashed", padding: 16 }}>
-        <Icon name="upload" />{file ? file.name : "Choose a .vtt file"}
-        <input type="file" accept=".vtt,text/vtt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      </label>
-      {m.data && <div className="success">Read {m.data.lines} lines. {m.data.evidenceStored === null ? "AI extraction is off on this server." : `${m.data.evidenceStored} pieces of evidence added.`}{m.data.readBack.length > 0 && ` The buyer agreed to ${m.data.readBack.length} thing${m.data.readBack.length === 1 ? "" : "s"} you read back.`}</div>}
-      {m.error && <div className="error">{(m.error as Error).message}</div>}
-      <button className="btn primary" disabled={!file || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Reading…" : "Upload transcript"}</button>
-      {calls.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
-          {calls.map((c) => <div key={c.id} className="note" style={{ display: "flex", justifyContent: "space-between" }}><span>{c.title}</span><span>{shortDate(c.occurred_at)}</span></div>)}
-        </div>
-      )}
+    <section className="card talked">
+      <h2>Talked to them?</h2>
+      <div className="note">Say what happened once. We sort it into what they said, dates, next steps and new people. Add a transcript there too.</div>
+      <div><Link className="btn primary" to={`/deals/${dealId}/call?view=after`}>Say what happened</Link></div>
+      {calls.length > 0 && <div className="recs"><div className="note">Recordings we have</div>{calls.map((c) => <div key={c.id}><span>{c.title}</span><span className="note">{shortDate(c.occurred_at)}</span></div>)}</div>}
     </section>
   );
 }

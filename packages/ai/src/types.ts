@@ -1,5 +1,9 @@
 import type { z } from "zod";
 
+export type PhotoType = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+export interface Photo { type: PhotoType; /** Base64. */ data: string }
+export type MessagePart = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: PhotoType; data: string } };
+
 /** The minimal slice of the Anthropic SDK the gateway uses, so tests can swap in a fake. */
 export interface ModelClient {
   messages: {
@@ -7,7 +11,7 @@ export interface ModelClient {
       model: string;
       max_tokens: number;
       system: string;
-      messages: { role: "user" | "assistant"; content: string }[];
+      messages: { role: "user" | "assistant"; content: string | MessagePart[] }[];
     }): Promise<{
       content: Array<{ type: string; text?: string }>;
       usage: { input_tokens: number; output_tokens: number };

@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { buyerNow, sidesApart, buyerStepFor, whoToAsk, questionLabel, buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { callGoal, seatsFor, buyerNow, sidesApart, buyerStepFor, whoToAsk, questionLabel, buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
 import { runwayFor, verifiedDays } from "../momentum.js";
 import type pg from "pg";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
@@ -30,8 +30,8 @@ async function planStatusByAccount(db: Db, accountIds: string[]) {
 
 /** Builds the brief for one meeting: goal, people, questions to ask, risks. */
 export async function briefFor(db: Db, dealId: string, now: Date) {
-  const deal = (await db.query<{ id: string; name: string; stage: string; amount: string; account_id: string | null; close_date: Date | null; next_step: string | null }>(
-    "SELECT id, name, stage, amount, account_id, close_date, next_step FROM deals WHERE id = $1", [dealId])).rows[0];
+  const deal = (await db.query<{ id: string; name: string; stage: string; amount: string; account_id: string | null; close_date: Date | null; next_step: string | null; is_closed: boolean; is_won: boolean; mine: boolean }>(
+    "SELECT id, name, stage, amount, account_id, close_date, next_step, is_closed, is_won, owner_id = app_user_id() AS mine FROM deals WHERE id = $1", [dealId])).rows[0];
   if (!deal) return null;
   const truth = (await truthForDeals(db, [deal.id], await loadWeights(db), now)).get(deal.id)!;
   const ev = (await db.query<{ question_key: string; status: string; summary: string; speaker: string | null; quote: string | null; occurred_at: Date }>(
@@ -53,7 +53,10 @@ export async function briefFor(db: Db, dealId: string, now: Date) {
   const asked = deal.account_id ? (await db.query<{ title: string }>(
     "SELECT title FROM account_initiatives WHERE account_id = $1 AND asked_at IS NOT NULL AND status = 'ask'", [deal.account_id])).rows : [];
   for (const a of asked) brief.risks.push(`Ask about their initiative: ${a.title}`);
+  const buyer = (await pathsForDeals(db, [{ id: deal.id, accountId: deal.account_id, isClosed: deal.is_closed, isWon: deal.is_won, statuses: Object.fromEntries(truth.questions.map((q) => [q.key, q.status])) }])).get(deal.id)!;
   return {
+    leave: callGoal(brief.questions[0]?.key ?? null, deal.is_won), asking: buyer.path.steps.find((s) => s.key === buyer.path.current)?.question ?? null, seats: seatsFor(buyer.people, buyer.path.current),
+    isClosed: deal.is_closed, mine: deal.mine,
     deal: { id: deal.id, name: deal.name, stage: deal.stage, amount: Number(deal.amount), closeDate: deal.close_date, nextStep: deal.next_step, accountId: deal.account_id, truthScore: truth.score },
     ...brief,
     // Heard from the buyer but never confirmed: the meeting is the easiest place to settle it.
@@ -85,8 +88,31 @@ const basics = z.object({
 const decide = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
 const draftEdit = z.object({ subject: z.string().min(1).max(200).optional(), body: z.string().min(1).max(20_000).optional(), status: z.enum(["draft", "sent", "dismissed"]).optional() });
 
+/** The owner's changes to their open deal, recorded for the CRM the same way as an approved update. Null when it isn't theirs or isn't open. */
+export async function saveBasics(db: Db, ctx: RequestContext, dealId: string, b: z.infer<typeof basics>): Promise<string[] | null> {
+  const deal = (await db.query<{ id: string; next_step: string | null; close_date: string | null; rep_category: string | null }>(
+    "SELECT id, next_step, close_date::text AS close_date, rep_category FROM deals WHERE id = $1 AND owner_id = app_user_id() AND NOT is_closed FOR UPDATE", [dealId])).rows[0];
+  if (!deal) return null;
+  const changed: string[] = [];
+  for (const [field, value, was] of [["next_step", b.nextStep, deal.next_step], ["close_date", b.closeDate, deal.close_date]] as const) {
+    if (value === undefined || value === was) continue;
+    await db.query(`UPDATE deals SET ${field} = $1, updated_at = now() WHERE id = $2`, [value, deal.id]);
+    await db.query(
+      `INSERT INTO crm_update_proposals (tenant_id, deal_id, field, current_value, proposed_value, reason, source_ref, quote, status, decided_by, decided_at)
+       VALUES ($1, $2, $3, $4, $5, 'Changed by the deal owner in Selverity', $6, '', 'approved', app_user_id(), now())`,
+      [ctx.tenantId, deal.id, field, was, value, `user:${ctx.userId}`]);
+    changed.push(field);
+  }
+  if (b.category && b.category !== deal.rep_category) {
+    await db.query("UPDATE deals SET rep_category = $1 WHERE id = $2", [b.category, deal.id]);
+    changed.push("category");
+  }
+  if (changed.length) await audit(db, ctx, { actorType: "user", action: "deal.update", entityType: "deal", entityId: deal.id, details: { changed } });
+  return changed;
+}
+
 /** After a rep approves CRM updates, write them to the CRM right away instead of waiting for the next scheduled sync. */
-async function writeBackNow(pool: pg.Pool, crm: CrmConfig | undefined, ctx: RequestContext) {
+export async function writeBackNow(pool: pg.Pool, crm: CrmConfig | undefined, ctx: RequestContext) {
   if (!crm) return;
   const target = await withContext(pool, ctx, async (db) => {
     const c = (await db.query<{ provider: Provider }>("SELECT provider FROM crm_connections WHERE status IN ('connected','error') AND encrypted_tokens IS NOT NULL LIMIT 1")).rows[0];
@@ -247,18 +273,6 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
     inContext(req, (db) => todayFor(db, req.ctx.userId, now(), validZone(req.query.tz))),
   );
 
-  /** Pre-call brief for a meeting (an activity of kind 'meeting' linked to a deal). */
-  app.get<{ Params: { id: string } }>("/meetings/:id/brief", (req, reply) =>
-    inContext(req, async (db) => {
-      if (!z.string().uuid().safeParse(req.params.id).success) return reply.code(404).send({ error: "Meeting not found" });
-      const m = (await db.query<{ id: string; subject: string | null; occurred_at: Date; deal_id: string | null }>(
-        "SELECT id, subject, occurred_at, deal_id FROM activities WHERE id = $1 AND kind = 'meeting'", [req.params.id])).rows[0];
-      if (!m) return reply.code(404).send({ error: "Meeting not found" });
-      if (!m.deal_id) return { meeting: { id: m.id, title: m.subject, at: m.occurred_at }, brief: null };
-      return { meeting: { id: m.id, title: m.subject, at: m.occurred_at }, brief: await briefFor(db, m.deal_id, now()) };
-    }),
-  );
-
   /**
    * The owner changes their open deal's next step, close date or forecast category. The first two also go to the CRM,
    * recorded the same way as an approved update.
@@ -267,24 +281,8 @@ export const todayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => 
     const result = await inContext(req, async (db) => {
       const b = basics.safeParse(req.body);
       if (!b.success || !z.string().uuid().safeParse(req.params.id).success) return reply.code(400).send({ error: "Choose at least one thing to change" });
-      const deal = (await db.query<{ id: string; next_step: string | null; close_date: string | null; rep_category: string | null }>(
-        "SELECT id, next_step, close_date::text AS close_date, rep_category FROM deals WHERE id = $1 AND owner_id = app_user_id() AND NOT is_closed FOR UPDATE", [req.params.id])).rows[0];
-      if (!deal) return reply.code(404).send({ error: "Open deal not found, or it isn't yours" });
-      const changed: string[] = [];
-      for (const [field, value, was] of [["next_step", b.data.nextStep, deal.next_step], ["close_date", b.data.closeDate, deal.close_date]] as const) {
-        if (value === undefined || value === was) continue;
-        await db.query(`UPDATE deals SET ${field} = $1, updated_at = now() WHERE id = $2`, [value, deal.id]);
-        await db.query(
-          `INSERT INTO crm_update_proposals (tenant_id, deal_id, field, current_value, proposed_value, reason, source_ref, quote, status, decided_by, decided_at)
-           VALUES ($1, $2, $3, $4, $5, 'Changed by the deal owner in Selverity', $6, '', 'approved', app_user_id(), now())`,
-          [req.ctx.tenantId, deal.id, field, was, value, `user:${req.ctx.userId}`]);
-        changed.push(field);
-      }
-      if (b.data.category && b.data.category !== deal.rep_category) {
-        await db.query("UPDATE deals SET rep_category = $1 WHERE id = $2", [b.data.category, deal.id]);
-        changed.push("category");
-      }
-      if (changed.length) await audit(db, req.ctx, { actorType: "user", action: "deal.update", entityType: "deal", entityId: deal.id, details: { changed } });
+      const changed = await saveBasics(db, req.ctx, req.params.id, b.data);
+      if (!changed) return reply.code(404).send({ error: "Open deal not found, or it isn't yours" });
       return { changed };
     });
     if (result && "changed" in result && result.changed.some((c) => c !== "category")) void writeBackNow(pool!, crm, req.ctx).catch((e) => req.log.error(e));

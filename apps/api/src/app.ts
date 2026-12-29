@@ -17,6 +17,7 @@ import { momentumRoutes } from "./routes/momentum.js";
 import { cockpitRoutes } from "./routes/cockpit.js";
 import { teamRoutes } from "./routes/team.js";
 import { auditRoutes } from "./routes/audit.js";
+import { afterCallRoutes } from "./routes/afterCall.js";
 import { callRoutes } from "./routes/calls.js";
 import { adminRoutes } from "./routes/admin.js";
 import { journeyRoutes } from "./routes/journey.js";
@@ -208,6 +209,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(proposalRoutes, { inContext, now, gateway: deps.gateway });
       secured.register(teamRoutes, { inContext, now });
       secured.register(auditRoutes, { inContext });
+      secured.register(afterCallRoutes, { inContext, now, gateway: deps.gateway, pool: deps.pool, crm: deps.crm });
       secured.register(callRoutes, { inContext, gateway: deps.gateway });
       secured.register(adminRoutes, { inContext });
       secured.register(journeyRoutes, { inContext });

@@ -38,7 +38,7 @@ export function screenFor(p: OpenPanel | undefined): { to: string; label: string
   const name = p.name ?? "the company";
   switch (p.panel) {
     case "account": return p.id ? { to: `/accounts/${p.id}`, label: name } : null;
-    case "meeting": return p.id ? { to: `/meetings/${p.id}`, label: "the full brief" } : null;
+    case "meeting": return p.id ? { to: `/meetings/${p.id}`, label: "this call" } : null;
     case "forecast": return { to: "/forecast", label: "Forecast" };
     case "team_forecast": return { to: "/team-forecast", label: "Forecast" };
     case "today": return { to: "/today", label: "Today" };
@@ -110,16 +110,16 @@ function AccountPanel({ id }: { id: string }) {
 function MeetingPanel({ id }: { id: string }) {
   const q = useQuery({ queryKey: ["brief", id], queryFn: () => api<MeetingBriefData>(`/meetings/${id}/brief`) });
   return (
-    <Panel title={q.data?.meeting.title ?? "Meeting"} to={`/meetings/${id}`} link="Open the full brief" q={q}>
+    <Panel title={q.data?.meeting?.title ?? "Meeting"} to={`/meetings/${id}`} link="Before and after this call" q={q}>
       {(d) => !d.brief ? <div className="note">This meeting isn't linked to a deal, so there's no brief.</div> : (
         <div className="askcols">
           <div>
             {d.brief.toConfirm.length > 0 && <><div className="lbl">Check these with them</div><ul className="plain">{d.brief.toConfirm.map((x, i) => <li key={i}>&ldquo;{x.statement}&rdquo;<div className="note">{x.sentAt ? "Sent to them, no answer yet" : "Not confirmed yet"}</div></li>)}</ul></>}
-            <div className="lbl">Questions to ask</div>
+            <div className="lbl">{d.brief.leave}</div>
             {d.brief.questions.length ? <ul className="plain">{d.brief.questions.map((x) => <li key={x.key}>&ldquo;{x.ask}&rdquo;<div className="note">{x.label}</div></li>)}</ul> : <div className="note">Every question is confirmed. Agree the close plan and the date.</div>}
           </div>
           <div>
-            <div className="lbl">{new Date(d.meeting.at).toLocaleString("en-US", { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</div>
+            <div className="lbl">{new Date(d.meeting!.at).toLocaleString("en-US", { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</div>
             <ul className="plain">{d.brief.people.map((x) => <li key={x.name}>{x.name}{x.title && <span className="note"> {x.title}</span>}</li>)}</ul>
             {d.brief.risks.length > 0 && <><div className="lbl">Risks to watch</div><ul className="plain">{d.brief.risks.map((r) => <li key={r}>{r}</li>)}</ul></>}
           </div>

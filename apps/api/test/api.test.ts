@@ -75,7 +75,7 @@ function fakeAsk(content: string) {
 
 const fakeModel = {
   messages: {
-    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("match what a seller offers") ? say(fakeFit) : req.system.includes("brief a salesperson on one company") ? say(fakeLearn) : req.system.includes("decide where to start at one company") ? say(fakeBets) : req.system.includes("one first conversation with one team") ? say(fakeApproach) : req.system.includes("send from their own mailbox") ? say(fakeEmail) : req.system.includes("then someone there talked") ? say(fakeReading) : req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("build apps for a sales team") ? fakeScreen(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
+    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("rough note about a call") && req.messages[0]!.content.includes("Helen Park") ? say({ points: [{ questionKey: "worth", summary: "The number is $900K", who: null }, { questionKey: "decider", summary: "Helen signs off", who: "Helen Park" }], closeDate: null, promises: [], people: [{ name: "Helen Park", title: "CFO" }] }) : req.system.includes("read a photo") ? say({ text: (req.messages[0]!.content as unknown as { type: string }[])[0]!.type === "image" ? "Legal needs a month" : "" }) : req.system.includes("match what a seller offers") ? say(fakeFit) : req.system.includes("brief a salesperson on one company") ? say(fakeLearn) : req.system.includes("decide where to start at one company") ? say(fakeBets) : req.system.includes("one first conversation with one team") ? say(fakeApproach) : req.system.includes("send from their own mailbox") ? say(fakeEmail) : req.system.includes("then someone there talked") ? say(fakeReading) : req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("build apps for a sales team") ? fakeScreen(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
       content: [{ type: "text", text: JSON.stringify({
         recap: { subject: "Recap: business case", body: "Marcus, thanks for the time today.", nextSteps: [{ text: "Send the order form", owner: "rep1", due: null }] },
         crmUpdates: [
@@ -749,6 +749,45 @@ describe("momentum: Today v2, build block and team pace", () => {
     expect((await app.inject({ method: "POST", url: `/meetings/${meetingId}/debrief`, headers: await as("rep2"), payload })).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: `/meetings/${meetingId}/debrief`, headers: await as("rep1"), payload })).statusCode).toBe(201);
     expect((await app.inject({ method: "POST", url: `/meetings/${meetingId}/debrief`, headers: await as("rep1"), payload })).statusCode).toBe(409);
+  });
+
+  it("one note after a call is sorted, checked, and saved together", async () => {
+    const id = s.deals.rep1, post = async (who: string, path: string, payload: object) => app.inject({ method: "POST", url: `/deals/${id}/${path}`, headers: await as(who), payload });
+    expect((await post("rep2", "sort", { note: "Marcus said legal takes a month" })).statusCode).toBe(404);
+    const r = (await post("rep1", "sort", { note: "Marcus Webb said legal takes about a month, so January 29 is the real date. I'll send the security answers by Friday.", today: "2027-01-06" })).json();
+    expect(r).toMatchObject({ closeDate: "2027-01-29", promises: [{ text: "Send the security answers", buyer: null, due: "2027-01-08" }] });
+    expect(r.points[0]).toMatchObject({ who: "Marcus Webb", questionKey: "process" });
+
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    const second = (await admin.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at) VALUES ($1,$2,$3,'meeting','Legal call','2027-01-05T17:00:00Z') RETURNING id", [s.tenantA, s.users.rep1, id])).rows[0].id;
+    const was = (await admin.query("SELECT close_date::text AS d, next_step FROM deals WHERE id = $1", [id])).rows[0];
+    const body = { meetingId: second, points: [{ questionKey: "process", summary: "Legal takes about a month", who: "Marcus Webb" }], closeDate: "2027-01-29", nextStep: "Send the security answers, by Jan 8", promises: [{ text: "Send the security answers", due: "2027-01-08" }] };
+    // A leader can see the deal, but its date and next step are the owner's. Nothing else is saved either.
+    expect((await post("mgr1", "after", body)).statusCode).toBe(403);
+    expect((await admin.query("SELECT 1 FROM promises WHERE deal_id = $1 AND text = 'Send the security answers'", [id])).rowCount).toBe(0);
+    expect((await post("rep1", "after", { ...body, promises: [{ text: "Send the security answers", due: "2026-01-08" }] })).statusCode).toBe(400);
+    expect((await post("rep1", "after", body)).json()).toMatchObject({ saved: { points: 1, promises: 1, people: 0, changed: ["next_step", "close_date"] }, heardFrom: "Marcus Webb" });
+    expect((await admin.query("SELECT close_date::text AS d, next_step FROM deals WHERE id = $1", [id])).rows[0]).toEqual({ d: "2027-01-29", next_step: "Send the security answers, by Jan 8" });
+    expect((await admin.query("SELECT status, speaker FROM evidence WHERE deal_id = $1 AND summary = 'Legal takes about a month'", [id])).rows).toEqual([{ status: "claimed", speaker: "Marcus Webb" }]);
+    expect((await admin.query("SELECT 1 FROM meeting_debriefs WHERE activity_id = $1", [second])).rowCount).toBe(1);
+    expect((await app.inject({ url: `/meetings/${second}/brief`, headers: await as("rep1") })).json().meeting.done).toBeTruthy();
+    await admin.query("DELETE FROM meeting_debriefs WHERE activity_id = $1", [second]); await admin.query("DELETE FROM activities WHERE id = $1", [second]);
+    await admin.query("DELETE FROM promises WHERE deal_id = $1 AND text = 'Send the security answers'", [id]); await admin.query("DELETE FROM evidence WHERE deal_id = $1 AND summary = 'Legal takes about a month'", [id]);
+    await admin.query("DELETE FROM crm_update_proposals WHERE deal_id = $1 AND proposed_value = ANY($2)", [id, ["2027-01-29", "Send the security answers, by Jan 8"]]);
+    await admin.query("UPDATE deals SET close_date = $2, next_step = $3 WHERE id = $1", [id, was.d, was.next_step]);
+    await admin.end();
+  });
+
+  it("Claude's sort is kept to what the note says, and a photo becomes text to check", async () => {
+    const id = s.deals.rep1, headers = await as("rep1");
+    const r = (await app.inject({ method: "POST", url: `/deals/${id}/sort`, headers, payload: { note: "Helen Park, CFO, joined. Helen signs off." } })).json();
+    expect(r).toMatchObject({ by: "claude", points: [{ questionKey: "decider", summary: "Helen signs off", who: "Helen Park" }] });
+    expect(JSON.stringify(r)).not.toContain("900K");
+    const photo = { type: "image/jpeg", data: "A".repeat(200) };
+    expect((await app.inject({ method: "POST", url: `/deals/${id}/read-photo`, headers, payload: photo })).json()).toEqual({ text: "Legal needs a month" });
+    expect((await app.inject({ method: "POST", url: `/deals/${id}/read-photo`, headers: await as("rep2"), payload: photo })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/deals/${id}/read-photo`, headers, payload: { ...photo, type: "image/svg+xml" } })).statusCode).toBe(400);
   });
 
   it("the build block lists the rep's own prospects with a reason to talk, and drops one once it's worked", async () => {
