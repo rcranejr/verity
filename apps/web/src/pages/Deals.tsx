@@ -3,10 +3,11 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, moneyK, type DealsHome } from "../api";
 import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
+import { useSide } from "../components/Side";
 import { Skeleton } from "../components/ui";
 import { BUYER_PATH } from "@verity/core";
 
-type View = "buyers" | "board" | "map" | "list";
+type View = "board" | "map" | "list";
 const CAT: Record<string, [string, string, string]> = { commit: ["Commit", "#EEF3F9", "#0F2A4A"], best_case: ["Best case", "#FEF3C7", "#92400E"], pipeline: ["Pipeline", "#F1F5F9", "#64748B"], omit: ["Omit", "#F1F5F9", "#94A3B8"] };
 const truthColor = (t: number) => (t >= 65 ? "#0D9488" : t >= 40 ? "#0F2A4A" : "#D97706");
 const TONE = { green: "#afce53", accent: "#7FA1C9", red: "#F87171" };
@@ -17,9 +18,9 @@ function CopyAsk({ text }: { text: string }) {
 }
 
 export function Deals() {
-  const nav = useNavigate();
+  const nav = useNavigate(), theirs = useSide() === "buyer";
   const [scope, setScope] = useState<DealsHome["scope"] | null>(null);
-  const [view, setView] = useState<View>("buyers");
+  const [view, setView] = useState<View>("board");
   const q = useQuery({ queryKey: ["deals-home", scope], queryFn: () => api<DealsHome>(`/home/deals${scope ? `?scope=${scope}` : ""}`) });
   if (q.isLoading) return <><Skeleton height={120} /><Skeleton height={420} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;
@@ -58,13 +59,13 @@ export function Deals() {
       <div className="row">
         <section className="card" style={{ flex: "999 1 600px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="card-head" style={{ marginBottom: 0 }}>
-            <h2>{view === "buyers" ? "What buyers may be asking themselves" : view === "board" ? "By stage" : view === "map" ? "Evidence map" : "All deals"}<span className="note" style={{ fontWeight: 400, marginLeft: 8 }}>{view === "board" ? "color is proof, height is size" : view === "map" ? "what the buyer backs, by close date" : ""}</span></h2>
-            <div className="seg" role="tablist" aria-label="View">{([["buyers", "Their questions"], ["board", "Our stages"], ["map", "Evidence map"], ["list", "List"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>)}</div>
+            <h2>{theirs ? "What buyers may be asking themselves" : view === "board" ? "By stage" : view === "map" ? "Evidence map" : "All deals"}<span className="note" style={{ fontWeight: 400, marginLeft: 8 }}>{theirs ? "" : view === "board" ? "color is proof, height is size" : view === "map" ? "what the buyer backs, by close date" : ""}</span></h2>
+            {!theirs && <div className="seg" role="tablist" aria-label="View">{([["board", "Stages"], ["map", "Evidence map"], ["list", "List"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
           </div>
-          {h.deals.length === 0 ? <div className="empty">No open deals here.</div> : view === "buyers" ? (
+          {h.deals.length === 0 ? <div className="empty">No open deals here.</div> : theirs ? (
             <BuyerBoard h={h} />
           ) : view === "board" ? (
-            <div style={{ display: "grid", gridTemplateColumns: `repeat(${h.stages.length}, minmax(160px, 1fr))`, gap: 10, overflowX: "auto" }}>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${h.stages.length}, minmax(132px, 1fr))`, gap: 8, overflowX: "auto" }}>
               {h.stages.map((s) => {
                 const ds = h.deals.filter((d) => d.stage === s.key);
                 return (
@@ -72,12 +73,13 @@ export function Deals() {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><b style={{ fontSize: 13 }}>{s.label}</b><span className="note" style={{ fontSize: 12 }}>{moneyK(ds.reduce((a, d) => a + d.amount, 0))}</span></div>
                     {ds.map((d) => (
                       <Link key={d.id} to={`/deals/${d.id}`} style={{ display: "block", color: "inherit", textDecoration: "none", background: "#fff", border: "1px solid var(--line)", borderLeft: `5px solid ${truthColor(d.truth)}`, borderRadius: 12, padding: `${8 + Math.round((d.amount / maxAmt) * 18)}px 12px` }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}><b style={{ fontSize: 13 }}>{d.name}</b><span style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 14 }}>{moneyK(d.amount)}</span></div>
+                        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "2px 6px" }}><b style={{ fontSize: 13 }}>{d.name}</b><span style={{ fontFamily: "var(--display)", fontWeight: 700, fontSize: 14 }}>{moneyK(d.amount)}</span></div>
                         <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}>
                           <span className="pill" style={{ background: CAT[d.call]![1], color: CAT[d.call]![2], fontSize: 11, padding: "2px 8px" }}>{CAT[d.call]![0]}</span>
                           <span className="note" style={{ fontSize: 11 }}>proof {d.truth}%{d.closeLabel ? ` · ${d.closeLabel}` : ""}</span>
                         </div>
                         {badges(d).slice(0, 2).map((b) => <div key={b.t} style={{ fontSize: 11, fontWeight: 700, color: b.c, marginTop: 5 }}>{b.t}</div>)}
+                        {d.apart && <div style={{ fontSize: 11, lineHeight: 1.4, color: "var(--amber)", marginTop: 5 }} title={d.apart.line}>Buyer: &ldquo;{d.apart.question}&rdquo;</div>}
                         {h.scope === "team" && !d.mine && <div className="note" style={{ fontSize: 11, marginTop: 4 }}>{d.owner}</div>}
                       </Link>
                     ))}
@@ -165,6 +167,7 @@ function BuyerBoard({ h }: { h: DealsHome }) {
                   <span className="top"><b>{d.name}</b><b>{moneyK(d.amount)}</b></span>
                   {d.buyer.who && <span>{d.buyer.who.name}{d.buyer.changed ? " may be back here" : ""}</span>}
                   {d.buyer.matters && <span className="note">{d.buyer.matters.confirmed ? "Matters most" : "You heard"}: {d.buyer.matters.text}</span>}
+                  {d.apart && <span style={{ color: "var(--amber)", fontSize: 13 }}>{d.apart.ours}</span>}
                   <span className="note">{h.scope === "team" && !d.mine ? `${d.owner}, ` : ""}{d.closeLabel ? `closes ${d.closeLabel}` : "no close date"}</span>
                 </Link>
               ))}

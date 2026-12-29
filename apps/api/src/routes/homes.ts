@@ -1,11 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
-import { buyerNow, DEFAULT_ASKS, QUESTIONS, evidenceCategory, type QuestionKey } from "@verity/core";
+import { buyerNow, sidesApart, DEFAULT_ASKS, QUESTIONS, evidenceCategory, type QuestionKey } from "@verity/core";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { confirmedRevenueFor } from "../confirmedRevenue.js";
 import { buildCockpit } from "./cockpit.js";
-import { buyersNow, pathsForDeals } from "../buyerPath.js";
+import { buyersNow, closeLabelOf, openStages, pathsForDeals } from "../buyerPath.js";
 
 const DAY = 86_400_000;
 const short = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -126,8 +126,7 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       const asked = ["mine", "quarter", "team"].includes(req.query.scope ?? "") ? req.query.scope! : lead ? "team" : "mine";
       const scope = asked === "team" && !lead ? "mine" : asked;
       const qEnd = quarterEnd(at);
-      const stages = ((await db.query<{ stages: { key: string; label: string }[] }>("SELECT stages FROM tenant_settings WHERE tenant_id = app_tenant_id()")).rows[0]?.stages ?? [])
-        .filter((s) => !s.key.startsWith("closed"));
+      const stages = await openStages(db);
       const rows = (await db.query<{ id: string; name: string; amount: string; stage: string; close_date: string | null; rep_category: string | null; owner_name: string; mine: boolean; account_id: string | null }>(
         `SELECT d.id, d.name, d.amount, d.stage, d.close_date::text AS close_date, d.rep_category, u.name AS owner_name, d.owner_id = app_user_id() AS mine, d.account_id
          FROM deals d JOIN users u ON u.id = d.owner_id
@@ -153,8 +152,9 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         const isNew = firstSeen ? at.getTime() - new Date(firstSeen).getTime() < 7 * DAY : false;
         const movedThisWeek = h.length > 1 && entered ? at.getTime() - new Date(entered).getTime() < 7 * DAY : false;
         const missing = t.questions.filter((q) => q.status !== "verified").map((q) => q.key as QuestionKey);
+        const buyer = buyerNow(paths.get(r.id)!)!;
         return {
-          id: r.id, name: r.name, owner: r.owner_name, mine: r.mine, amount: Number(r.amount), buyer: buyerNow(paths.get(r.id)!)!, stage: r.stage, stageLabel: stages.find((s) => s.key === r.stage)?.label ?? r.stage,
+          id: r.id, name: r.name, owner: r.owner_name, mine: r.mine, amount: Number(r.amount), buyer, apart: sidesApart({ call: r.rep_category, stage: r.stage, stages, closeLabel: closeLabelOf(r.close_date) }, buyer), stage: r.stage, stageLabel: stages.find((s) => s.key === r.stage)?.label ?? r.stage,
           closeDate: r.close_date, closeLabel: r.close_date ? short(new Date(`${r.close_date}T12:00:00Z`)) : null,
           daysToClose: r.close_date ? Math.ceil((new Date(`${r.close_date}T12:00:00Z`).getTime() - at.getTime()) / DAY) : null,
           call: (r.rep_category ?? "pipeline") as "commit" | "best_case" | "pipeline" | "omit", evidence: ev as "commit" | "best_case" | "pipeline", truth: t.score,

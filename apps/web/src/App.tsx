@@ -8,6 +8,7 @@ import { ScreenBuilder } from "./pages/ScreenBuilder";
 import { NotificationSettings } from "./pages/NotificationSettings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, session, type Me } from "./api";
+import { SideProvider } from "./components/Side";
 import { Shell } from "./components/Shell";
 import { SignIn } from "./pages/SignIn";
 import { Ask } from "./pages/Ask";
@@ -73,9 +74,9 @@ function SignedInApp() {
   // The next person to sign in starts at the beginning, not on this page.
   const signOut = () => { nav("/"); session.clear(); setToken(null); qc.clear(); };
   return (
-    <Shell me={me.data} onSignOut={signOut}>
+    <SideProvider me={me.data}><Shell me={me.data} onSignOut={signOut}>
       <PageContext.Provider value={<Pages me={me.data} />}><Pages me={me.data} /></PageContext.Provider>
-    </Shell>
+    </Shell></SideProvider>
   );
 }
 

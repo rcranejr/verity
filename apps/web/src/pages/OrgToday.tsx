@@ -5,6 +5,7 @@ import { nextFriday } from "@verity/core";
 import { api, moneyK } from "../api";
 import { MyPromises, today } from "../components/Promises";
 import { DoneSteps, MoneyPath, Ring, TopNumbers } from "../components/TodayParts";
+import { ApartCard, useSide } from "../components/Side";
 import { Avatar, Skeleton } from "../components/ui";
 import { TeamMomentum } from "../components/TeamMomentum";
 
@@ -12,6 +13,7 @@ type Org = {
   me: { id: string; name: string; role: string }; scope: "team" | "company"; period: "q" | "next";
   quarter: { label: string; daysLeft: number }; headline: string;
   number: { quota: number; won: number; call: number; backed: number; best: number; truth: number | null; open: number; openCount: number; gap: number };
+  /** Open deals by our sales stage. */ stageSteps: Org["buyerSteps"]; apart: { count: number; amount: number; deals: { id: string; name: string; amount: number; line: string }[] };
   buyerSteps: { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] }[];
   gates: { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] }[];
   pattern: { gate: string; count: number; amount: number } | null;
@@ -30,7 +32,7 @@ const TAG: Record<string, string> = { "Close plan": "at_risk", "Stuck deals": "c
 
 /** Today for leaders: managers see their team, VPs, RevOps and admins see the whole company. One move first, then the money and the people. */
 export function OrgToday() {
-  const qc = useQueryClient();
+  const qc = useQueryClient(), side = useSide();
   const [period, setPeriod] = useState<"q" | "next">("q");
   const [skipped, setSkipped] = useState<string[]>([]);
   const q = useQuery({ queryKey: ["home-org", period], queryFn: () => api<Org>(`/home/org?period=${period}`) });
@@ -63,7 +65,8 @@ export function OrgToday() {
       </div>
 
       <TopNumbers scope="team" won={n.won} proven={n.backed} called={n.call} quota={n.quota} />
-      <MoneyPath steps={d.buyerSteps} />
+      <MoneyPath key={side} side={side} steps={side === "ours" ? d.stageSteps : d.buyerSteps} />
+      <ApartCard {...d.apart} />
 
       {top && (
         <section className="t-first" aria-label="Do this first">

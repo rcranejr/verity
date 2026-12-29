@@ -11,6 +11,7 @@ import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
 import { StopCard } from "../components/Stops";
 import { BuyerPath } from "../components/BuyerPath";
+import { ApartLine, useSide } from "../components/Side";
 import { DealPromises } from "../components/Promises";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
 
@@ -26,7 +27,7 @@ function lensLabels(m: MethodologyScore | undefined): Record<string, string> {
 
 export function DealRoom({ me }: { me: Me }) {
   const { id } = useParams();
-  const qc = useQueryClient();
+  const qc = useQueryClient(), theirs = useSide() === "buyer";
   const [lens, setLens] = useState<string>("Deal Proof");
   const room = useQuery({ queryKey: ["deal", id], queryFn: () => api<Room>(`/deals/${id}`) });
   const refresh = () => { qc.invalidateQueries({ queryKey: ["deal", id] }); qc.invalidateQueries({ queryKey: ["deals"] }); qc.invalidateQueries({ queryKey: ["forecast"] }); };
@@ -72,12 +73,49 @@ export function DealRoom({ me }: { me: Me }) {
       </div>
 
       {!deal.is_closed && <StopCard dealId={deal.id} stop={room.data.stop} letGoAt={deal.let_go_at} canAct={room.data.canAct} />}
-      <BuyerPath room={room.data} onSaved={refresh} />
-      <DealNow room={room.data} />
+      <ApartLine apart={room.data.apart} />
+      {theirs ? <BuyerPath room={room.data} onSaved={refresh} /> : <><StageBar room={room.data} />
+      <section className="card" style={{ padding: "14px 20px", display: "flex", flexWrap: "wrap", gap: "14px 28px", alignItems: "flex-start" }}>
+        <div>
+          <div className="lbl">Forecast call</div>
+          <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+            <span className="note">Rep</span>{connected.forecast.rep ? <Pill kind={connected.forecast.rep}>{CATEGORY_LABELS[connected.forecast.rep]}</Pill> : <Pill kind="missing">Not set</Pill>}
+            <span className="note">CRM</span><Pill kind={connected.forecast.crm}>{CATEGORY_LABELS[connected.forecast.crm]}</Pill>
+            <span className="note">Evidence</span><Pill kind={connected.forecast.evidence === "commit" ? "commit-ev" : connected.forecast.evidence}>{CATEGORY_LABELS[connected.forecast.evidence]}</Pill>
+          </div>
+        </div>
+        <div style={{ minWidth: 180 }}>
+          <div className="lbl">Next step</div>
+          <div style={{ fontSize: 14, marginTop: 6 }}>{deal.next_step ?? <span className="note">None on record</span>}</div>
+        </div>
+        <div>
+          <div className="lbl">Activity, 14 days</div>
+          <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600, color: connected.recentActivities < 2 ? "var(--red)" : undefined }}>{connected.recentActivities}</div>
+        </div>
+        {connected.meetings.length > 0 && (
+          <div>
+            <div className="lbl">Meetings</div>
+            {connected.meetings.map((m) => (
+              <Link key={m.id} to={`/meetings/${m.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>
+                {new Date(m.occurred_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })} · {m.subject ?? "Meeting"} · brief →
+              </Link>
+            ))}
+          </div>
+        )}
+        {(connected.crmUpdates.length > 0 || connected.followUps.length > 0) && (
+          <div>
+            <div className="lbl">Waiting on {isOwner ? "you" : deal.owner_name.split(" ")[0]}</div>
+            {connected.crmUpdates.length > 0 && <Link to="/today#crm-updates" style={{ display: "block", fontSize: 14, marginTop: 6 }}>{connected.crmUpdates.length} CRM update{connected.crmUpdates.length === 1 ? "" : "s"} to approve →</Link>}
+            {connected.followUps.map((f) => <Link key={f.id} to={`/follow-ups/${f.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>Recap draft: {f.subject} →</Link>)}
+          </div>
+        )}
+      </section>
+      </>}
+      <DealNow room={room.data} theirs={theirs} />
 
       <div className="dealcards">
           <div className="col">
-            {!deal.is_closed && <IntentCard intent={room.data.intent} />}
+            {theirs && !deal.is_closed && <IntentCard intent={room.data.intent} />}
             <DealPromises
               dealId={deal.id} isOwner={isOwner && !deal.is_closed}
               people={[...new Set(evidence.map((e) => e.speaker?.replace(/\s*\([^)]*\)$/, "")).filter((x): x is string => !!x && !/\bbuyer\b/i.test(x)))]}
@@ -85,11 +123,11 @@ export function DealRoom({ me }: { me: Me }) {
           </div>
           <div className="col">
           {!deal.is_closed && <BuyerConfirmCard dealId={deal.id} onAnswered={refresh} />}
-          {isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
-          <details className="card" style={{ padding: "12px 16px" }}>
+          {!theirs && isOwner && <RepEntry dealId={deal.id} onSaved={refresh} />}
+          {!theirs && <details className="card" style={{ padding: "12px 16px" }}>
             <summary className="note" style={{ cursor: "pointer" }}>Upload a transcript by hand</summary>
             <div style={{ marginTop: 10 }}><TranscriptUpload dealId={deal.id} onDone={refresh} calls={calls} /></div>
-          </details></div>
+          </details>}</div>
       </div>
 
       <details className="card fold">
@@ -129,43 +167,8 @@ export function DealRoom({ me }: { me: Me }) {
 
 
       <details className="card fold">
-        <summary><h2>The rest of this deal</h2> <span className="note">Forecast call, buyer journey, your notes against the buyer&rsquo;s words, custom fields and scores</span></summary>
+        <summary><h2>The rest of this deal</h2> <span className="note">Buyer journey, your notes against the buyer&rsquo;s words, custom fields and scores</span></summary>
         <div className="col" style={{ marginTop: 14 }}>
-      <section className="card" style={{ padding: "14px 20px", display: "flex", flexWrap: "wrap", gap: "14px 28px", alignItems: "flex-start" }}>
-        <div>
-          <div className="lbl">Forecast call</div>
-          <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
-            <span className="note">Rep</span>{connected.forecast.rep ? <Pill kind={connected.forecast.rep}>{CATEGORY_LABELS[connected.forecast.rep]}</Pill> : <Pill kind="missing">Not set</Pill>}
-            <span className="note">CRM</span><Pill kind={connected.forecast.crm}>{CATEGORY_LABELS[connected.forecast.crm]}</Pill>
-            <span className="note">Evidence</span><Pill kind={connected.forecast.evidence === "commit" ? "commit-ev" : connected.forecast.evidence}>{CATEGORY_LABELS[connected.forecast.evidence]}</Pill>
-          </div>
-        </div>
-        <div style={{ minWidth: 180 }}>
-          <div className="lbl">Next step</div>
-          <div style={{ fontSize: 14, marginTop: 6 }}>{deal.next_step ?? <span className="note">None on record</span>}</div>
-        </div>
-        <div>
-          <div className="lbl">Activity, 14 days</div>
-          <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600, color: connected.recentActivities < 2 ? "var(--red)" : undefined }}>{connected.recentActivities}</div>
-        </div>
-        {connected.meetings.length > 0 && (
-          <div>
-            <div className="lbl">Meetings</div>
-            {connected.meetings.map((m) => (
-              <Link key={m.id} to={`/meetings/${m.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>
-                {new Date(m.occurred_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })} · {m.subject ?? "Meeting"} · brief →
-              </Link>
-            ))}
-          </div>
-        )}
-        {(connected.crmUpdates.length > 0 || connected.followUps.length > 0) && (
-          <div>
-            <div className="lbl">Waiting on {isOwner ? "you" : deal.owner_name.split(" ")[0]}</div>
-            {connected.crmUpdates.length > 0 && <Link to="/today#crm-updates" style={{ display: "block", fontSize: 14, marginTop: 6 }}>{connected.crmUpdates.length} CRM update{connected.crmUpdates.length === 1 ? "" : "s"} to approve →</Link>}
-            {connected.followUps.map((f) => <Link key={f.id} to={`/follow-ups/${f.id}`} style={{ display: "block", fontSize: 14, marginTop: 6 }}>Recap draft: {f.subject} →</Link>)}
-          </div>
-        )}
-      </section>
 
       <div className="row">
         <section className="card" style={{ flex: "1 1 340px", display: "flex", gap: 20, alignItems: "center" }}>
@@ -243,8 +246,19 @@ export function DealRoom({ me }: { me: Me }) {
   );
 }
 
+/** Our side of the deal: the sales stages, and how long it's been in this one. */
+function StageBar({ room }: { room: Room }) {
+  const { deal, ours } = room, at = ours.stages.findIndex((s) => s.key === deal.stage);
+  return (
+    <section className="card" aria-label="Our sales stages">
+      <div className="card-head"><h2>{deal.is_closed ? (deal.is_won ? "Closed won" : "Closed lost") : ours.stages[at]?.label ?? deal.stage.replace("_", " ")}</h2>{ours.daysInStage !== null && <span className="note">{ours.daysInStage} day{ours.daysInStage === 1 ? "" : "s"} in this stage</span>}</div>
+      <ol className="stagebar">{ours.stages.map((s, i) => <li key={s.key} className={deal.is_won || i < at ? "past" : i === at ? "now" : undefined} aria-current={i === at ? "step" : undefined}>{s.label}</li>)}</ol>
+    </section>
+  );
+}
+
 /** The deal in one look: what the buyer agreed to, what's still open, and the one thing to do next. */
-function DealNow({ room }: { room: Room }) {
+function DealNow({ room, theirs }: { room: Room; theirs: boolean }) {
   const { truth, evidence, deal } = room;
   const agreed = truth.questions.filter((q) => q.status === "verified");
   const open = openGaps(truth.questions.map((q) => ({ key: q.key as QuestionKey, status: q.status })));
@@ -269,10 +283,10 @@ function DealNow({ room }: { room: Room }) {
           )}
         </div>
       )}
-      <div className="card">
+      {!theirs && <div className="card">
         <h2>What&rsquo;s open</h2>
         {open.length ? <EvidenceActions deal={room.canAct ? { id: deal.id, name: deal.name } : null}>{open.map((q) => <div key={q.key}><div className="line flat"><span>{QUESTION_LABELS[q.key]}</span><StatusLabel id={`now:${q.key}`} status={q.status} /></div><EvidenceMenu id={`now:${q.key}`} about={aboutQuestion(room, q)} /></div>)}</EvidenceActions> : <div className="note">Nothing. The buyer has confirmed all eight.</div>}
-      </div>
+      </div>}
       </div>
     </section>
   );

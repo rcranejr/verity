@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import type { Side } from "@verity/core";
 import { api, moneyK, type ConfirmedHome } from "../api";
 import { Skeleton } from "./ui";
 
@@ -55,14 +56,14 @@ export function DoneSteps({ done, of }: { done: number; of: number }) {
 
 type Step = { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] };
 
-/** Open money at each question buyers are working through. The bigger the bubble, the more is waiting there. */
-export function MoneyPath({ steps }: { steps: Step[] }) {
+/** Open money at each of our stages, or at each question buyers are working through. The bigger the bubble, the more is waiting there. */
+export function MoneyPath({ steps, side }: { steps: Step[]; side: Side }) {
   const [open, setOpen] = useState<number | null>(null);
   const max = Math.max(...steps.map((s) => s.amount), 1), at = steps.find((s) => s.gate === open && s.count);
   if (!steps.some((s) => s.count)) return null;
   return (
     <section className="card">
-      <div className="card-head"><h2>What buyers may be asking themselves</h2><span className="note">Open money at each question. Click one to see its deals</span></div>
+      <div className="card-head"><h2>{side === "ours" ? "Open money by stage" : "What buyers may be asking themselves"}</h2><span className="note">{side === "ours" ? "Click a stage to see its deals" : "Open money at each question. Click one to see its deals"}</span></div>
       <div className="t-path" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
         {steps.map((s) => {
           const size = s.count ? Math.max(40, Math.round(Math.sqrt(s.amount / max) * 118)) : 16;

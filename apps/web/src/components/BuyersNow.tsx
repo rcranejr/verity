@@ -15,7 +15,7 @@ export function BuyersNow() {
         <Link key={b.dealId} to={`/deals/${b.dealId}`}>
           <Avatar name={b.who?.name ?? b.deal} size={40} />
           <span className="who"><b>{b.who?.name ?? b.deal}</b><span className="note">{b.who ? b.deal : "No one has a name here yet"}</span></span>
-          <span className="q"><b>&ldquo;{b.question}&rdquo;</b><span className="note">{b.matters ? `${b.matters.confirmed ? "Matters most" : "You heard this matters"}: ${b.matters.text}` : b.help}</span></span>
+          <span className="q"><b>&ldquo;{b.question}&rdquo;</b><span className="note">{b.matters ? `${b.matters.confirmed ? "Matters most" : "You heard this matters"}: ${b.matters.text}` : b.help}</span>{b.apart && <span className="note" style={{ color: "var(--amber)" }}>{b.apart.ours}</span>}</span>
           <b className="t-num">{moneyK(b.amount)}</b>
         </Link>
       ))}

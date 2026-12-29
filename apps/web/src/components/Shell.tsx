@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import logo from "../../../../packages/brand/selverity-white.svg";
 import { UpdateBanner } from "./UpdateBanner";
+import { SideSwitch } from "./Side";
 import { Bell } from "./Bell";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import type { Me } from "../api";
@@ -41,6 +42,9 @@ const SETTINGS: Item[] = [
 const ROLE_NAMES: Record<string, string> = { se: "Solutions engineer", csm: "Customer success", vp: "VP", cro: "Chief Revenue Officer", cco: "Chief Customer Officer", revops: "RevOps" };
 /** Screens that belong to one of the four, so the menu shows where you are. */
 const PART_OF: Record<string, RegExp> = { "/today": /^\/(today|meetings|follow-ups|build-block)/, "/forecast": /^\/(team-)?forecast/ };
+
+/** The screens that can be seen from our side or the buyer's. An app a customer built can hold any of them. */
+const TWO_SIDED = /^\/(today(\/mine)?|deals(\/[0-9a-f-]{36})?|screens\/[0-9a-f-]{36})\/?$/;
 
 /** Ask from any screen. The deal or account that's open goes along, so "who signs?" is about that one. */
 function AskBar() {
@@ -130,7 +134,7 @@ export function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => vo
       </nav>}
       <main>
         <UpdateBanner />
-        {!asking && <AskBar />}
+        {!asking && <div className="topbar"><AskBar />{TWO_SIDED.test(pathname) && <SideSwitch />}</div>}
         {me.demo?.outdated && rebuild !== "done" && (
           <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", background: "#fffbeb", borderColor: "#fde68a" }}>
             <div style={{ flex: "1 1 360px" }}><b>This demo was built before the latest features, so some screens are empty.</b>

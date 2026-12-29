@@ -8,6 +8,7 @@ import { BuyerConfirmCard } from "../components/BuyerConfirm";
 import { StopList } from "../components/Stops";
 import { MyPromises } from "../components/Promises";
 import { DoneSteps, TopNumbers } from "../components/TodayParts";
+import { ApartLine, useSide } from "../components/Side";
 import { TeamMomentum } from "../components/TeamMomentum";
 
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -109,11 +110,12 @@ function Chair({ b, dark }: { b: NonNullable<TodayAction["buyer"]>; dark?: boole
 
 /** One move with a buyer: the question to ask, then what they said, then sending it back to them to confirm. The first one is the big one. */
 function MoveCard({ a, big, onOutcome, onHold, busy }: { a: TodayAction; big: boolean; busy: boolean; onOutcome: (o: MoveOutcome, note?: string) => Promise<unknown>; /** Stay on screen while the answer goes to the buyer, though the list has moved on. */ onHold: (on: boolean) => void }) {
+  const side = useSide();
   const [step, setStep] = useState<"ask" | "said" | "send" | "sent">("ask");
   const [said, setSaid] = useState("");
   const save = async () => { onHold(true); await onOutcome("answered", said.trim()); setStep("send"); };
   const deal = a.context.split(" · ")[0]!, title = (a.questionKey && SHORT[a.questionKey]) || a.title;
-  const head = a.buyer?.question && step === "ask" && !a.done ? <>{a.buyer.name?.split(" ")[0] ?? "The buyer"} may be {a.buyer.changed ? "back to " : ""}asking &ldquo;{a.buyer.question}&rdquo;</> : title;
+  const head = side === "buyer" && a.buyer?.question && step === "ask" && !a.done ? <>{a.buyer.name?.split(" ")[0] ?? "The buyer"} may be {a.buyer.changed ? "back to " : ""}asking &ldquo;{a.buyer.question}&rdquo;</> : title;
   const buttons = (
     <div className="acts">
       {a.questionKey && <button className={`btn ${big ? "light" : "primary"}`} disabled={busy} onClick={() => setStep("said")}>They answered</button>}
@@ -123,14 +125,15 @@ function MoveCard({ a, big, onOutcome, onHold, busy }: { a: TodayAction; big: bo
   );
   if (big && step === "ask" && !a.done) return (
     <section className="t-first" aria-label={a.context}>
-      <div className="who"><Avatar name={deal} size={60} /><div style={{ minWidth: 0 }}><div className="eyebrow">Do this first · {deal}</div><h2>{head}</h2>{a.buyer && <Chair b={a.buyer} dark />}<p>{a.ask ? <>Ask: &ldquo;{a.ask}&rdquo;</> : a.detail}</p></div></div>
+      <div className="who"><Avatar name={deal} size={60} /><div style={{ minWidth: 0 }}><div className="eyebrow">Do this first · {deal}</div><h2>{head}</h2>{side === "buyer" && a.buyer && <Chair b={a.buyer} dark />}<ApartLine apart={a.apart} /><p>{a.ask ? <>Ask: &ldquo;{a.ask}&rdquo;</> : a.detail}</p></div></div>
       <div className="side"><div className="t-num">{moneyK(a.atStake)}</div>{buttons}</div>
     </section>
   );
   return (
     <section className={`card${a.done && step === "ask" ? " ok" : step === "send" ? " wide" : ""}`} aria-label={a.context}>
       <div className="head"><Avatar name={deal} size={44} /><div className="t-num">{moneyK(a.atStake)}</div></div>
-      <div><div className="note">{deal}</div><h3>{head}</h3>{a.buyer && step === "ask" && !a.done && <Chair b={a.buyer} />}</div>
+      <div><div className="note">{deal}</div><h3>{head}</h3>{side === "buyer" && a.buyer && step === "ask" && !a.done && <Chair b={a.buyer} />}</div>
+      {step === "ask" && !a.done && <ApartLine apart={a.apart} />}
       {step === "said" ? (
         <form style={{ display: "flex", flexDirection: "column", gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (said.trim().length >= 3) void save().catch(() => {}); }}>
           <input autoFocus value={said} onChange={(e) => setSaid(e.target.value)} maxLength={500} aria-label="What did they say?" placeholder="What did they say? One line is fine." />

@@ -1343,6 +1343,11 @@ describe("buyer confirm", () => {
     expect((await app.inject({ url: "/home/buyers", headers: await as("mgr1") })).json().team).toBe(true);
     const org = (await app.inject({ url: "/home/org", headers: await as("mgr1") })).json();
     expect(org.buyerSteps.reduce((n: number, x: { count: number }) => n + x.count, 0)).toBe(org.number.openCount);
+    // Both sides hold every open deal, and the deal, Deals and Ask say the same thing about where the two disagree.
+    expect(org.stageSteps.reduce((n: number, x: { count: number }) => n + x.count, 0)).toBe(org.number.openCount);
+    expect(home.deals.find((d: { id: string }) => d.id === deal).apart).toEqual(after.apart);
+    for (const b of mine.buyers) expect(b.apart).toEqual(home.deals.find((d: { id: string }) => d.id === b.dealId).apart);
+    expect(after.ours.stages.length).toBeGreaterThan(2);
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     await admin.connect();
     await admin.query("DELETE FROM evidence WHERE speaker = 'Nia Brooks'");
@@ -1427,6 +1432,16 @@ describe("buyer confirm", () => {
     expect(await put("menu")).toBe(200);
     expect([await start("rep1"), await start("rep2")]).toEqual(["menu", "ask"]);
     expect(await put("ask")).toBe(200);
+  });
+
+  it("opens on our side until a person flips to the buyer's, and remembers it for them alone", async () => {
+    const side = async (who: string) => (await app.inject({ url: "/me", headers: await as(who) })).json().side;
+    const put = async (v: string) => (await app.inject({ method: "PUT", url: "/me/side", headers: await as("rep1"), payload: { side: v } })).statusCode;
+    expect(await side("rep1")).toBe("ours");
+    expect(await put("theirs")).toBe(400);
+    expect(await put("buyer")).toBe(200);
+    expect([await side("rep1"), await side("rep2")]).toEqual(["buyer", "ours"]);
+    expect(await put("ours")).toBe(200);
   });
 
   it("says when to stop, takes the deal out of the moves, and notices when the buyer comes back", async () => {

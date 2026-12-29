@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUYER_PATH, buyerPath, buyerPeople, QUESTION_KEYS, whoToAsk, type GapStatus, type PathWord } from "../src/index.js";
+import { BUYER_PATH, buyerPath, buyerPeople, sidesApart, QUESTION_KEYS, whoToAsk, type GapStatus, type PathWord } from "../src/index.js";
 
 const all = (s: GapStatus, over: Record<string, GapStatus> = {}) => ({ ...Object.fromEntries(QUESTION_KEYS.map((k) => [k, s])), ...over });
 const w = (speaker: string, questionKey: string, status: string, text: string, at = "2026-12-01"): PathWord => ({ speaker, questionKey, status, text, at });
@@ -56,5 +56,24 @@ describe("the people", () => {
     expect(whoToAsk(people, "decider")!.name).toBe("Sam Lee");
     expect(whoToAsk(people, "worth")!.name).toBe("Ann Poe");
     expect(whoToAsk(buyerPeople([], [{ name: "Aaron Zed", title: "CFO" }]), "worth")).toBeNull();
+  });
+});
+
+describe("the two sides", () => {
+  const stages = ["discovery", "evaluation", "proposal", "negotiation"].map((key) => ({ key, label: key[0]!.toUpperCase() + key.slice(1) }));
+  const fixing = { step: "worth_fixing" as const, question: "Is this worth fixing?", changed: false }, start = { step: "start" as const, question: "How do we start?", changed: false };
+  it("says so when we call Commit before the buyer is down to how to start", () => {
+    expect(sidesApart({ call: "commit", stage: "discovery", stages, closeLabel: "Jan 8" }, fixing)!.line).toBe("We say Commit for Jan 8. They may still be asking \u201cIs this worth fixing?\u201d");
+    expect(sidesApart({ call: "commit", stage: "negotiation", stages }, start)).toBeNull();
+    expect(sidesApart({ call: "commit", stage: "negotiation", stages }, { ...start, changed: true })!.line).toContain("back to asking");
+  });
+  it("says so when we're in a late stage or Best case and they're still on the basics", () => {
+    expect(sidesApart({ call: "pipeline", stage: "proposal", stages }, fixing)!.ours).toBe("We\u2019re at Proposal");
+    expect(sidesApart({ call: "best_case", stage: "evaluation", stages }, fixing)!.ours).toBe("We say Best case");
+  });
+  it("stays quiet when the sides fit, on a stage it doesn't know, and after they buy", () => {
+    expect(sidesApart({ call: null, stage: "discovery", stages }, fixing)).toBeNull();
+    expect(sidesApart({ call: "pipeline", stage: "elsewhere", stages }, fixing)).toBeNull();
+    expect(sidesApart({ call: "commit", stage: "closed_won", stages }, { step: "paid_off", question: "Did it pay off?", changed: false })).toBeNull();
   });
 });
