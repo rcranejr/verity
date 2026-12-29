@@ -17,7 +17,7 @@ export function AskPanel({ p, cited, done, onDone }: { p: OpenPanel; cited: stri
   const form = { id: p.id!, name: p.name ?? "", fill: p.fill ?? {}, done, onDone };
   switch (p.panel) {
     case "evidence": return <EvidencePanel id={p.id!} cited={cited} />;
-    case "journey": return <><ChairPanel id={p.id!} /><BuyerJourney dealId={p.id!} /><Link className="more" to={`/deals/${p.id}`}>Open the deal</Link></>;
+    case "journey": return <><ChairPanel id={p.id!} /><BuyerJourney dealId={p.id!} /><Link className="more" to={`/deals/${p.id}`}>Open the company</Link></>;
     case "account": return <AccountPanel id={p.id!} />;
     case "meeting": return <MeetingPanel id={p.id!} />;
     case "forecast": return <ForecastPanel />;
@@ -29,6 +29,22 @@ export function AskPanel({ p, cited, done, onDone }: { p: OpenPanel; cited: stri
     case "update": return <UpdateForm {...form} />;
     case "change": return <ChangeForm c={p.change!} done={done} onDone={onDone} />;
     case "forecast_call": return <CallForm {...form} />;
+  }
+}
+
+/** The full screen behind an answer, so it always leads somewhere you can work. */
+export function screenFor(p: OpenPanel | undefined): { to: string; label: string } | null {
+  if (!p) return null;
+  const name = p.name ?? "the company";
+  switch (p.panel) {
+    case "account": return p.id ? { to: `/accounts/${p.id}`, label: name } : null;
+    case "meeting": return p.id ? { to: `/meetings/${p.id}`, label: "the full brief" } : null;
+    case "forecast": return { to: "/forecast", label: "Forecast" };
+    case "team_forecast": return { to: "/team-forecast", label: "Forecast" };
+    case "today": return { to: "/today", label: "Today" };
+    case "deals": return { to: "/deals", label: "all deals" };
+    case "evidence": case "journey": case "log": case "confirm": case "update": return p.id ? { to: `/deals/${p.id}`, label: name } : null;
+    default: return null;
   }
 }
 
@@ -56,7 +72,7 @@ function EvidencePanel({ id, cited }: { id: string; cited: string[] }) {
   return (
     <>
     {q.data && <BuyerPath room={q.data} onSaved={() => void qc.invalidateQueries({ queryKey: ["deal", id] })} />}
-    <Panel title="What we know, and how we know it" to={`/deals/${id}`} link="Open the deal" q={q}>
+    <Panel title="What we know, and how we know it" to={`/deals/${id}`} link="Open the company" q={q}>
       {(d) => <EvidenceActions deal={d.canAct ? { id, name: d.deal.name } : null}>{d.truth.questions.map((x) => (
         <div key={x.key} className="proofrow">
           <b>{QUESTION_LABELS[x.key]}</b>
@@ -72,7 +88,7 @@ function EvidencePanel({ id, cited }: { id: string; cited: string[] }) {
 function AccountPanel({ id }: { id: string }) {
   const q = useQuery({ queryKey: ["cockpit", id, "ask"], queryFn: () => api<CockpitData>(`/accounts/${id}/cockpit`) });
   return (
-    <Panel title={q.data?.account.name ?? "Account"} to={`/accounts/${id}`} link="Open the account" q={q}>
+    <Panel title={q.data?.account.name ?? "Account"} to={`/accounts/${id}`} link="Open the company" q={q}>
       {(d) => (
         <div className="askcols">
           <div>

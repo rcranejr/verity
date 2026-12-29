@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { replyFits, replyInWords } from "@verity/core";
 import { api, STATUS_LABELS, type Me } from "../api";
-import { AskPanel, type OpenPanel } from "../components/AskPanels";
+import { AskPanel, screenFor, type OpenPanel } from "../components/AskPanels";
 import { TypedContext, type Typed } from "../components/AskForms";
 import { EvidenceActions, EvidenceMenu, StatusLabel } from "../components/EvidenceActions";
 import { Icon, Pill, shortDate } from "../components/ui";
@@ -163,6 +163,7 @@ function AnswerView({ a, newest, send, saved, dropped, register, onSaved }: { dr
   const cited = a.sources.map((s) => s.id);
   /** A card's "check this" goes once it's saved or cancelled. */
   const only = a.panels[0] && ["change", "log"].includes(a.panels[0].panel) ? `${a.panels[0].panel}${a.panels[0].id}` : null;
+  const screen = a.go ? null : screenFor(a.panels[0]);
   const finished = !!only && (only in saved || dropped.includes(only));
   return (
     <>
@@ -197,7 +198,8 @@ function AnswerView({ a, newest, send, saved, dropped, register, onSaved }: { dr
           )}
         </div>
       ))}
-      {newest && a.next.length > 0 && <div className="starters">{a.next.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>}
+      {screen && <Link className="btn primary askopen" to={screen.to}>Open {screen.label}</Link>}
+      {newest && a.next.length > 0 && <div className="starters" aria-label="What to ask next">{a.next.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>}
     </>
   );
 }

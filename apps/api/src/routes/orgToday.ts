@@ -16,14 +16,14 @@ const first = (n: string) => n.split(" ")[0] ?? n;
 
 export type Person = { id: string; name: string; role: string; manager_id: string | null };
 
-/** The deals of a set of people in one quarter, each with its truth, its evidence forecast and the buyer gate it's working on. */
-export async function dealsFor(db: Db, ids: string[], q: FiscalQuarter, at: Date, journey: GateDef[]) {
+/** The deals of a set of people in one quarter, or every open one when no quarter is given, each with its truth, its evidence forecast and the buyer gate it's working on. */
+export async function dealsFor(db: Db, ids: string[], q: FiscalQuarter | null, at: Date, journey: GateDef[]) {
   const rows = (await db.query<{ id: string; name: string; owner_id: string; account_id: string | null; amount: string; stage: string; is_closed: boolean; is_won: boolean; rep_category: string | null; close_date: string | null; entered: Date | null; buyer: boolean; sent: boolean }>(
     `SELECT d.id, d.name, d.owner_id, d.account_id, d.amount, d.stage, d.is_closed, d.is_won, d.rep_category, d.close_date::text AS close_date,
        (SELECT max(h.entered_at) FROM deal_stage_history h WHERE h.deal_id = d.id) AS entered,
        EXISTS (SELECT 1 FROM evidence e WHERE e.deal_id = d.id AND e.source_type <> 'rep_entry') AS buyer,
        EXISTS (SELECT 1 FROM proposals p JOIN proposal_versions v ON v.proposal_id = p.id JOIN proposal_recipients r ON r.version_id = v.id WHERE p.deal_id = d.id) AS sent
-     FROM deals d WHERE d.owner_id = ANY($1::uuid[]) AND d.close_date >= $2 AND d.close_date < $3`, [ids, q.start, q.end])).rows;
+     FROM deals d WHERE d.owner_id = ANY($1::uuid[]) AND ${q ? "d.close_date >= $2 AND d.close_date < $3" : "NOT d.is_closed"}`, q ? [ids, q.start, q.end] : [ids])).rows;
   const truth = await truthForDeals(db, rows.map((r) => r.id), await loadWeights(db), at);
   return rows.map((r) => {
     const t = truth.get(r.id)!;
@@ -101,6 +101,14 @@ function coaching(deals: Deal[], people: Person[], journey: GateDef[], meId: str
 }
 
 export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
+  /** A person's own open deals from both sides: the top of their Today. */
+  app.get("/home/steps", (req) =>
+    inContext(req, async (db) => {
+      const open = await dealsFor(db, [req.ctx.userId], null, now(), (await loadOntology(db)).gates);
+      return { open: open.reduce((a, d) => a + d.amount, 0), count: open.length, ...(await bothSides(db, open)) };
+    }),
+  );
+
   /** Today for leaders: the team (managers) or the whole company (VPs, RevOps, admins). */
   app.get<{ Querystring: { period?: string } }>("/home/org", (req, reply) =>
     inContext(req, async (db) => {

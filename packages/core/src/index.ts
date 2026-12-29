@@ -43,3 +43,4 @@ export * from "./apps.js";
 export * from "./appWords.js";
 export * from "./screenWords.js";
 export * from "./buyerPath.js";
+export * from "./company.js";

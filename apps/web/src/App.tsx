@@ -13,7 +13,7 @@ import { Shell } from "./components/Shell";
 import { SignIn } from "./pages/SignIn";
 import { Ask } from "./pages/Ask";
 import { Deals } from "./pages/Deals";
-import { DealRoom } from "./pages/DealRoom";
+import { Company } from "./pages/Company";
 import { Forecast } from "./pages/Forecast";
 import { TeamForecast } from "./pages/TeamForecast";
 import { Today } from "./pages/Today";
@@ -87,7 +87,7 @@ function Pages({ me }: { me: Me }) {
       <Route path="/" element={<Navigate to={me.start_with === "menu" ? "/today" : "/ask"} replace />} />
       <Route path="/ask" element={<Ask me={me} />} />
       <Route path="/deals" element={<Deals />} />
-      <Route path="/deals/:id" element={<DealRoom me={me} />} />
+      <Route path="/deals/:id" element={<Company me={me} by="deal" />} />
       <Route path="/forecast" element={<Forecast leads={["manager", "vp", "cro", "revops", "admin"].includes(me.role)} />} />
       <Route path="/admin/users" element={<Users me={me} />} />
       <Route path="/admin/modules" element={<Modules me={me} />} />
@@ -109,8 +109,9 @@ function Pages({ me }: { me: Me }) {
       <Route path="/customer-health" element={<CustomerToday />} />
       <Route path="/meetings/:id" element={<MeetingBrief />} />
       <Route path="/follow-ups/:id" element={<FollowUp />} />
-      <Route path="/accounts" element={<Accounts />} />
-      <Route path="/accounts/:id" element={<AccountGuide />} />
+      <Route path="/accounts" element={<Accounts deals={me.role !== "csm"} />} />
+      <Route path="/accounts/:id" element={<Company me={me} by="account" />} />
+      <Route path="/accounts/:id/plan" element={<AccountGuide />} />
       <Route path="/accounts/:id/details" element={<AccountDetails />} />
       <Route path="/accounts/:id/edit" element={<Navigate to="../details" relative="path" replace />} />
       <Route path="/accounts/:id/mutual-plan" element={<MutualPlan />} />
@@ -123,7 +124,6 @@ function Pages({ me }: { me: Me }) {
       <Route path="/build-block" element={<BuildBlock />} />
       <Route path="/proposals" element={<Proposals />} />
       <Route path="/proposals/:id" element={<ProposalPage />} />
-      <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
       <Route path="/monday" element={<MondayReview meId={me.id} />} />
       <Route path="/coaching" element={<EvidenceReview />} />
       <Route path="*" element={<ComingSoon title="Page not found" />} />

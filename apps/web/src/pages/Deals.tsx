@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, moneyK, type DealsHome } from "../api";
 import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
 import { useSide } from "../components/Side";
+import { AccountTabs } from "../components/AccountTabs";
 import { Skeleton } from "../components/ui";
 import { BUYER_PATH } from "@verity/core";
 
@@ -38,7 +39,7 @@ export function Deals() {
   return (
     <>
       <div className="page-head"><div>
-        <div className="crumb">Deals · your pipeline</div>
+        <AccountTabs />
         <h1>{moneyK(h.total)} open across {h.deals.length} deal{h.deals.length === 1 ? "" : "s"}</h1>
       </div>
         <div className="seg" role="tablist" aria-label="Which deals">{([["mine", "My deals"], ["quarter", "Closing this quarter"], ...(h.isLead ? [["team", "My team"]] : [])] as [DealsHome["scope"], string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={h.scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>

@@ -60,7 +60,7 @@ export function AccountGuide() {
   return (
     <div className="guide">
       <nav className="g-bar" aria-label="Steps">
-        <Link to="/accounts">Accounts</Link><b>{g.account.name}</b>
+        <Link to="/accounts">Accounts</Link><b><Link to={`/accounts/${id}`}>{g.account.name}</Link></b>
         <ol>{STEPS.map(([k, label], i) => <li key={k}><button aria-current={k === step ? "step" : undefined} disabled={!open[k]} onClick={() => go(k)}>{i + 1}. {label}</button></li>)}</ol>
       </nav>
       {g.parkedAt && (
@@ -75,7 +75,7 @@ export function AccountGuide() {
       <footer className="g-foot">
         <Link to={`/accounts/${id}/details`}>Everything behind this plan</Link>
         <Link to={`/accounts/${id}/mutual-plan`}>Mutual plan</Link>
-        {bet?.deal && <Link to={`/deals/${bet.deal.id}`}>Deal room</Link>}
+        {bet?.deal && <Link to={`/deals/${bet.deal.id}`}>The deal</Link>}
         {g.canEdit && !g.parkedAt && <button className="linkbtn" onClick={() => void doAct({ path: "", method: "PATCH", body: { parked: true } })}>Park this account</button>}
       </footer>
     </div>
@@ -301,7 +301,7 @@ function Prove({ g, act, refresh, go, bet }: Shared & { bet: GuideBet }) {
       <ol className="g-ahead">{bet.ahead.map((s) => <li key={s.key} className={s.state}>
         {s.state === "later" ? <span className="g-dot" aria-hidden="true" /> : <Icon name={s.state === "done" ? "check" : "spark"} size={18} />}
         <div><b>{s.title}</b><span>{s.state === "done" ? "Confirmed by the buyer." : s.state === "now" ? "This is the one to work on now." : `${s.unlocks}.`}</span></div>
-        {s.state !== "later" && BEHIND[s.key] && <Link to={BEHIND[s.key]![0]}>{BEHIND[s.key]![1]}</Link>}
+        {s.state !== "later" && BEHIND[s.key] && <Link to={`/accounts/${g.account.id}/${BEHIND[s.key]![0]}`}>{BEHIND[s.key]![1]}</Link>}
       </li>)}</ol></section>
     {!bet.deal && panel !== "confirm" && g.openDeals.length > 0 && g.canEdit && <LinkDeal g={g} bet={bet} act={act} />}
     <History bet={bet} act={act} canEdit={g.canEdit} />

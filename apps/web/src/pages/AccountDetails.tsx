@@ -50,7 +50,7 @@ export function AccountDetails() {
             <Link to={`/accounts/${id}/mutual-plan`} className="chip">Mutual plan</Link>
           </div>
         </div>
-        <Link to={`/accounts/${id}`} className="btn primary">Back to the plan</Link>
+        <Link to={`/accounts/${id}/plan`} className="btn primary">Back to the plan</Link>
       </div>
       <div className="seg" role="tablist" aria-label="Parts of the plan" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
         {SECTIONS.map(([k, label], i) => <button key={k} role="tab" aria-selected={step === i} onClick={() => setParams({ section: k }, { replace: true })}>{label}</button>)}

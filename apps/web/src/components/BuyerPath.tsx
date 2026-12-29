@@ -5,9 +5,10 @@ import { api, type DealRoom } from "../api";
 import { Avatar, Icon, Pill } from "./ui";
 
 const first = (n: string) => n.split(" ")[0]!;
+
 const STATE: Record<string, string> = { verified: "Answered", claimed: "To confirm", at_risk: "At risk", missing: "Open" };
 
-/** The deal from the buyer's chair: the question they're on, then what matters most to each person there. */
+/** An answer's view of a deal, from the buyer's chair: the question they're on, then what matters most to each person there. */
 export function BuyerPath({ room, onSaved }: { room: DealRoom; onSaved: () => void }) {
   const { path, people, deal } = room, [all, setAll] = useState(false);
   const at = path.steps.find((s) => s.key === path.current);
@@ -35,6 +36,19 @@ export function BuyerPath({ room, onSaved }: { room: DealRoom; onSaved: () => vo
         {shown.map((p) => <Person key={p.name} p={p} dealId={deal.id} canAct={room.canAct} onSaved={onSaved} />)}
         {people.length > 4 && <button className="btn link" style={{ marginTop: 12 }} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${people.length - 4} more`}</button>}
       </div>
+    </section>
+  );
+}
+
+/** The people on the buyer's side, and what matters most to each of them. */
+export function DealPeople({ room, onSaved }: { room: DealRoom; onSaved: () => void }) {
+  const { people, deal } = room, [all, setAll] = useState(false);
+  return (
+    <section className="card copeople">
+      <h2>People, and what matters to them</h2>
+      {people.length === 0 && <div className="note">Nobody on their side has a name here yet. They show up as they talk to you, or when you add them to the account plan.</div>}
+      {(all ? people : people.slice(0, 3)).map((p) => <Person key={p.name} p={p} dealId={deal.id} canAct={room.canAct} onSaved={onSaved} />)}
+      {people.length > 3 && <button className="btn link" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${people.length - 3} more`}</button>}
     </section>
   );
 }
