@@ -10,6 +10,7 @@ import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney } from "../ontology.js";
 import { stopsForDeals } from "../stopping.js";
 import { intentForDeals } from "../intent.js";
+import { pathsForDeals } from "../buyerPath.js";
 import { checkGates, loadDealRdf } from "../shacl.js";
 
 /** The deal as RDF data with its provenance. */
@@ -114,7 +115,9 @@ export const dealRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       await audit(db, req.ctx, { actorType: "user", action: "deal.view", entityType: "deal", entityId: deal.id });
       const intent = (await intentForDeals(db, [deal.id], at)).get(deal.id)!;
       const stop = deal.is_closed || deal.let_go_at ? null : (await stopsForDeals(db, [deal.id], at, new Map([[deal.id, intent]]))).get(deal.id) ?? null;
-      return { intent, stop, deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
+      const { path, people } = (await pathsForDeals(db, [{ id: deal.id, accountId: deal.account_id, isClosed: deal.is_closed, isWon: deal.is_won,
+        statuses: Object.fromEntries(truth.questions.map((q) => [q.key, q.status])) }])).get(deal.id)!;
+      return { intent, stop, path, people, deal: { ...deal, amount: Number(deal.amount) }, truth: { ...truth, byMethodology: undefined }, methodologies, evidence, calls, fourVs, connected, canAct: deal.owner_id === req.ctx.userId && !deal.is_closed };
     }),
   );
 

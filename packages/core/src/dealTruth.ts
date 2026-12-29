@@ -8,7 +8,7 @@ export const QUESTIONS = [
   { key: "decider", label: "Who decides and pays?" },
   { key: "champion", label: "Who is fighting for us?" },
   { key: "process", label: "How do they buy?" },
-  { key: "criteria", label: "What will they judge us on?" },
+  { key: "criteria", label: "What matters most to them?" },
   { key: "competition", label: "Who else are we up against?" },
   { key: "why_now", label: "Why now?" },
 ] as const;

@@ -1,6 +1,6 @@
 import { COMPANY_ROLES, LEADER_ROLES } from "@verity/core";
 import type { FastifyPluginAsync } from "fastify";
-import { currentGate, evidenceCategory, gateWithRole, fiscalQuarterOf, quarterBounds, type FiscalQuarter, type GateDef } from "@verity/core";
+import { BUYER_PATH, buyerStepFor, openGaps, currentGate, evidenceCategory, gateWithRole, fiscalQuarterOf, quarterBounds, type FiscalQuarter, type GateDef, type QuestionKey } from "@verity/core";
 import { loadOntology } from "../ontology.js";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
@@ -53,6 +53,19 @@ function gates(deals: Deal[], journey: GateDef[]) {
     const at = open.filter((d) => d.gate === i + 2);
     const days = at.map((d) => d.daysInStage).filter((x): x is number => x !== null).sort((a, b) => a - b);
     return { gate: i + 2, name, count: at.length, amount: at.reduce((a, d) => a + d.amount, 0), medianDays: days.length ? days[Math.floor(days.length / 2)]! : null,
+      deals: [...at].sort((a, b) => b.amount - a.amount).slice(0, 12).map((d) => ({ id: d.id, name: d.name, amount: d.amount })) };
+  });
+}
+
+/** Where open deals sit, by the question the buyer is asking themselves. */
+function buyerSteps(deals: Deal[]) {
+  const open = deals.filter((d) => !d.isClosed).map((d) => {
+    const gap = openGaps(Object.entries(d.statuses).map(([key, status]) => ({ key: key as QuestionKey, status }))).find((g) => buyerStepFor(g.key));
+    return { ...d, at: gap ? buyerStepFor(gap.key)!.key : "start" };
+  });
+  return BUYER_PATH.filter((s) => s.proof.length).map((s, i) => {
+    const at = open.filter((d) => d.at === s.key), days = at.map((d) => d.daysInStage).filter((x): x is number => x !== null).sort((a, b) => a - b);
+    return { gate: i + 1, name: s.question, count: at.length, amount: at.reduce((a, d) => a + d.amount, 0), medianDays: days.length ? days[Math.floor(days.length / 2)]! : null,
       deals: [...at].sort((a, b) => b.amount - a.amount).slice(0, 12).map((d) => ({ id: d.id, name: d.name, amount: d.amount })) };
   });
 }
@@ -163,7 +176,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         quarter: { label: `Q${q.quarter} FY${String(q.fiscalYear).slice(-2)}`, daysLeft, start: q.start, end: q.end },
         headline: n.call || n.backed ? `The ${company ? "company\u2019s" : "team\u2019s"} call is ${money(n.call)}. The evidence backs ${money(n.backed)}.` : `No deals close in this quarter yet.`,
         number: { quota, ...n, gap: n.call - n.backed },
-        gates: g, pattern: worst && worst.count ? { gate: worst.name, count: worst.count, amount: worst.amount } : null,
+        buyerSteps: buyerSteps(deals), gates: g, pattern: worst && worst.count ? { gate: worst.name, count: worst.count, amount: worst.amount } : null,
         coach, reps, others, approvals,
         beyond: { seOpen, renewalsArr: Number(renewals.arr ?? 0), renewalsN: Number(renewals.n), expansionHanded: handed },
         teams, biggest,

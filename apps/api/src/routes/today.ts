@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { questionLabel, buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
+import { buyerStepFor, whoToAsk, questionLabel, buildActions, dayKey, leaderTip, meetingBrief, QUESTION_KEYS, truthStreak, whatWouldItTake, zonedDayBounds, type QuestionKey, type TruthQuestion } from "@verity/core";
 import { runwayFor, verifiedDays } from "../momentum.js";
 import type pg from "pg";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
@@ -11,6 +11,7 @@ import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { currentForecast, forecastContext } from "./forecast.js";
 import { stopsForDeals } from "../stopping.js";
 import { openClaims } from "./confirm.js";
+import { pathsForDeals } from "../buyerPath.js";
 
 const MEETING_MINUTES = 45;
 const kfmt = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${Math.round(n / 1000)}K`);
@@ -191,12 +192,22 @@ export async function todayFor(db: Db, userId: string, at: Date, tz: string) {
   const withDone = actions.map((a) => ({ ...a, done: done.get(moveKey(a)) ?? null }));
   // Three moves with a buyer come first. The forecast call, recaps and CRM fields are paperwork and wait in one list.
   const buyerMoves = withDone.filter((a) => a.kind === "close_gap" || a.kind === "re_engage").slice(0, 3);
+  const paths = await pathsForDeals(db, [...new Set(buyerMoves.map((a) => a.dealId))].filter((x): x is string => !!x).map((id) => ({
+    id, accountId: meta.get(id)!.account_id, isClosed: false, isWon: false, statuses: Object.fromEntries(truth.get(id)!.questions.map((q) => [q.key, q.status])) })));
+  /** Who to help on a move, and the question that person is working through. */
+  const buyerOf = (a: { dealId: string | null; questionKey: string | null }) => {
+    const p = a.dealId ? paths.get(a.dealId) : undefined;
+    if (!p) return null;
+    const who = whoToAsk(p.people, a.questionKey), step = buyerStepFor(a.questionKey);
+    return { name: who?.name ?? null, question: step?.question ?? null, changed: !!step && truth.get(a.dealId!)!.questions.find((q) => q.key === a.questionKey)?.status === "at_risk",
+      matters: who?.matters?.text ?? null, mattersConfirmed: who?.matters?.confirmed ?? false };
+  };
   const nextUp = withDone.find((a) => !a.done);
   const evidenceBacked = Math.max(f.evidence.commit - ctx.closedWon, 0);
 
   return {
     name: me.name, dateLabel: day.label, timeZone: tz,
-    actions: buyerMoves, alsoToday: withDone.filter((a) => a.kind === "submit_forecast" || a.kind === "plan").slice(0, 4),
+    actions: buyerMoves.map((a) => ({ ...a, buyer: buyerOf(a) })), alsoToday: withDone.filter((a) => a.kind === "submit_forecast" || a.kind === "plan").slice(0, 4),
     meetings: withGoals,
     momentum: {
       dial: { quota: ctx.quota, closedWon: ctx.closedWon, evidenceBacked, toGo: ctx.quota === null ? null : Math.max(ctx.quota - ctx.closedWon - evidenceBacked, 0) },

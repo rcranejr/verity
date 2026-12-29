@@ -12,6 +12,7 @@ type Org = {
   me: { id: string; name: string; role: string }; scope: "team" | "company"; period: "q" | "next";
   quarter: { label: string; daysLeft: number }; headline: string;
   number: { quota: number; won: number; call: number; backed: number; best: number; truth: number | null; open: number; openCount: number; gap: number };
+  buyerSteps: { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] }[];
   gates: { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] }[];
   pattern: { gate: string; count: number; amount: number } | null;
   coach: { repId: string; rep: string; dealId: string; deal: string; stake: number; headline: string; line: string; short: string; task: string; asked: { due: string; kept: boolean; answer: string | null } | null }[];
@@ -105,7 +106,7 @@ export function OrgToday() {
       )}
 
       <MyPromises owedOnly />
-      <MoneyPath steps={d.gates} />
+      <MoneyPath steps={d.buyerSteps} />
 
       {people.length > 0 && <div className="t-people">
         {people.slice(0, 12).map((p) => (

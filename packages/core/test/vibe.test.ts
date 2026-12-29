@@ -9,7 +9,7 @@ const does = (m: string) => { const w = ask(m); expect(w.layer, m).not.toBeNull(
 describe("changes read from words alone", () => {
   it("reads the common changes, each following the core rules", () => {
     expect(does("Please rename the Prove gate to Business case.")).toEqual(['Renames the gate "Prove" to "Business case".']);
-    expect(does("Add a security review gate after Prove")).toEqual(['Adds the gate "Security review" after "Prove". It clears when the buyer confirmed "What will they judge us on?".']);
+    expect(does("Add a security review gate after Prove")).toEqual(['Adds the gate "Security review" after "Prove". It clears when the buyer confirmed "What matters most to them?".']);
     expect(does("add legal review before Close")[0]).toContain('Adds the gate "Legal review" after "Propose"');
     expect(does("Add a contract value field the buyer has to confirm")).toEqual(['Adds a deal field "Contract value" (text), which asks for buyer evidence.']);
     expect(does("Add a renewal date field to accounts")).toEqual(['Adds an account field "Renewal date" (date).']);

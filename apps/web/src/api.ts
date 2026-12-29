@@ -1,4 +1,4 @@
-import type { Against, AheadStep, Backed, BetLabel, BetStage, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection } from "@verity/core";
+import type { Against, AheadStep, Backed, BetLabel, BetStage, BuyerPerson, PathState, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
 /** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
@@ -46,7 +46,7 @@ export interface DealConnected {
   recentActivities: number;
   technical: { items: TechItem[]; team: string[]; requests: { id: string; kind: string; ask: string; status: string; due_date: string | null; assigned_name: string | null }[] };
 }
-export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null; let_go_at: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs; connected: DealConnected; /** The person owns this deal and it's open, so its evidence is theirs to act on. */ canAct: boolean; /** What the buyer has been doing, kept apart from what they've confirmed. */ intent: Intent; /** Set when it's time to stop trying. */ stop: Stop | null }
+export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null; let_go_at: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs; connected: DealConnected; /** The person owns this deal and it's open, so its evidence is theirs to act on. */ canAct: boolean; /** What the buyer has been doing, kept apart from what they've confirmed. */ intent: Intent; /** Set when it's time to stop trying. */ stop: Stop | null; /** The deal from the buyer's chair. */ path: PathState; people: BuyerPerson[] }
 
 export type PlanRole = "champion" | "economic_buyer" | "influencer" | "blocker" | "unknown";
 export type PlanSource = "call" | "meeting" | "email" | "document" | "guess";
@@ -100,7 +100,7 @@ export const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 export const moneyK = (n: number) => (Math.abs(n) >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M` : `$${Math.round(n / 1000)}K`);
 export const QUESTION_LABELS: Record<string, string> = {
   why_change: "Why change?", worth: "What is it worth?", decider: "Who decides and pays?", champion: "Who is fighting for us?",
-  process: "How do they buy?", criteria: "What will they judge us on?", competition: "Who else are we up against?", why_now: "Why now?",
+  process: "How do they buy?", criteria: "What matters most to them?", competition: "Who else are we up against?", why_now: "Why now?",
 };
 export const STATUS_LABELS: Record<string, string> = { verified: "Confirmed", claimed: "To confirm", missing: "Missing", at_risk: "At risk", contradicted: "Contradicted" };
 
@@ -114,7 +114,8 @@ export const PROPOSAL_SECTIONS: [string, string][] = [
 
 export type ConfirmedHome = ConfirmedRevenue & { scope: "mine" | "team" };
 export interface TodayAction { kind: string; context: string; title: string; detail: string; link: string; button: string; value: number; why: string;
-  worth: number; atStake: number; dealId: string | null; questionKey: string | null; ask: string | null; done: MoveOutcome | null }
+  worth: number; atStake: number; dealId: string | null; questionKey: string | null; ask: string | null; done: MoveOutcome | null;
+  /** Who to help, and the question they are working through. */ buyer: { name: string | null; question: string | null; changed: boolean; matters: string | null; mattersConfirmed: boolean } | null }
 export type MoveOutcome = "answered" | "not_yet" | "new_risk";
 export interface Projection { meetingsPerWeek: number; pipeline: number; coverage: number | null; short: number; extraMeetings: number }
 export interface Runway {

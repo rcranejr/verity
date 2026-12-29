@@ -2,7 +2,7 @@ import type { QuestionKey } from "./dealTruth.js";
 
 /** "What we agreed", in the order and the words a buyer would use. Who is fighting for us and who else they're looking at stay inside the team. */
 export const AGREED_HEADINGS: [QuestionKey, string][] = [
-  ["why_change", "The problem"], ["worth", "What it's worth"], ["criteria", "How you'll judge it"], ["why_now", "Timing"], ["process", "How you buy"], ["decider", "Who decides"],
+  ["why_change", "The problem"], ["worth", "What it's worth"], ["criteria", "What matters most to you"], ["why_now", "Timing"], ["process", "How you buy"], ["decider", "Who decides"],
 ];
 export const agreedHeading = (key: string | null): string => AGREED_HEADINGS.find(([k]) => k === key)?.[1] ?? "Also discussed";
 export const forTheBuyer = (key: string): boolean => AGREED_HEADINGS.some(([k]) => k === key);
@@ -11,7 +11,7 @@ export const forTheBuyer = (key: string): boolean => AGREED_HEADINGS.some(([k]) 
 export const BUYER_QUESTIONS: Partial<Record<QuestionKey, string>> = {
   why_change: "What is the main problem you want this to solve?",
   worth: "What does that problem cost you in a year? A rough number is fine.",
-  criteria: "What are the two or three things you'll judge this on?",
+  criteria: "What matters most to you in getting this solved?",
   why_now: "Is there a date this needs to be working by, and what happens if it slips?",
   process: "What happens between your yes and a signed contract, and how long does it usually take?",
   decider: "Who else needs to agree, and who signs?",
