@@ -146,7 +146,7 @@ export function Vibe() {
       <div className="page-head"><div>
         <h1>Selverity Vibe</h1>
         <div className="note">Tell Selverity how your business works. You see what a change does to real deals before it goes live for your whole company.</div>
-      </div></div>
+      </div><Link className="btn" to="/screens/build"><Icon name="screen" size={16} />Build a screen</Link></div>
       {done && <div className="okmsg" role="status"><Icon name="check" size={14} /> {done}</div>}
 
       <div className="vcols">

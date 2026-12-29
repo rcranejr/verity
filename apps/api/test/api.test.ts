@@ -44,6 +44,14 @@ function fakeBuilder(content: string) {
   return { content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 50, output_tokens: 20 } };
 }
 
+/** A stand-in for Claude in the screen builder: uses a made-up field first, then fixes it when told. */
+let screenCalls: string[] = [];
+function fakeScreen(content: string) {
+  screenCalls.push(content);
+  const field = screenCalls.length === 1 ? "win_chance" : "q.worth";
+  return say({ reply: "Here are the deals where value isn't confirmed.", screen: { name: "Value to confirm", roles: ["rep"], view: "list", filters: [{ field, op: "is_not", value: "verified" }], columns: ["name", "account", "amount", "q.worth"], groupBy: null, sort: { field: "amount", dir: "desc" }, ask: "worth" } });
+}
+
 /** A stand-in for Claude in Ask: names a panel first, then answers from the facts, mixing in lines the check must drop. */
 let askCalls: string[] = [];
 function fakeAsk(content: string) {
@@ -67,7 +75,7 @@ function fakeAsk(content: string) {
 
 const fakeModel = {
   messages: {
-    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("match what a seller offers") ? say(fakeFit) : req.system.includes("brief a salesperson on one company") ? say(fakeLearn) : req.system.includes("decide where to start at one company") ? say(fakeBets) : req.system.includes("one first conversation with one team") ? say(fakeApproach) : req.system.includes("send from their own mailbox") ? say(fakeEmail) : req.system.includes("then someone there talked") ? say(fakeReading) : req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
+    create: async (req: { system: string; messages: { content: string }[] }) => req.system.includes("match what a seller offers") ? say(fakeFit) : req.system.includes("brief a salesperson on one company") ? say(fakeLearn) : req.system.includes("decide where to start at one company") ? say(fakeBets) : req.system.includes("one first conversation with one team") ? say(fakeApproach) : req.system.includes("send from their own mailbox") ? say(fakeEmail) : req.system.includes("then someone there talked") ? say(fakeReading) : req.system.includes("answer sales people's prompts") ? fakeAsk(req.messages[0]!.content) : req.system.includes("build screens for a sales team") ? fakeScreen(req.messages[0]!.content) : req.system.includes("shape their company's buyer journey") ? fakeBuilder(req.messages[0]!.content) : req.system.includes("follow-up recap") ? ({
       content: [{ type: "text", text: JSON.stringify({
         recap: { subject: "Recap: business case", body: "Marcus, thanks for the time today.", nextSteps: [{ text: "Send the order form", owner: "rep1", due: null }] },
         crmUpdates: [
@@ -2400,5 +2408,105 @@ describe("an account's website", () => {
       await admin.query("UPDATE deals SET is_closed = true, owner_id = $2 WHERE id = $1", [deal, s.users.rep1]);
       await admin.end();
     }
+  });
+});
+
+describe("screens a company builds", () => {
+  const req = async (who: keyof Seed["users"], method: "GET" | "POST", url: string, payload?: object) => app.inject({ method, url, headers: await as(who), ...(payload ? { payload } : {}) });
+  const valueScreen = { name: "Value to confirm", roles: ["rep"], def: { view: "list", filters: [{ field: "q.worth", op: "is_not", value: ["verified"] }], columns: ["account", "amount", "q.worth"], groupBy: null, sort: { field: "amount", dir: "desc" }, ask: "worth" } };
+  const names = (r: { result: { records: { values: { name: string } }[] } }) => r.result.records.map((x) => x.values.name);
+  let id = "";
+  // An earlier test switches rep3 off.
+  beforeAll(async () => { expect((await app.inject({ method: "PATCH", url: `/admin/users/${s.users.rep3}`, headers: await as("admin"), payload: { active: true } })).statusCode).toBe(200); });
+
+  it("are built only with Vibe access, whatever the role, and the database agrees", async () => {
+    for (const [m, url, body] of [["GET", "/screens/build"], ["POST", "/screens/propose", { message: "my deals" }], ["POST", "/screens/preview", valueScreen], ["POST", "/screens", { ...valueScreen, baseVersion: 0, publish: true }]] as const) {
+      const r = await req("vp", m, url, body);
+      expect([r.statusCode, r.json().error], url).toEqual([403, expect.stringMatching(/Vibe access/)]);
+    }
+    await expect(withContext(pool, { tenantId: s.tenantA, userId: s.users.rep1 }, (db) => db.query(
+      "INSERT INTO custom_screens (tenant_id, name, def, created_by) VALUES ($1, 'x', '{}', $2)", [s.tenantA, s.users.rep1]))).rejects.toThrow(/row-level security/);
+  });
+
+  it("are drawn by Claude from field names, checked, and sent back once to fix", async () => {
+    screenCalls = [];
+    const r = (await req("admin", "POST", "/screens/propose", { message: "Deals where value isn't confirmed" })).json();
+    expect(r).toMatchObject({ by: "claude", notice: null, screen: valueScreen });
+    expect(screenCalls).toHaveLength(2);
+    expect(screenCalls[1]).toContain("win_chance");
+    expect(screenCalls.join()).not.toContain("Rep1 deal"); // Claude never gets the deals
+  });
+
+  it("are read from the words when Claude can't answer", async () => {
+    const real = gw.run; gw.run = async () => { throw new OutputError("no"); };
+    try {
+      const r = (await req("admin", "POST", "/screens/propose", { message: "Deals over $50k where the buyer hasn't confirmed value" })).json();
+      expect(r).toMatchObject({ by: "app", notice: expect.stringContaining("Claude couldn't answer"), screen: { def: { ask: "worth" } } });
+      expect((await req("admin", "POST", "/screens/preview", r.screen)).json()).toMatchObject({ problems: [], result: { count: expect.any(Number) } });
+    } finally { gw.run = real; }
+  });
+
+  it("stay out of sight as a draft, then go live for the roles chosen, on each person's own deals", async () => {
+    expect((await req("admin", "POST", "/screens", { ...valueScreen, def: { ...valueScreen.def, columns: ["win_chance"] }, baseVersion: 0, publish: true })).statusCode).toBe(422);
+    const saved = (await req("admin", "POST", "/screens", { ...valueScreen, baseVersion: 0, publish: false })).json();
+    id = saved.id;
+    expect(saved).toMatchObject({ version: 1, live: false });
+    expect((await req("rep1", "GET", "/screens")).json()).toEqual([]);
+    expect((await req("rep1", "GET", `/screens/${id}`)).statusCode).toBe(404);
+
+    expect((await req("admin", "POST", "/screens", { ...valueScreen, screenId: id, baseVersion: 1, publish: true })).json()).toEqual({ id, version: 2, live: true });
+    expect((await req("rep3", "GET", "/screens")).json()).toEqual([{ id, name: "Value to confirm" }]);
+    const mine = (await req("rep3", "GET", `/screens/${id}`)).json();
+    expect(mine.canBuild).toBe(false);
+    expect(names(mine)).toEqual(["Rep3 deal"]);
+    expect(names((await req("rep2", "GET", `/screens/${id}`)).json())).not.toContain("Rep3 deal");
+    // Not for managers, nor another customer.
+    expect((await req("mgr2", "GET", "/screens")).json()).toEqual([]);
+    expect((await req("mgr2", "GET", `/screens/${id}`)).statusCode).toBe(404);
+    const other = { authorization: `Bearer ${await token(`sso-${s.users.otherRep}`, `org_${s.tenantB}`)}` };
+    expect((await app.inject({ url: "/screens", headers: other })).json()).toEqual([]);
+    expect((await app.inject({ url: `/screens/${id}`, headers: other })).statusCode).toBe(404);
+    // Someone else's version in between is never overwritten.
+    expect((await req("admin", "POST", "/screens", { ...valueScreen, screenId: id, baseVersion: 1, publish: true })).statusCode).toBe(409);
+  });
+
+  it("let only the deal's owner ask its buyer, and show when they did", async () => {
+    const row = async (who: keyof Seed["users"]) => (await req(who, "GET", `/screens/${id}`)).json().result.records.find((r: { id: string }) => r.id === s.deals.rep3);
+    expect(await row("rep3")).toMatchObject({ canAsk: true, askedAt: null });
+    expect(await row("admin")).toMatchObject({ canAsk: false });
+    expect((await req("rep3", "POST", `/deals/${s.deals.rep3}/confirm`, { buyerName: "Lee", items: [{ questionKey: "worth", statement: "What is fixing this worth to you?", kind: "question" }] })).statusCode).toBe(201);
+    expect((await row("rep3")).askedAt).toBeTruthy();
+  });
+
+  it("can go back to an earlier version or be taken down, and a saved version can't be edited", async () => {
+    expect((await req("admin", "POST", "/screens", { ...valueScreen, name: "Prove the value", screenId: id, baseVersion: 2, publish: true })).statusCode).toBe(201);
+    expect((await req("admin", "GET", `/screens/${id}/versions`)).json().map((v: { version: number }) => v.version)).toEqual([3, 2, 1]);
+    expect((await req("rep3", "POST", `/screens/${id}/live`, { version: 1 })).statusCode).toBe(403);
+    expect((await req("admin", "POST", `/screens/${id}/live`, { version: 2 })).statusCode).toBe(200);
+    expect((await req("rep3", "GET", "/screens")).json()[0].name).toBe("Value to confirm");
+    await expect(withContext(pool, { tenantId: s.tenantA, userId: s.users.admin }, (db) => db.query("UPDATE custom_screen_versions SET name = 'x' WHERE screen_id = $1", [id]))).rejects.toThrow(/permission denied/);
+    expect((await req("admin", "POST", `/screens/${id}/live`, { version: null })).statusCode).toBe(200);
+    expect((await req("rep3", "GET", "/screens")).json()).toEqual([]);
+  });
+
+  it("stop and say so when a field they filter on is gone, and only lose a column when it isn't", async () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL }); await db.connect();
+    try {
+      await db.query("UPDATE custom_screens SET live_version = 2, def = jsonb_set(def, '{columns}', '[\"amount\", \"deal.gone\"]') WHERE id = $1", [id]);
+      expect((await req("rep3", "GET", `/screens/${id}`)).json()).toMatchObject({ problems: [], def: { columns: ["amount"] }, result: { count: 1 } });
+      await db.query("UPDATE custom_screens SET def = jsonb_set(def, '{filters}', '[{\"field\": \"deal.gone\", \"op\": \"is\", \"value\": \"x\"}]') WHERE id = $1", [id]);
+      const r = (await req("rep3", "GET", `/screens/${id}`)).json();
+      expect([r.result, r.problems.length]).toEqual([null, 1]);
+    } finally { await db.end(); }
+  });
+
+  it("are opened from Ask with the words carried over", async () => {
+    const real = gw.run; gw.run = async () => { throw new OutputError("no"); };
+    try {
+      const a = async (who: keyof Seed["users"]) => (await req(who, "POST", "/ask", { message: "Build a board of my deals by stage" })).json();
+      expect((await a("admin")).go).toMatchObject({ to: "/screens/build?ask=Build%20a%20board%20of%20my%20deals%20by%20stage" });
+      const no = await a("rep1");
+      expect([no.go, no.lines[0].text]).toEqual([null, expect.stringContaining("needs Vibe access")]);
+    } finally { gw.run = real; }
   });
 });
