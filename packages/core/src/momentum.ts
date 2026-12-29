@@ -193,7 +193,7 @@ export interface TeamEvent {
 
 const CONFIRMED: Record<string, string> = {
   why_change: "confirmed why they need to change", worth: "put a number on what it's worth", decider: "named who decides and pays",
-  champion: "showed who is fighting for us", process: "laid out how they buy", criteria: "confirmed what they'll judge us on",
+  champion: "showed who is fighting for us", process: "laid out how they buy", criteria: "told us what matters most to them",
   competition: "named who else they're looking at", why_now: "confirmed why it has to happen now",
 };
 

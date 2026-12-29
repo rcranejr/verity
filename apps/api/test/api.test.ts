@@ -1323,6 +1323,26 @@ describe("buyer confirm", () => {
     await app.close();
   });
 
+  it("shows the deal from the buyer's chair, and what a rep heard matters most waits for the buyer to say it", async () => {
+    const rep = await as("rep1"), app = mailApp(), deal = s.deals.rep1;
+    const room = async () => (await app.inject({ url: `/deals/${deal}`, headers: rep })).json();
+    expect((await room()).path.steps).toHaveLength(7);
+    const before = (await room()).truth.questions.find((q: { key: string }) => q.key === "criteria").status;
+    await app.inject({ method: "POST", url: `/deals/${deal}/note`, headers: rep, payload: { heardFrom: "Nia Brooks", points: [{ questionKey: "criteria", summary: "Drivers home on time" }] } });
+    const after = await room();
+    expect(after.people.find((p: { name: string }) => p.name === "Nia Brooks")).toMatchObject({ matters: { text: "Drivers home on time", confirmed: false }, heard: false });
+    if (before !== "verified") expect(after.truth.questions.find((q: { key: string }) => q.key === "criteria").status).not.toBe("verified");
+    // Today says who to help and what they're asking themselves, on every move with a question.
+    const moves = (await app.inject({ url: "/today?tz=America/New_York", headers: rep })).json().actions.filter((a: { questionKey: string | null; dealId: string | null }) => a.questionKey && a.questionKey !== "competition");
+    for (const m of moves) expect(m.buyer.question).toMatch(/\?$/);
+    const org = (await app.inject({ url: "/home/org", headers: await as("mgr1") })).json();
+    expect(org.buyerSteps.reduce((n: number, x: { count: number }) => n + x.count, 0)).toBe(org.number.openCount);
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    await admin.query("DELETE FROM evidence WHERE speaker = 'Nia Brooks'");
+    await admin.end();
+  });
+
   it("shows what was agreed, takes answers to open questions, and lets the buyer pass it to a colleague", async () => {
     const rep = await as("rep1"), app = mailApp(), deal = s.deals.rep1;
     outbox.length = 0;

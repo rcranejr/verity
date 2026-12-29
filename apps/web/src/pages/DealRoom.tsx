@@ -10,6 +10,7 @@ import { aboutQuestion, EvidenceItems } from "../components/EvidenceItems";
 import { BuyerJourney } from "../components/BuyerJourney";
 import { CustomFields } from "../components/CustomFields";
 import { StopCard } from "../components/Stops";
+import { BuyerPath } from "../components/BuyerPath";
 import { DealPromises } from "../components/Promises";
 import { BuyerConfirmCard } from "../components/BuyerConfirm";
 
@@ -71,6 +72,7 @@ export function DealRoom({ me }: { me: Me }) {
       </div>
 
       {!deal.is_closed && <StopCard dealId={deal.id} stop={room.data.stop} letGoAt={deal.let_go_at} canAct={room.data.canAct} />}
+      <BuyerPath room={room.data} onSaved={refresh} />
       <DealNow room={room.data} />
 
       <div className="dealcards">

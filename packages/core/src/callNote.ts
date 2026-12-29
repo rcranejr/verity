@@ -43,7 +43,7 @@ const TOPICS: [QuestionKey, RegExp][] = [
   ["why_now", /\b(live by|go(es|ing)? live|deadline|before (the )?\w+|by (the end of |q[1-4]|january|february|march|april|may|june|july|august|september|october|november|december)|urgen\w+)\b/i],
   ["competition", /\b(compet\w+|other vendors?|also (looking|talking)|alternatives?|incumbent)\b/i],
   ["worth", /\b(budget|sav(e|es|ing|ings)|roi|worth|costs?|\$\s?\d|\d+\s?k\b)\b/i],
-  ["criteria", /\b(criteria|must have|requirements?|integrat\w+|evaluat\w+)\b/i],
+  ["criteria", /\b(criteria|must have|requirements?|integrat\w+|evaluat\w+|matters? (the )?most|most important|cares? (most )?about)\b/i],
   ["champion", /\b(champion|push(ing)? (for )?(this|us)|on our side|vouch\w*)\b/i],
   ["why_change", /\b(pain|problem|struggl\w+|manual(ly)?|by hand|broken|slow)\b/i],
 ];

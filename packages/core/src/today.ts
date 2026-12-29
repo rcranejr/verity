@@ -14,11 +14,11 @@ export const DEFAULT_ASKS: Record<QuestionKey, string> = {
   process: "Walk me through what happens between your yes and a signed contract. Who's involved, and how long does legal usually take?",
   champion: "Who else inside wants this as much as you do?",
   competition: "What else are you considering, including doing nothing?",
-  criteria: "What will you compare the options on?",
+  criteria: "What matters most to you?",
   why_change: "What happens if you do nothing about this?",
 };
-/** Which gap to close first when several are open: the ones that kill deals late come first. */
-export const GAP_PRIORITY: QuestionKey[] = ["decider", "worth", "why_now", "process", "champion", "competition", "criteria", "why_change"];
+/** Which gap to close first when several are open: the order the buyer works through them (see buyerPath.ts). */
+export const GAP_PRIORITY: QuestionKey[] = ["why_change", "criteria", "decider", "champion", "worth", "process", "why_now", "competition"];
 
 export type GapStatus = "verified" | "claimed" | "missing" | "at_risk";
 export interface TruthQuestion { key: QuestionKey; status: GapStatus; value?: number }

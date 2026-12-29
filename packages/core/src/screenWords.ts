@@ -24,7 +24,7 @@ const TOPICS: [QuestionKey, string][] = [
   ["decider", "who signs(?: it)?|who decides|who pays|decision[- ]makers?|deciders?|signers?|economic buyers?"],
   ["why_now", "why now|urgency|deadlines?|timing|timelines?"],
   ["process", "buying process|how they buy|process|procurement|paperwork|legal steps"],
-  ["criteria", "decision criteria|criteria|requirements|what they'?ll judge us on"],
+  ["criteria", "decision criteria|criteria|requirements|what (?:they'?ll judge us on|matters most(?: to them)?)"],
   ["why_change", "why change|(?:the |their )?problems?|pains?|needs?"],
   ["worth", "what it'?s worth|worth|values?|budgets?|roi|business cases?"],
   ["champion", "champions?"], ["competition", "competition|competitors?"],

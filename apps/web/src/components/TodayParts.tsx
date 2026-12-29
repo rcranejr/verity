@@ -55,14 +55,14 @@ export function DoneSteps({ done, of }: { done: number; of: number }) {
 
 type Step = { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] };
 
-/** Open money at each buyer step. The bigger the bubble, the more is waiting there. */
+/** Open money at each question buyers are working through. The bigger the bubble, the more is waiting there. */
 export function MoneyPath({ steps }: { steps: Step[] }) {
   const [open, setOpen] = useState<number | null>(null);
   const max = Math.max(...steps.map((s) => s.amount), 1), at = steps.find((s) => s.gate === open && s.count);
   if (!steps.some((s) => s.count)) return null;
   return (
     <section className="card">
-      <div className="card-head"><h2>Where the money is stuck</h2><span className="note">Click a step to see its deals</span></div>
+      <div className="card-head"><h2>What buyers are asking themselves</h2><span className="note">Open money at each question. Click one to see its deals</span></div>
       <div className="t-path" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
         {steps.map((s) => {
           const size = s.count ? Math.max(40, Math.round(Math.sqrt(s.amount / max) * 118)) : 16;

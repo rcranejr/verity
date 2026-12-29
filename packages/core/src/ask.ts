@@ -95,7 +95,7 @@ const QUESTION_WORDS: [QuestionKey, RegExp][] = [
   ["champion", /\b(champion|fighting for us|on our side)\b/i],
   ["process", /\b(legal|procurement|paperwork|paper process|contracting|how (do )?they buy|buying process)\b/i],
   ["competition", /\b(compet\w+|up against|other vendors?|alternatives?)\b/i],
-  ["criteria", /\b(criteria|judge|compare us|evaluat\w+)\b/i],
+  ["criteria", /\b(criteria|judge|compare us|evaluat\w+|matters? (the )?most|most important)\b/i],
   ["why_now", /\b(why now|urgen\w+|deadline|timing)\b/i],
   ["worth", /\b(worth|roi|business case|savings?)\b/i],
   ["why_change", /\b(why change|pain|problem)\b/i],
