@@ -2,8 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, CATEGORY_LABELS, money, moneyK, type Category, type CurrentForecast, type Numbers, type Submission } from "../api";
-import { ConfirmedRevenue } from "../components/ConfirmedRevenue";
-import { ForecastTabs } from "../components/ForecastTabs";
+import { CallDeals, CallTop } from "../components/CallTop";
 import { Bar, Icon, Pill, Skeleton, scoreColor } from "../components/ui";
 
 const ROWS = [
@@ -31,7 +30,7 @@ export function Forecast({ leads }: { leads: boolean }) {
   });
   const setCategory = useMutation({
     mutationFn: ({ id, category }: { id: string; category: Category }) => api(`/deals/${id}/category`, { method: "PUT", body: JSON.stringify({ category }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["forecast"] }),
+    onSuccess: () => Promise.all(["forecast", "forecast-open"].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
   });
 
   if (f.isLoading) return <><Skeleton height={90} /><Skeleton height={300} /></>;
@@ -70,49 +69,30 @@ export function Forecast({ leads }: { leads: boolean }) {
 
   return (
     <>
-      <div className="page-head">
+      <div className="callhead">
         <div>
-          <div className="crumb">
-            FY{d.quarter.fiscalYear} · Q{d.quarter.quarter}{d.quota !== null && <> · quota {moneyK(d.quota)}</>} · closed {moneyK(d.closedWon)}
-          </div>
-          <h1>My forecast</h1>
-          {d.rollsUpTo && <div className="note" style={{ marginTop: 4 }}>Rolls up to {d.rollsUpTo}'s team forecast</div>}
+          <div className="note">{d.rollsUpTo ? `Rolls up to ${d.rollsUpTo}` : `FY${d.quarter.fiscalYear} Q${d.quarter.quarter}`}</div>
+          <h1 className="what">My forecast</h1>
         </div>
-        {leads && <ForecastTabs />}
+        {leads && <Link to="/team-forecast" className="btn">Back to the team</Link>}
       </div>
 
-      <ConfirmedRevenue />
+      <CallTop scope="mine"><div className="mlist"><Link to="/forecast-check">Check it deal by deal</Link></div></CallTop>
+      <CallDeals scope="mine" />
 
-      <div className="grid3">
-        {CHECKPOINTS.map((w) => {
-          const s = subAt(w);
-          const open = w === d.checkpoint && !s;
-          const future = w > d.checkpoint;
-          const selected = w === week;
-          return (
-            <button key={w} className="card" disabled={future} onClick={() => setPicked(w)} aria-pressed={selected}
-              style={{ textAlign: "left", cursor: future ? "default" : "pointer", borderColor: selected ? "var(--accent)" : undefined, borderWidth: selected ? 2 : 1, opacity: future ? 0.6 : 1, display: "flex", flexDirection: "column", gap: 6, font: "inherit", color: "inherit" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
-                <b>Week {w} checkpoint</b>
-                {s ? <Pill kind="verified">Submitted</Pill> : open ? <Pill kind="commit">Open now</Pill> : future ? <Pill kind="missing">Not yet</Pill> : <Pill kind="at_risk">Missed</Pill>}
-              </div>
-              {s ? (
-                <div style={{ display: "flex", gap: 16, fontSize: 14, fontVariantNumeric: "tabular-nums" }}>
-                  <span><span className="note">Worst</span><br />{moneyK(s.worst_case)}</span>
-                  <span><span className="note">Commit</span><br /><b>{moneyK(s.commit_amount)}</b></span>
-                  <span><span className="note">Best</span><br />{moneyK(s.best_case)}</span>
-                  <span><span className="note">Evidence</span><br />{moneyK(s.evidence_numbers.commit)}</span>
-                </div>
-              ) : <div className="note">{open ? "Enter your numbers below." : future ? "Opens later this quarter." : "No call was submitted."}</div>}
-            </button>
-          );
-        })}
+      <div className="callhead">
+        <h2 className="big2">My call{d.rollsUpTo ? ` to ${d.rollsUpTo.split(" ")[0]}` : ""}, week {week}</h2>
+        <div className="seg" role="tablist" aria-label="Checkpoint">
+          {CHECKPOINTS.map((w) => {
+            const sent = subAt(w), state = sent ? "submitted" : w === d.checkpoint ? "open" : w > d.checkpoint ? "not yet" : "missed";
+            return <button key={w} role="tab" aria-selected={w === week} disabled={w > d.checkpoint} onClick={() => setPicked(w)}>Week {w} · {state}</button>;
+          })}
+        </div>
       </div>
 
-      <div className="row">
-        <section className="card" style={{ flex: "2 1 560px", minWidth: 0 }}>
+        <section className="card" >
           <div className="card-head">
-            <h2>Week {week} {live && shown ? `· submitted${d.rollsUpTo ? ` to ${d.rollsUpTo.split(" ")[0]}` : ""}` : "forecast"}: me vs. the CRM vs. the evidence</h2>
+            <h2>Week {week} {live && shown ? "submitted" : "call"}: me, the CRM and the evidence</h2>
             {editable ? <Pill kind="commit">Open</Pill> : <Pill kind="verified">Locked · read only</Pill>}
           </div>
           {!live && !shown ? <div className="empty">No call was submitted at this checkpoint.</div> : (
@@ -162,7 +142,38 @@ export function Forecast({ leads }: { leads: boolean }) {
           <div className="note" style={{ marginTop: 12 }}>CRM uses deal stage. Evidence uses each deal's proof score: worst = closed + buyer-confirmed close plans; commit adds every other deal weighted by its proof score; best counts deals scoring 50 or more in full.</div>
         </section>
 
-        <aside className="col" style={{ flex: "1 1 320px", minWidth: 0 }}>
+      <section className="card" style={{ padding: 8, overflowX: "auto" }}>
+        <div className="card-head" style={{ padding: "12px 12px 0" }}><h2>Deals in this forecast</h2><span className="note">Set your category for each open deal</span></div>
+        <table style={{ minWidth: 860 }}>
+          <thead><tr><th>Deal</th><th style={{ textAlign: "right" }}>Amount</th><th>Proof score</th><th>My category</th><th>CRM</th><th>Evidence</th><th style={{ textAlign: "right" }}>Activity ({d.activityWindowDays} days)</th></tr></thead>
+          <tbody>{d.deals.map((x) => {
+            const acts = d.recentActivities[x.id] ?? 0;
+            return (
+              <tr key={x.id}>
+                <td><Link to={`/deals/${x.id}`} style={{ fontWeight: 600, color: "var(--ink)" }}>{x.name}</Link></td>
+                <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(x.amount)}</td>
+                <td>{x.isClosed ? <span className="note">—</span> : <b style={{ color: scoreColor(x.truthScore) }}>{x.truthScore}</b>}</td>
+                <td>{x.isClosed ? <Pill kind={x.isWon ? "closed" : "omit"}>{x.isWon ? "Closed" : "Lost"}</Pill> : (
+                  <select aria-label={`My category for ${x.name}`} value={x.repCategory ?? ""} disabled={!!subAt(d.checkpoint)}
+                    onChange={(e) => setCategory.mutate({ id: x.id, category: e.target.value as Category })}>
+                    <option value="" disabled>Choose…</option>
+                    {(["commit", "best_case", "pipeline", "omit"] as Category[]).map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
+                  </select>
+                )}</td>
+                <td><Pill kind={x.crmCategory}>{CATEGORY_LABELS[x.crmCategory]}</Pill></td>
+                <td><Pill kind={x.evidenceCategory === "commit" ? "commit-ev" : x.evidenceCategory}>{CATEGORY_LABELS[x.evidenceCategory]}</Pill>
+                  {x.repCategory === "commit" && x.evidenceCategory !== "commit" && x.evidenceCategory !== "closed" && <span className="note" style={{ display: "block", marginTop: 4, color: "var(--red)" }}>You call it commit; the evidence doesn't yet</span>}
+                </td>
+                <td style={{ textAlign: "right", fontWeight: 600, color: !x.isClosed && acts < 2 ? "var(--red)" : "var(--ink)" }}>{x.isClosed ? <span className="note">—</span> : acts}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </section>
+
+      <details className="card fold">
+        <summary><h2>All the numbers</h2> <span className="note">How your commit moved, your pipeline volume and tips</span></summary>
+        <div className="foldin three">
           <section className="card">
             <div className="card-head"><h2>How my commit moved</h2></div>
             <table>
@@ -210,37 +221,8 @@ export function Forecast({ leads }: { leads: boolean }) {
               <b style={{ color: (d.accuracy.bias ?? 0) > 0.1 ? "var(--red)" : undefined }}>{d.accuracy.label}</b>
             </div>
           </section>
-        </aside>
-      </div>
-
-      <section className="card" style={{ padding: 8, overflowX: "auto" }}>
-        <div className="card-head" style={{ padding: "12px 12px 0" }}><h2>Deals in this forecast</h2><span className="note">Set your category for each open deal</span></div>
-        <table style={{ minWidth: 860 }}>
-          <thead><tr><th>Deal</th><th style={{ textAlign: "right" }}>Amount</th><th>Proof score</th><th>My category</th><th>CRM</th><th>Evidence</th><th style={{ textAlign: "right" }}>Activity ({d.activityWindowDays} days)</th></tr></thead>
-          <tbody>{d.deals.map((x) => {
-            const acts = d.recentActivities[x.id] ?? 0;
-            return (
-              <tr key={x.id}>
-                <td><Link to={`/deals/${x.id}`} style={{ fontWeight: 600, color: "var(--ink)" }}>{x.name}</Link></td>
-                <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(x.amount)}</td>
-                <td>{x.isClosed ? <span className="note">—</span> : <b style={{ color: scoreColor(x.truthScore) }}>{x.truthScore}</b>}</td>
-                <td>{x.isClosed ? <Pill kind={x.isWon ? "closed" : "omit"}>{x.isWon ? "Closed" : "Lost"}</Pill> : (
-                  <select aria-label={`My category for ${x.name}`} value={x.repCategory ?? ""} disabled={!!subAt(d.checkpoint)}
-                    onChange={(e) => setCategory.mutate({ id: x.id, category: e.target.value as Category })}>
-                    <option value="" disabled>Choose…</option>
-                    {(["commit", "best_case", "pipeline", "omit"] as Category[]).map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
-                  </select>
-                )}</td>
-                <td><Pill kind={x.crmCategory}>{CATEGORY_LABELS[x.crmCategory]}</Pill></td>
-                <td><Pill kind={x.evidenceCategory === "commit" ? "commit-ev" : x.evidenceCategory}>{CATEGORY_LABELS[x.evidenceCategory]}</Pill>
-                  {x.repCategory === "commit" && x.evidenceCategory !== "commit" && x.evidenceCategory !== "closed" && <span className="note" style={{ display: "block", marginTop: 4, color: "var(--red)" }}>You call it commit; the evidence doesn't yet</span>}
-                </td>
-                <td style={{ textAlign: "right", fontWeight: 600, color: !x.isClosed && acts < 2 ? "var(--red)" : "var(--ink)" }}>{x.isClosed ? <span className="note">—</span> : acts}</td>
-              </tr>
-            );
-          })}</tbody>
-        </table>
-      </section>
+        </div>
+      </details>
     </>
   );
 }

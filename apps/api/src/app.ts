@@ -46,6 +46,7 @@ import { companyRoutes } from "./routes/company.js";
 import { homeRoutes } from "./routes/homes.js";
 import { personalityRoutes } from "./routes/personality.js";
 import { csmRoutes } from "./routes/csm.js";
+import { forecastOpenRoutes } from "./routes/forecastOpen.js";
 import { orgTodayRoutes } from "./routes/orgToday.js";
 import { integrationCallbackRoutes, integrationRoutes, type CrmConfig } from "./routes/integrations.js";
 import type { AiGateway } from "@verity/ai";
@@ -205,6 +206,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       secured.register(checkRoutes, { inContext, now });
       secured.register(csmRoutes, { inContext, now });
       secured.register(orgTodayRoutes, { inContext, now });
+      secured.register(forecastOpenRoutes, { inContext, now });
       secured.register(personalityRoutes, { inContext, now, gateway: deps.gateway, crm: deps.crm });
       secured.register(proposalRoutes, { inContext, now, gateway: deps.gateway });
       secured.register(teamRoutes, { inContext, now });

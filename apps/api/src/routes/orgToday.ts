@@ -37,7 +37,8 @@ export async function dealsFor(db: Db, ids: string[], q: FiscalQuarter | null, a
 }
 type Deal = Awaited<ReturnType<typeof dealsFor>>[number];
 
-function numbers(deals: Deal[]) {
+/** The call, what buyers back and what's won. One calculation for Today and the forecast. */
+export function numbers(deals: Deal[]) {
   const won = deals.filter((d) => d.isWon).reduce((a, d) => a + d.amount, 0);
   const open = deals.filter((d) => !d.isClosed);
   const call = won + open.filter((d) => d.call === "commit").reduce((a, d) => a + d.amount, 0);
@@ -81,6 +82,14 @@ async function bothSides(db: Db, all: Deal[]) {
     buyerSteps: grouped(deals, BUYER_PATH.filter((s) => s.proof.length || deals.some((d) => d.buyer.step === s.key)).map((s) => ({ name: s.question, has: (d) => d.buyer.step === s.key }))),
     apart: { count: apart.length, amount: apart.reduce((a, d) => a + d.amount, 0), deals: apart.slice(0, 3) },
   };
+}
+
+/** What this leader already asked: still open, or answered in the last week. After that it can come up again. */
+export async function askedByMe(db: Db, at: Date) {
+  return new Map((await db.query<{ deal_id: string; owner_id: string; due: string; kept: boolean; answer: string | null }>(
+    `SELECT DISTINCT ON (deal_id, owner_id) deal_id, owner_id, due::text AS due, kept_at IS NOT NULL AS kept, answer FROM promises
+     WHERE created_by = app_user_id() AND with_id = app_user_id() AND owner_id <> app_user_id() AND deal_id IS NOT NULL AND dropped_at IS NULL AND (kept_at IS NULL OR kept_at > $1::timestamptz - interval '7 days')
+     ORDER BY deal_id, owner_id, created_at DESC`, [at])).rows.map((r) => [`${r.deal_id}|${r.owner_id}`, { due: r.due, kept: r.kept, answer: r.answer }]));
 }
 
 /** Coaching moments: where a manager's question moves the most money, each with the question to ask. Never about the leader's own deals. */
@@ -184,11 +193,7 @@ export const orgTodayRoutes: FastifyPluginAsync<{ inContext: InContext; now: () 
         biggest = deals.filter((d) => !d.isClosed).sort((a, b) => b.amount - a.amount).slice(0, 5).map((d) => ({
           id: d.id, name: d.name, owner: people.find((p) => p.id === d.ownerId)?.name ?? "", amount: d.amount, truth: d.truth, gate: journey[Math.min(journey.length, d.gate) - 1]!.label }));
       }
-      // What this leader already asked: still open, or answered in the last week. After that it can come up again.
-      const asked = new Map((await db.query<{ deal_id: string; owner_id: string; due: string; kept: boolean; answer: string | null }>(
-        `SELECT DISTINCT ON (deal_id, owner_id) deal_id, owner_id, due::text AS due, kept_at IS NOT NULL AS kept, answer FROM promises
-         WHERE created_by = app_user_id() AND with_id = app_user_id() AND owner_id <> app_user_id() AND deal_id IS NOT NULL AND dropped_at IS NULL AND (kept_at IS NULL OR kept_at > $1::timestamptz - interval '7 days')
-         ORDER BY deal_id, owner_id, created_at DESC`, [at])).rows.map((r) => [`${r.deal_id}|${r.owner_id}`, { due: r.due, kept: r.kept, answer: r.answer }]));
+      const asked = await askedByMe(db, at);
       const coach = coaching(deals, people, journey, me.id).map((c) => ({ ...c, asked: asked.get(`${c.dealId}|${c.repId}`) ?? null }));
       const g = gates(deals, journey);
       const worst = [...g].sort((a, b) => b.amount - a.amount)[0];

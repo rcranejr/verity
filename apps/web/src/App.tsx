@@ -14,6 +14,7 @@ import { SignIn } from "./pages/SignIn";
 import { Ask } from "./pages/Ask";
 import { Deals } from "./pages/Deals";
 import { Company } from "./pages/Company";
+import { Coaching } from "./pages/Coaching";
 import { Forecast } from "./pages/Forecast";
 import { TeamForecast } from "./pages/TeamForecast";
 import { Today } from "./pages/Today";
@@ -42,7 +43,6 @@ import { BuyerProposal } from "./pages/BuyerProposal";
 import { Capture } from "./pages/Capture";
 import { ForecastCheck } from "./pages/ForecastCheck";
 import { MondayReview } from "./pages/MondayReview";
-import { EvidenceReview } from "./pages/EvidenceReview";
 import { BuyerConfirm } from "./pages/BuyerConfirm";
 import { SellProfiles } from "./pages/SellProfiles";
 import { Branding } from "./pages/Branding";
@@ -125,8 +125,8 @@ function Pages({ me }: { me: Me }) {
       <Route path="/build-block" element={<BuildBlock />} />
       <Route path="/proposals" element={<Proposals />} />
       <Route path="/proposals/:id" element={<ProposalPage />} />
-      <Route path="/monday" element={<MondayReview meId={me.id} />} />
-      <Route path="/coaching" element={<EvidenceReview />} />
+      <Route path="/monday" element={<MondayReview me={me} />} />
+      <Route path="/coaching" element={<Coaching />} />
       <Route path="*" element={<ComingSoon title="Page not found" />} />
     </Routes>
   );
