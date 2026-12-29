@@ -38,7 +38,7 @@ export function Coaching() {
           </table></div>
         </section>
 
-        {rep && (one ? <div className="cotwo">
+        {rep && (one ? <div className="coachtwo">
           <section className="card">
             <h2 className="big2">One thing to work on with {first(rep.name)}</h2>
             <p>{one.answered ? `On ${one.answered} of ${one.of} open deals, the buyer has ${one.see}.` : `On ${one.of === 1 ? "the one open deal" : `none of ${one.of} open deals`}, the buyer has${one.of === 1 ? " not" : ""} ${one.see}.`}</p>
