@@ -670,10 +670,22 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; 
 .saskrow { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; } .saskrow svg { vertical-align: -2px; } .spills { display: flex; gap: 6px; }
 .spreview { border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (max-width: 760px) { .sbars li { grid-template-columns: minmax(0, 1fr) auto; } .strack { grid-column: 1 / -1; order: 3; } .sbars .note { display: none; } .stotals.only .num { font-size: 44px; } }
+.ssummary { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; } .ssummary li { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; line-height: 1.45; } .ssummary li > span:last-child { flex: none; }
+.stable td.ssum { white-space: normal; min-width: 340px; } .stable tr:has(.ssum) td { vertical-align: top; } .sboard .wide { grid-column: 1 / -1; } .sboard .ssummary li { flex-direction: column; gap: 4px; }
 /* On a phone each row is a card, so its button is never off to the side. */
 @media (max-width: 640px) {
   .stable table, .stable tbody, .stable tr, .stable td, .stable .sgroup th { display: block; } .stable thead { display: none; }
   .stable tr { padding: 12px 0; border-top: 1px solid var(--line); } .stable tr.sgroup { padding: 0; }
   .stable td, .stable td:first-child { border: 0; padding: 3px 0; white-space: normal; text-align: left; } .stable td[data-label] { display: flex; justify-content: space-between; gap: 12px; } .stable td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; }
+  .stable td.ssum[data-label] { display: block; min-width: 0; } .stable td.ssum::before { display: block; margin-bottom: 4px; }
   .stable .sact { padding-top: 8px; } .stable .sact:empty { display: none; } .btn.sask { min-height: 44px; }
 }
+
+/* Apps a company builds from any of Selverity's parts */
+.aview, .ablock { display: flex; flex-direction: column; gap: 16px; min-width: 0; } .aview .none { display: none; } .atabs { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
+.abuttons, .sbtns { display: flex; flex-wrap: wrap; gap: 8px; } .stable .sbtns { align-items: center; } .stable .sact .sbtns { justify-content: flex-end; flex-wrap: nowrap; } .stable tr.over td { border-bottom: 0; padding-bottom: 4px; } .stable tr.sacts td { padding-top: 0; } .stable .sacts .sbtns, .stable .sasking td > * { position: sticky; left: 12px; width: fit-content; max-width: 100%; } .stable .sasking td > * { width: min(640px, 100%); } .aview .card > .note { margin: -4px 0 14px; } .atext { max-width: 70ch; line-height: 1.6; } .atext p { margin: 0 0 10px; white-space: pre-line; }
+.aopen { display: flex; flex-direction: column; gap: 10px; max-width: 640px; } .aopen > .card { padding: 0; border: 0; box-shadow: none; background: none; } .apick { max-width: 420px; margin-bottom: 14px; }
+.embed { min-width: 0; display: flex; flex-direction: column; gap: 16px; } .embed .page-head h1 { font-size: 22px; } .embed .crumb { display: none; }
+.aparts { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; } .aparts > li { padding: 10px 14px; display: flex; flex-direction: column; gap: 14px; } .aparts > li + li { border-top: 1px solid var(--line); }
+.aphead { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; } .apacts { margin-left: auto; display: flex; gap: 14px; } .apacts .linkbtn { padding: 8px 0; } .apacts .linkbtn:disabled { opacity: .4; cursor: default; } .acheck { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+@media (max-width: 640px) { .stable .sact .sbtns { justify-content: flex-start; flex-wrap: wrap; } .stable tr.sacts { border-top: 0; padding-top: 0; } .apacts { margin-left: 0; } }

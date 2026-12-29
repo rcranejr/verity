@@ -49,6 +49,18 @@ describe("a screen read from words alone", () => {
     expect(read("add next step", b).screen.def.columns).toContain("next_step");
     expect(read("hide the stage column", b).screen.def.columns).not.toContain("stage");
   });
+  it("shows proposals, with summaries, when that's what was asked for", () => {
+    const a = read("Create a screen for all my proposals with summaries");
+    expect(a).toMatchObject({ reply: "Here's the screen.", says: ["The viewer's own deals"], screen: { name: "Proposals with summaries", def: { of: "proposals", view: "list", sort: { field: "p.annual", dir: "desc" } } } });
+    expect(a.screen.def.columns).toContain("p.summary");
+    expect(read("show proposal summaries for managers").screen).toMatchObject({ roles: ["manager"], def: { of: "proposals", filters: [], columns: ["owner", "p.annual", "p.status", "p.summary"] } });
+    expect(read("proposals over $100k that haven't been opened").says).toEqual(["Proposal status: Sent", "Proposal price a year over $100,000"]);
+    expect(read("a board of proposals").screen.def.groupBy).toBe("p.status");
+    // Neither a stage called Proposal nor a missing proposal turns deals into proposals.
+    expect(read("deals in Proposal").screen.def).toMatchObject({ filters: [{ field: "stage", value: ["proposal"] }] });
+    expect(read("deals in Proposal").screen.def.of).toBeUndefined();
+    expect(read("deals with no proposal").says).toEqual(["Proposal status is blank"]);
+  });
   it("says which words it didn't use, and doesn't guess", () => {
     expect(read("deals over $20k in Germany").reply).toContain('I didn\'t use "germany"');
     expect(screenFromWords("make it nicer", null, fields).screen).toBeNull();

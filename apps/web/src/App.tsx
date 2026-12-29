@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { Journey } from "./pages/Journey";
 import { Vibe } from "./pages/Vibe";
 import { CustomScreen } from "./pages/CustomScreen";
+import { PageContext } from "./components/Embedded";
 import { ScreenBuilder } from "./pages/ScreenBuilder";
 import { NotificationSettings } from "./pages/NotificationSettings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -73,51 +74,58 @@ function SignedInApp() {
   const signOut = () => { nav("/"); session.clear(); setToken(null); qc.clear(); };
   return (
     <Shell me={me.data} onSignOut={signOut}>
-      <Routes>
-        <Route path="/" element={<Navigate to={me.data.start_with === "menu" ? "/today" : "/ask"} replace />} />
-        <Route path="/ask" element={<Ask me={me.data} />} />
-        <Route path="/deals" element={<Deals />} />
-        <Route path="/deals/:id" element={<DealRoom me={me.data} />} />
-        <Route path="/forecast" element={<Forecast leads={["manager", "vp", "cro", "revops", "admin"].includes(me.data.role)} />} />
-        <Route path="/admin/users" element={<Users me={me.data} />} />
-        <Route path="/admin/modules" element={<Modules me={me.data} />} />
-        <Route path="/what-we-sell" element={<SellProfiles />} />
-        <Route path="/admin/branding" element={<Branding />} />
-        <Route path="/admin/journey" element={<Journey features={me.data.features ?? []} />} />
-        <Route path="/vibe" element={me.data.vibe_access ? <Vibe /> : <div className="error">You need Vibe access for this page. An admin can give it to you on the Users page.</div>} />
-        <Route path="/screens/build" element={me.data.vibe_access ? <ScreenBuilder me={me.data} /> : <div className="error">You need Vibe access to build screens. An admin can give it to you on the Users page.</div>} />
-        <Route path="/screens/:id" element={<CustomScreen />} />
-        <Route path="/settings/notifications" element={<NotificationSettings />} />
-        <Route path="/settings/capture" element={<Capture />} />
-        <Route path="/admin/verticals" element={<VerticalStudio />} />
-        <Route path="/admin/personality" element={<PersonalityEngine />} />
-        <Route path="/admin/personality/:id" element={<PersonalityEngine />} />
-        <Route path="/admin/integrations" element={<Integrations me={me.data} />} />
-        <Route path="/today" element={me.data.role === "se" ? <Navigate to="/se" replace /> : me.data.role === "csm" ? <Navigate to="/csm" replace /> : me.data.role === "cco" ? <CustomerToday /> : ["manager", "vp", "cro", "revops", "admin"].includes(me.data.role) ? <OrgToday /> : <Today />} />
-        <Route path="/today/mine" element={<Today />} />
-        <Route path="/csm" element={<CSMWorkbench />} />
-        <Route path="/customer-health" element={<CustomerToday />} />
-        <Route path="/meetings/:id" element={<MeetingBrief />} />
-        <Route path="/follow-ups/:id" element={<FollowUp />} />
-        <Route path="/accounts" element={<Accounts />} />
-        <Route path="/accounts/:id" element={<AccountGuide />} />
-        <Route path="/accounts/:id/details" element={<AccountDetails />} />
-        <Route path="/accounts/:id/edit" element={<Navigate to="../details" relative="path" replace />} />
-        <Route path="/accounts/:id/mutual-plan" element={<MutualPlan />} />
-        <Route path="/se" element={<SEWorkbench />} />
-        <Route path="/customers" element={<Customers />} />
-        <Route path="/customers/:id" element={<Customer />} />
-        <Route path="/forecast-check" element={<ForecastCheck />} />
-        <Route path="/team-forecast" element={<TeamForecast />} />
-        <Route path="/team-pace" element={<TeamPace />} />
-        <Route path="/build-block" element={<BuildBlock />} />
-        <Route path="/proposals" element={<Proposals />} />
-        <Route path="/proposals/:id" element={<ProposalPage />} />
-        <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
-        <Route path="/monday" element={<MondayReview meId={me.data.id} />} />
-        <Route path="/coaching" element={<EvidenceReview />} />
-        <Route path="*" element={<ComingSoon title="Page not found" />} />
-      </Routes>
+      <PageContext.Provider value={<Pages me={me.data} />}><Pages me={me.data} /></PageContext.Provider>
     </Shell>
+  );
+}
+
+/** Every page. An app a customer built shows these same pages inside it, so a feature works there exactly as it does here. */
+function Pages({ me }: { me: Me }) {
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to={me.start_with === "menu" ? "/today" : "/ask"} replace />} />
+      <Route path="/ask" element={<Ask me={me} />} />
+      <Route path="/deals" element={<Deals />} />
+      <Route path="/deals/:id" element={<DealRoom me={me} />} />
+      <Route path="/forecast" element={<Forecast leads={["manager", "vp", "cro", "revops", "admin"].includes(me.role)} />} />
+      <Route path="/admin/users" element={<Users me={me} />} />
+      <Route path="/admin/modules" element={<Modules me={me} />} />
+      <Route path="/what-we-sell" element={<SellProfiles />} />
+      <Route path="/admin/branding" element={<Branding />} />
+      <Route path="/admin/journey" element={<Journey features={me.features ?? []} />} />
+      <Route path="/vibe" element={me.vibe_access ? <Vibe /> : <div className="error">You need Vibe access for this page. An admin can give it to you on the Users page.</div>} />
+      <Route path="/screens/build" element={me.vibe_access ? <ScreenBuilder me={me} /> : <div className="error">You need Vibe access to build apps. An admin can give it to you on the Users page.</div>} />
+      <Route path="/screens/:id" element={<CustomScreen />} />
+      <Route path="/settings/notifications" element={<NotificationSettings />} />
+      <Route path="/settings/capture" element={<Capture />} />
+      <Route path="/admin/verticals" element={<VerticalStudio />} />
+      <Route path="/admin/personality" element={<PersonalityEngine />} />
+      <Route path="/admin/personality/:id" element={<PersonalityEngine />} />
+      <Route path="/admin/integrations" element={<Integrations me={me} />} />
+      <Route path="/today" element={me.role === "se" ? <Navigate to="/se" replace /> : me.role === "csm" ? <Navigate to="/csm" replace /> : me.role === "cco" ? <CustomerToday /> : ["manager", "vp", "cro", "revops", "admin"].includes(me.role) ? <OrgToday /> : <Today />} />
+      <Route path="/today/mine" element={<Today />} />
+      <Route path="/csm" element={<CSMWorkbench />} />
+      <Route path="/customer-health" element={<CustomerToday />} />
+      <Route path="/meetings/:id" element={<MeetingBrief />} />
+      <Route path="/follow-ups/:id" element={<FollowUp />} />
+      <Route path="/accounts" element={<Accounts />} />
+      <Route path="/accounts/:id" element={<AccountGuide />} />
+      <Route path="/accounts/:id/details" element={<AccountDetails />} />
+      <Route path="/accounts/:id/edit" element={<Navigate to="../details" relative="path" replace />} />
+      <Route path="/accounts/:id/mutual-plan" element={<MutualPlan />} />
+      <Route path="/se" element={<SEWorkbench />} />
+      <Route path="/customers" element={<Customers />} />
+      <Route path="/customers/:id" element={<Customer />} />
+      <Route path="/forecast-check" element={<ForecastCheck />} />
+      <Route path="/team-forecast" element={<TeamForecast />} />
+      <Route path="/team-pace" element={<TeamPace />} />
+      <Route path="/build-block" element={<BuildBlock />} />
+      <Route path="/proposals" element={<Proposals />} />
+      <Route path="/proposals/:id" element={<ProposalPage />} />
+      <Route path="/knowledge" element={<ComingSoon title="Knowledge hub" week="16" />} />
+      <Route path="/monday" element={<MondayReview meId={me.id} />} />
+      <Route path="/coaching" element={<EvidenceReview />} />
+      <Route path="*" element={<ComingSoon title="Page not found" />} />
+    </Routes>
   );
 }
