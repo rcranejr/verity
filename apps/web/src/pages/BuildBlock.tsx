@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, moneyK, type BuildBlockData } from "../api";
 import { Skeleton } from "../components/ui";
+import { PlayPanel } from "../components/PlayPanel";
 
 const SOURCE: Record<string, string> = { linkedin: "LinkedIn", news: "News", jobs: "Job postings", filing: "Filing", web: "Website visit", plan: "Account plan", call: "Your calls", email: "Email" };
 
@@ -15,12 +16,13 @@ export function BuildBlock() {
   const q = useQuery({ queryKey: ["build-block", focusId], queryFn: () => api<BuildBlockData>(`/build-block${focusId ? `?account=${encodeURIComponent(focusId)}` : ""}`) });
   const [tally, setTally] = useState({ booked: 0, sent: 0 });
   const [copied, setCopied] = useState(false);
+  const [playFor, setPlayFor] = useState<string | null>(null);
   const log = useMutation({
     mutationFn: (b: { accountId: string; signalId: string | null; outcome: "booked" | "sent" | "skip" }) => api("/build-block/outcome", { method: "POST", body: JSON.stringify(b) }),
     onSuccess: (_r, b) => {
       const o = b.outcome;
       if (o !== "skip") setTally((t) => ({ ...t, [o]: t[o] + 1 }));
-      setCopied(false);
+      setCopied(false); setPlayFor(null);
       qc.invalidateQueries({ queryKey: ["build-block"] }); qc.invalidateQueries({ queryKey: ["today"] });
     },
   });
@@ -64,6 +66,15 @@ export function BuildBlock() {
           {a.label && <div className="note" style={{ fontSize: 12 }}>{a.label}</div>}
           <div style={{ fontSize: 14, lineHeight: 1.5 }}><b>Why now:</b> {a.headline}</div>
           {a.tag && <div style={{ fontSize: 13, color: "var(--accent-ink)", fontWeight: 600 }}>◆ {a.tag}</div>}
+          {playFor === `${a.accountId}:${a.signalId ?? ""}` ? (
+            <PlayPanel accountId={a.accountId} signalId={a.signalId} onDone={(st) => {
+              if (st === "replied") return;
+              if (st !== "skipped") { const o = st === "booked" ? "booked" : "sent"; setTally((t) => ({ ...t, [o]: t[o] + 1 })); }
+              setPlayFor(null); setCopied(false);
+              qc.invalidateQueries({ queryKey: ["build-block"] });
+            }} />
+          ) : <>
+          <button className="btn primary" onClick={() => setPlayFor(`${a.accountId}:${a.signalId ?? ""}`)}>Open the play</button>
           {a.opener && (
             <div className="tile" style={{ background: "#f8fafc" }}>
               <div className="lbl">Drafted first line</div>
@@ -72,17 +83,18 @@ export function BuildBlock() {
             </div>
           )}
           <div className="note">It counts toward pipeline only once they book a meeting or describe a problem in their own words.</div>
-          <button className="btn primary" disabled={log.isPending} onClick={() => log.mutate({ accountId: a.accountId, signalId: a.signalId, outcome: "booked" })}>Booked a meeting</button>
+          <button className="btn" disabled={log.isPending} onClick={() => log.mutate({ accountId: a.accountId, signalId: a.signalId, outcome: "booked" })}>Booked a meeting</button>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <button className="btn" disabled={log.isPending} onClick={() => log.mutate({ accountId: a.accountId, signalId: a.signalId, outcome: "sent" })}>Sent, no reply yet</button>
             <button className="btn" disabled={log.isPending} onClick={() => log.mutate({ accountId: a.accountId, signalId: a.signalId, outcome: "skip" })}>Skip</button>
           </div>
           {log.error && <div className="error">{(log.error as Error).message}</div>}
+          </>}
         </section>
       ) : (
         <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ fontFamily: "var(--display)", fontSize: 26, fontWeight: 600 }}>Block done.</div>
-          <div className="note">{tally.booked} meeting{tally.booked === 1 ? "" : "s"} booked and {tally.sent} sent. Verity brings back new accounts as new signals arrive.</div>
+          <div className="note">{tally.booked} meeting{tally.booked === 1 ? "" : "s"} booked and {tally.sent} sent. Selverity brings back new accounts as new signals arrive.</div>
           <Link to="/today" className="btn primary">Back to Today</Link>
         </section>
       )}

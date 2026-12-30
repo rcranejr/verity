@@ -1,5 +1,5 @@
 /**
- * Drafts a buyer-facing proposal from what Verity already knows, and scores how much of it is in the buyer's own words.
+ * Drafts a buyer-facing proposal from what Selverity already knows, and scores how much of it is in the buyer's own words.
  * Every sentence is a segment: "said" (the buyer said or did it, with the source), "ours" (our estimate or claim),
  * or "plain" (connective text that claims nothing). Nothing is invented: a section with no material is left out.
  */
@@ -83,7 +83,7 @@ function buildSections(p: ProposalInput) {
   // Why now: the problem in their words, initiatives they told us about, and what waiting costs.
   const why: Segment[] = [];
   if (p.currentState) why.push({ text: sentence(p.currentState.text), kind: p.currentState.sourced ? "said" : "ours", source: p.currentState.source });
-  // An initiative the buyer confirmed is stated as theirs; the private remark behind it stays in Verity as the source.
+  // An initiative the buyer confirmed is stated as theirs; the private remark behind it stays in Selverity as the source.
   for (const i of p.initiatives.filter((x) => x.verified && x.insideQuote).slice(0, 2))
     why.push({ text: `Your goal: ${lower(sentence(i.title))}`, kind: "said", source: `${i.insideSource ?? "Said to us"}: "${i.insideQuote!.replace(/^"|"$/g, "")}"` });
   if (valueAll > 0) why.push({ text: `Every week of waiting gives up about ${money(valueAll / 52)}.`, kind: allConfirmed ? "said" : "ours", source: allConfirmed ? "Value you confirmed" : "Our estimate" });

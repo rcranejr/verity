@@ -48,6 +48,7 @@ function claimsAt(i: CockpitInput, q: Map<QuestionKey, QuestionStatus>) {
   const eb = i.stakeholders.find((s) => s.confirmedRole === "economic_buyer");
   const openSpace = i.whiteSpace.filter((w) => w.status === "open").reduce((a, w) => a + w.amount, 0);
   const inPipe = i.whiteSpace.filter((w) => w.status === "in_pipeline").reduce((a, w) => a + w.amount, 0);
+  const grown = (i.deal?.amount ?? 0) + inPipe + openSpace;
   const claims: Record<ClaimId, { text: string; status: ClaimStatus; evidence: string; verify: string }> = {
     date: {
       text: i.deal?.closeDate ? `by ${fmtDate(i.deal.closeDate)}` : "this year",
@@ -80,7 +81,7 @@ function claimsAt(i: CockpitInput, q: Map<QuestionKey, QuestionStatus>) {
       verify: "The economic buyer says they sign, or the champion names who does.",
     },
     expand: {
-      text: `it grows to ${fmtMoney((i.deal?.amount ?? 0) + inPipe + openSpace)}`,
+      text: grown ? `it grows to ${fmtMoney(grown)}` : "it grows from there",
       status: i.initiatives.some((x) => x.status === "verified") && inPipe > 0 ? "claimed" : "inferred",
       evidence: `White space: ${fmtMoney(inPipe)} in pipeline, ${fmtMoney(openSpace)} open.`,
       verify: "A second business unit engages, or the buyer names the next initiative.",
@@ -129,7 +130,7 @@ export function accountCockpit(i: CockpitInput, now: Date) {
       next: uncontactedExecs.length ? `Meet ${uncontactedExecs[0]!.name}` : "Map the sign-off" },
     { key: "fit", title: "Where we fit", short: "Fit", public: false,
       pct: pct((v(q.get("criteria")) + share(i.capabilities.filter((c) => c === "full").length, i.capabilities.length) + (q.get("competition") === "at_risk" ? 0 : 1)) / 3),
-      line: `${fmtMoney(i.whiteSpace.filter((w) => w.status === "in_pipeline").reduce((a, w) => a + w.amount, 0))} in pipeline, ${fmtMoney(openSpace.reduce((a, w) => a + w.amount, 0))} open`,
+      line: i.whiteSpace.length && !i.whiteSpace.some((w) => w.amount) ? `${openSpace.length} open ${openSpace.length === 1 ? "fit" : "fits"}, no deal sizes yet` : `${fmtMoney(i.whiteSpace.filter((w) => w.status === "in_pipeline").reduce((a, w) => a + w.amount, 0))} in pipeline, ${fmtMoney(openSpace.reduce((a, w) => a + w.amount, 0))} open`,
       next: topUnit ? `Open ${topUnit[0]}` : "Check the white space" },
     { key: "plan", title: "How we win", short: "Plan", public: false,
       pct: pct((v(q.get("process")) + share(i.committedSteps, i.totalSteps) + share(i.mutualSteps.filter((s) => s.buyerAgreed).length, i.mutualSteps.length)) / 3),
@@ -167,7 +168,7 @@ export function accountCockpit(i: CockpitInput, now: Date) {
     finish: [
       { label: "Forecastable", done: forecastable, detail: forecastable ? "Close plan buyer-confirmed: counts as Commit" : "Counts as Commit once the buyer verifies the close plan" },
       { label: "Co-signed", done: mutualAgreed, detail: mutualAgreed ? "The buyer has worked on the mutual plan" : "Share the mutual plan with the buyer" },
-      { label: `Grow to ${claims.expand.text.replace("it grows to ", "")}`, done: false, detail: "Land, then open the next business unit" },
+      { label: claims.expand.text.startsWith("it grows to ") ? `Grow to ${claims.expand.text.replace("it grows to ", "")}` : "Grow the account", done: false, detail: "Land, then open the next business unit" },
     ],
     levels: levels.map((l) => ({
       level: l,

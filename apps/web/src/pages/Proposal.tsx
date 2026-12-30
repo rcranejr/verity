@@ -175,7 +175,7 @@ export function ProposalPage() {
               <div className="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
                 <b style={{ fontSize: 15 }}>{cur.name}</b>
                 <label className="field" style={{ fontSize: 12 }}>Heading
-                  <input value={es.heading} placeholder="Verity's heading" onChange={(e) => setDraftText({ ...es, heading: e.target.value })} />
+                  <input value={es.heading} placeholder="Selverity's heading" onChange={(e) => setDraftText({ ...es, heading: e.target.value })} />
                 </label>
                 {cur.layouts.length > 1 && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}><span className="lbl">Layout</span>
@@ -193,20 +193,20 @@ export function ProposalPage() {
                     <button className="btn" onClick={() => setDraftText(null)}>Cancel</button>
                   </div>
                 )}
-                {(cur.heading || cur.text) && !cur.key.startsWith("custom:") && <button className="linkish" style={{ alignSelf: "flex-start" }} onClick={() => update(cur.key, { heading: null, text: null })}>Go back to Verity's version</button>}
+                {(cur.heading || cur.text) && !cur.key.startsWith("custom:") && <button className="linkish" style={{ alignSelf: "flex-start" }} onClick={() => update(cur.key, { heading: null, text: null })}>Go back to Selverity's version</button>}
                 <label className="note" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><input type="checkbox" checked={cur.locked} onChange={() => update(cur.key, { locked: !cur.locked })} style={{ marginTop: 3 }} />Keep my wording. Numbers on the page still update when the value model or quote changes.</label>
                 <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <span className="lbl">Ask Verity</span>
+                  <span className="lbl">Ask Selverity</span>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     <button className="btn" disabled={assist.isPending} onClick={() => assist.mutate({ key: cur.key, action: "shorter" })}>Shorter</button>
                     <button className="btn" disabled={assist.isPending} onClick={() => assist.mutate({ key: cur.key, action: "buyer_words" })}>Use the buyer's words</button>
                     {cur.layouts.includes("chart") && <button className="btn" disabled={assist.isPending} onClick={() => assist.mutate({ key: cur.key, action: "chart" })}>Show as a chart</button>}
                   </div>
                   <div style={{ display: "flex", gap: 6 }}>
-                    <input aria-label="Tell Verity what to change" placeholder="e.g. Lead with the deadline" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
+                    <input aria-label="Tell Selverity what to change" placeholder="e.g. Lead with the deadline" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
                     <button className="btn primary" disabled={!instruction.trim() || assist.isPending} onClick={() => assist.mutate({ key: cur.key, action: "rewrite", instruction })}>{assist.isPending ? "…" : "Rewrite"}</button>
                   </div>
-                  <span className="note" style={{ fontSize: 12 }}>Verity only uses what's in the deal and never changes a number or a quote.</span>
+                  <span className="note" style={{ fontSize: 12 }}>Selverity only uses what's in the deal and never changes a number or a quote.</span>
                   {note && <div className="success" style={{ fontWeight: 500, fontSize: 13 }}>{note}</div>}
                 </div>
               </div>
@@ -257,7 +257,7 @@ export function ProposalPage() {
                   {sent ? (
                     <>
                       <b>Version {sent.version} is ready. Send each person their own link.</b>
-                      <span className="note">Verity doesn't email it for you. Each link shows you what that person reads.</span>
+                      <span className="note">Selverity doesn't email it for you. Each link shows you what that person reads.</span>
                       {sent.links.map((l) => (
                         <div key={l.token} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                           <span style={{ flex: "1 1 120px", fontWeight: 600 }}>{l.name}</span>

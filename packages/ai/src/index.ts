@@ -3,9 +3,17 @@ export { AiGateway, PermissionError, OutputError, extractJson } from "./gateway.
 export * from "./prompts/extractEvidence.js";
 export { extractAndStoreEvidence } from "./evidenceService.js";
 export * from "./prompts/draftAccountPlan.js";
-export { researchCompany, type CompanyResearch, type ResearchClient } from "./research.js";
+export { researchCompany, type CompanyResearch, type ResearchClient, type ResearchFocus, type SellingContext } from "./research.js";
 export * from "./prompts/draftFollowUp.js";
 export { draftFollowUpAndUpdates } from "./followUpService.js";
 export * from "./prompts/rewriteProposalSection.js";
 export * from "./prompts/draftVertical.js";
 export * from "./prompts/buildJourney.js";
+export * from "./prompts/draftPlay.js";
+export * from "./prompts/ask.js";
+export { assessWhiteSpaceV1, findQuote, groundCells, type AssessInput, type AssessOutput, type GroundedCell } from "./prompts/assessWhiteSpace.js";
+export * from "./prompts/chooseBets.js";
+export * from "./prompts/outreach.js";
+export * from "./prompts/buildApp.js";
+export * from "./prompts/sortNote.js";
+export * from "./prompts/readPhoto.js";

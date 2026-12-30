@@ -1,5 +1,6 @@
 import { audit, type Db, type RequestContext } from "@verity/db";
 import { withRetry } from "./retry.js";
+import { makeCustomer } from "./won.js";
 import type { CrmAdapter, DealFieldUpdate, FieldMapping } from "./types.js";
 
 /**
@@ -15,7 +16,7 @@ export interface SyncResult {
 }
 
 /**
- * Pulls changed deals from one CRM into Verity. Runs as the tenant's system user (an admin)
+ * Pulls changed deals from one CRM into Selverity. Runs as the tenant's system user (an admin)
  * so it can write deals for every rep, and still cannot touch any other customer's data.
  */
 export async function syncDeals(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<SyncResult> {
@@ -31,7 +32,7 @@ export async function syncDeals(db: Db, ctx: RequestContext, adapter: CrmAdapter
   const startedAt = new Date();
   let cursor: string | null = null;
   let upserted = 0;
-  let skippedUnknownOwner = 0;
+  let skippedUnknownOwner = 0, customers = 0;
   do {
     const page = await withRetry(() => adapter.listChangedDeals(withOverlap(conn.last_synced_at), cursor, mapping), 5, 500, sleep);
     for (const d of page.deals) {
@@ -47,27 +48,31 @@ export async function syncDeals(db: Db, ctx: RequestContext, adapter: CrmAdapter
           [ctx.tenantId, d.accountCrmId, d.accountName ?? "Unknown account", ownerId, d.accountIndustry ?? null, d.accountEmployees ?? null, d.accountWebsite ?? null],
         )).rows[0]!.id;
       }
-      await db.query(
+      // A deal that arrives already won is history. One we were working that turns won makes a customer.
+      const was = (await db.query<{ is_won: boolean }>("SELECT is_won FROM deals WHERE crm_id = $1", [d.crmId])).rows[0];
+      // A company picked in Selverity stays when the CRM has none on the deal.
+      const saved = await db.query<{ id: string }>(
         `INSERT INTO deals (tenant_id, crm_id, name, owner_id, amount, stage, close_date, is_closed, is_won, account_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (tenant_id, crm_id) DO UPDATE SET name = EXCLUDED.name, owner_id = EXCLUDED.owner_id,
            amount = EXCLUDED.amount, stage = EXCLUDED.stage, close_date = EXCLUDED.close_date,
-           is_closed = EXCLUDED.is_closed, is_won = EXCLUDED.is_won, account_id = EXCLUDED.account_id, updated_at = now()`,
+           is_closed = EXCLUDED.is_closed, is_won = EXCLUDED.is_won, account_id = coalesce(EXCLUDED.account_id, deals.account_id), updated_at = now() RETURNING id`,
         [ctx.tenantId, d.crmId, d.name, ownerId, d.amount, d.stage, d.closeDate, d.isClosed, d.isWon, accountId],
       );
+      if (was && !was.is_won && d.isWon && (await makeCustomer(db, ctx, saved.rows[0]!.id, startedAt))?.created) customers++;
       upserted++;
     }
     cursor = page.nextCursor;
   } while (cursor);
 
   await db.query("UPDATE crm_connections SET last_synced_at = $1 WHERE id = $2", [startedAt, conn.id]);
-  await audit(db, ctx, { actorType: "sync", action: "crm.sync", entityType: "crm_connection", entityId: conn.id, details: { provider: adapter.provider, upserted, skippedUnknownOwner } });
+  await audit(db, ctx, { actorType: "sync", action: "crm.sync", entityType: "crm_connection", entityId: conn.id, details: { provider: adapter.provider, upserted, skippedUnknownOwner, customers } });
   return { upserted, skippedUnknownOwner };
 }
 
 /**
  * Pulls changed calls, emails, meetings and tasks. Activities are matched to their owner by email
- * and to a deal by the deal's CRM id; activities for deals Verity hasn't synced yet keep no deal link.
+ * and to a deal by the deal's CRM id; activities for deals Selverity hasn't synced yet keep no deal link.
  */
 export async function syncActivities(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<SyncResult> {
   const conn = (await db.query<{ id: string; activities_synced_at: Date | null }>(
@@ -104,7 +109,7 @@ export async function syncActivities(db: Db, ctx: RequestContext, adapter: CrmAd
 
 /**
  * Writes approved CRM updates back to the CRM, one deal at a time. Runs as the tenant's system user.
- * A failure is recorded on the proposal and retried on the next run; it never undoes the change in Verity.
+ * A failure is recorded on the proposal and retried on the next run; it never undoes the change in Selverity.
  */
 export async function pushApprovedUpdates(db: Db, ctx: RequestContext, adapter: CrmAdapter, sleep?: (ms: number) => Promise<void>): Promise<{ pushed: number; failed: number; errors: string[] }> {
   const mapping = ((await db.query<{ crm_field_mapping: FieldMapping }>("SELECT crm_field_mapping FROM tenant_settings")).rows[0]?.crm_field_mapping) ?? {};

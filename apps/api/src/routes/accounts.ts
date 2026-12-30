@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { buildProposalContent, computeValue, computeVision, planReadiness, type PlanInput } from "@verity/core";
+import { buildProposalContent, combineResearch, computeValue, computeVision, domainOfWebsite, LEADER_ROLES, planReadiness, websiteProblem, type PlanInput, type ResearchPart } from "@verity/core";
 import { audit, type Db } from "@verity/db";
-import { draftAccountPlanV1, keepOnlyRealSources, type AiGateway, type CompanyResearch } from "@verity/ai";
+import { draftAccountPlanV1, keepOnlyRealSources, type AiGateway, type CompanyResearch, type ResearchFocus, type SellingContext } from "@verity/ai";
 import type { RequestContext } from "@verity/db";
 import type { InContext } from "../app.js";
+import { ourDomains } from "./confirm.js";
 
 const SOURCE = z.enum(["call", "meeting", "email", "document", "guess"]);
 const ROLE = z.enum(["champion", "economic_buyer", "influencer", "blocker", "unknown"]);
@@ -35,6 +36,13 @@ const lists = {
   steps: z.array(z.object({ text: z.string().min(1).max(500), ownerName: z.string().max(200).nullable().optional(),
     dueDate: z.string().date().nullable().optional(), committed: z.boolean().default(false) })).max(30),
 };
+
+/** A leader who doesn't own an open deal on the account: nobody picks whose email counts on their own deal. */
+export async function canSetWebsite(db: Db, accountId: string): Promise<boolean> {
+  const r = (await db.query<{ role: string; owns: boolean }>(
+    "SELECT role, EXISTS (SELECT 1 FROM deals WHERE account_id = $1 AND owner_id = app_user_id() AND NOT is_closed) AS owns FROM users WHERE id = app_user_id()", [accountId])).rows[0]!;
+  return (LEADER_ROLES as string[]).includes(r.role) && !r.owns;
+}
 
 /** Everything about one account's plan, plus live Value and Vision scores and the readiness gate. */
 export async function loadPlan(db: Db, accountId: string) {
@@ -83,11 +91,11 @@ async function planId(db: Db, accountId: string): Promise<string | null> {
 /** Any edit to a ready plan sends it back to draft, so "ready" always means "checked as it stands". */
 const touch = (db: Db, id: string) => db.query("UPDATE account_plans SET updated_at = now(), status = 'draft', ready_at = NULL WHERE id = $1", [id]);
 
-export type Researcher = (db: Db, ctx: RequestContext, company: { name: string; website: string | null }) => Promise<CompanyResearch>;
+export type Researcher = (db: Db, ctx: RequestContext, company: { name: string; website: string | null }, focus: ResearchFocus, selling: SellingContext | null) => Promise<CompanyResearch>;
 
 const newAccount = z.object({ name: z.string().min(2).max(200), website: z.string().max(300).nullable().optional() });
 
-export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway; research?: Researcher }> = async (app, { inContext, gateway, research }) => {
+export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?: AiGateway }> = async (app, { inContext, gateway }) => {
   /** A rep adds a prospect account (not yet in the CRM) by company name and website. */
   app.post("/accounts", (req, reply) =>
     inContext(req, async (db) => {
@@ -102,19 +110,28 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
     }),
   );
 
-  /** Researches the company on the web (with cited sources), then drafts the plan from that research plus deal evidence. */
-  app.post<{ Params: { id: string } }>("/accounts/:id/plan/research", (req, reply) =>
+  /**
+   * An account's website decides whose email counts as the buyer's own words, so a rep can't change it, and neither can
+   * a leader on a deal of their own.
+   */
+  app.put<{ Params: { id: string } }>("/accounts/:id/website", (req, reply) =>
     inContext(req, async (db) => {
-      if (!gateway || !research) return reply.code(503).send({ error: "AI research is turned off on this server" });
-      const acct = (await db.query<{ id: string; name: string; website: string | null }>("SELECT id, name, website FROM accounts WHERE id = $1", [req.params.id])).rows[0];
+      const b = z.object({ website: z.string().trim().min(1).max(300) }).safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "Enter a website, like ridgeline.com." });
+      const acct = (await db.query<{ id: string; name: string; website: string | null }>("SELECT id, name, website FROM accounts WHERE id::text = $1 FOR UPDATE", [req.params.id])).rows[0];
       if (!acct) return reply.code(404).send({ error: "Account not found" });
-      const r = await research(db, req.ctx, { name: acct.name, website: acct.website });
-      await db.query(
-        `INSERT INTO account_plans (tenant_id, account_id, research_sources, researched_at) VALUES ($1, $2, $3, now())
-         ON CONFLICT (tenant_id, account_id) DO UPDATE SET research_sources = EXCLUDED.research_sources, researched_at = now()`,
-        [req.ctx.tenantId, acct.id, JSON.stringify(r.sources)],
-      );
-      return runDraft(db, req.ctx, gateway, acct.id, r.notes, r.sources);
+      const role = (await db.query<{ role: string }>("SELECT role FROM users WHERE id = app_user_id()")).rows[0]!.role;
+      if (!(LEADER_ROLES as string[]).includes(role)) return reply.code(403).send({ error: "Only managers and leaders can change an account's website" });
+      if (!(await canSetWebsite(db, acct.id)))
+        return reply.code(403).send({ error: "You own an open deal on this account, so another manager or admin has to change its website" });
+      const problem = websiteProblem(b.data.website, await ourDomains(db));
+      if (problem) return reply.code(400).send({ error: problem });
+      const website = domainOfWebsite(b.data.website)!;
+      await db.query("UPDATE accounts SET website = $2 WHERE id = $1", [acct.id, website]);
+      // A link already sent to an address that no longer matches would still count as the buyer's own words.
+      const withdrawn = (await db.query<{ n: number }>("SELECT withdraw_stale_confirms($1) AS n", [acct.id])).rows[0]!.n;
+      await audit(db, req.ctx, { actorType: "user", action: "account.website", entityType: "account", entityId: acct.id, details: { name: acct.name, from: acct.website, to: website, withdrawn } });
+      return { website, withdrawn };
     }),
   );
 
@@ -182,6 +199,8 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
         if (!b.success) return reply.code(400).send({ error: "Invalid list", details: b.error.issues });
         const id = await planId(db, req.params.id);
         if (!id) return reply.code(404).send({ error: "Plan not found" });
+        // The screen doesn't send a person's email or where they were found, so carry both over by name.
+        const known = key === "stakeholders" ? (await db.query<{ name: string; email: string | null; source_url: string | null }>("SELECT name, email, source_url FROM plan_stakeholders WHERE plan_id = $1", [id])).rows : [];
         await db.query(`DELETE FROM ${table} WHERE plan_id = $1`, [id]);
         for (const [i, row] of (b.data as z.infer<(typeof lists)[K]>).entries()) {
           const [cols, vals] = insert(row as z.infer<(typeof lists)[K]>[number], i);
@@ -190,6 +209,7 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
             [req.ctx.tenantId, id, ...vals],
           );
         }
+        for (const k of known) if (k.email || k.source_url) await db.query("UPDATE plan_stakeholders SET email = $3, source_url = $4 WHERE plan_id = $1 AND lower(name) = lower($2)", [id, k.name, k.email, k.source_url]);
         await touch(db, id);
         await audit(db, req.ctx, { actorType: "user", action: `plan.${path}`, entityType: "account_plan", entityId: id, details: { count: b.data.length } });
         return loadPlan(db, req.params.id);
@@ -248,7 +268,9 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
       if (!gateway) return reply.code(503).send({ error: "AI drafting is turned off on this server" });
       const acct = (await db.query("SELECT id FROM accounts WHERE id = $1", [req.params.id])).rows[0];
       if (!acct) return reply.code(404).send({ error: "Account not found" });
-      return runDraft(db, req.ctx, gateway, req.params.id, (req.body?.researchNotes ?? "").slice(0, 30000), []);
+      const saved = combineResearch((await db.query<ResearchPart>("SELECT focus, notes, sources FROM account_research WHERE account_id = $1 ORDER BY focus", [req.params.id])).rows);
+      const notes = [saved.notes, (req.body?.researchNotes ?? "").slice(0, 30000)].filter(Boolean).join("\n\n");
+      return runDraft(db, req.ctx, gateway, req.params.id, notes, saved.sources);
     }),
   );
 };
@@ -257,7 +279,7 @@ export const accountRoutes: FastifyPluginAsync<{ inContext: InContext; gateway?:
  * Claude drafts the plan from this account's deal evidence and research notes. It only fills empty sections,
  * never overwrites what the rep entered, never marks anything as buyer-confirmed, and only keeps sources that exist.
  */
-async function runDraft(db: Db, ctx: RequestContext, gateway: AiGateway, accountId: string, researchNotes: string, researchSources: CompanyResearch["sources"]) {
+export async function runDraft(db: Db, ctx: RequestContext, gateway: AiGateway, accountId: string, researchNotes: string, researchSources: CompanyResearch["sources"]) {
   if (!(await planId(db, accountId))) await db.query("INSERT INTO account_plans (tenant_id, account_id) VALUES ($1, $2)", [ctx.tenantId, accountId]);
   const plan = (await loadPlan(db, accountId))!;
   if (!plan.plan) throw new Error("plan missing");
@@ -279,7 +301,8 @@ async function runDraft(db: Db, ctx: RequestContext, gateway: AiGateway, account
   const src = (id: string | null) => (id ? "call" : "guess");
   await db.query(
     `UPDATE account_plans SET
-       snapshot = CASE WHEN jsonb_array_length(snapshot) = 0 THEN $1::jsonb ELSE snapshot END,
+       -- Nobody edits the facts by hand, so new research replaces them.
+       snapshot = CASE WHEN jsonb_array_length($1::jsonb) > 0 THEN $1::jsonb ELSE snapshot END,
        annual_revenue = COALESCE(annual_revenue, $2),
        priority_text = COALESCE(priority_text, $3), priority_source = COALESCE(priority_source, $4), priority_source_ref = COALESCE(priority_source_ref, $5),
        current_state = COALESCE(current_state, $6),
@@ -292,7 +315,14 @@ async function runDraft(db: Db, ctx: RequestContext, gateway: AiGateway, account
   const empty = async (table: string) => Number((await db.query(`SELECT count(*) FROM ${table} WHERE plan_id = $1`, [pl.id])).rows[0].count) === 0;
   const ins = (table: string, cols: string[], vals: unknown[]) =>
     db.query(`INSERT INTO ${table} (tenant_id, plan_id, ${cols.join(", ")}) VALUES ($1, $2, ${cols.map((_, j) => `$${j + 3}`).join(", ")})`, [ctx.tenantId, pl.id, ...vals]);
-  if (await empty("plan_stakeholders")) for (const s of d.stakeholders) await ins("plan_stakeholders", ["name", "title", "source", "suggested_role"], [s.name, s.title, s.source, s.suggestedRole]);
+  // People are added, never replaced: someone the rep already has stays as they are.
+  const have = new Set(plan.stakeholders.map((s) => String(s.name).toLowerCase()));
+  for (const s of d.stakeholders) {
+    if (have.has(s.name.toLowerCase())) continue;
+    have.add(s.name.toLowerCase());
+    await ins("plan_stakeholders", ["name", "title", "source", "suggested_role", "source_url"], [s.name, s.title, s.source, s.suggestedRole, s.source === "research_notes" ? urlFor(s.sourceN) : null]);
+  }
+  if (d.companyName) await db.query("UPDATE accounts SET name = $2, name_from_website = false WHERE id = $1 AND name_from_website", [accountId, d.companyName.slice(0, 200)]);
   if (await empty("plan_capabilities")) for (const c of d.capabilities) await ins("plan_capabilities", ["capability", "source_ref"], [c.text, ref(c.evidenceId)]);
   if (await empty("plan_value_items")) for (const v of d.valueItems) await ins("plan_value_items", ["kind", "label", "amount", "calculation", "source_ref"], [v.kind, v.label, v.amount, v.calculation, ref(v.evidenceId)]);
   if (await empty("plan_steps")) for (const [i, s] of d.steps.entries()) await ins("plan_steps", ["position", "text", "owner_name"], [i, s.text, s.ownerName]);

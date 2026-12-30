@@ -1,9 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
-import { DEFAULT_ASKS, QUESTIONS, evidenceCategory, type QuestionKey } from "@verity/core";
+import { buyerNow, sidesApart, DEFAULT_ASKS, QUESTIONS, evidenceCategory, type QuestionKey } from "@verity/core";
 import type { Db } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
+import { confirmedRevenueFor } from "../confirmedRevenue.js";
 import { buildCockpit } from "./cockpit.js";
+import { buyersNow, closeLabelOf, openStages, pathsForDeals } from "../buyerPath.js";
 
 const DAY = 86_400_000;
 const short = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -15,10 +17,37 @@ export function accountZone(truth: number, momentum: number): "press" | "protect
   return momentum >= 3 ? "build" : "park";
 }
 
+/** Every company's open deals, biggest first, each with our stage and the question its buyer may be on. */
+export async function openDealsOf(db: Db, accountIds: string[], at: Date) {
+  const rows = (await db.query<{ id: string; name: string; amount: string; stage: string; account_id: string }>(
+    "SELECT id, name, amount, stage, account_id FROM deals WHERE NOT is_closed AND account_id = ANY($1::uuid[]) ORDER BY amount DESC, name", [accountIds])).rows;
+  const truth = await truthForDeals(db, rows.map((r) => r.id), await loadWeights(db), at), stages = await openStages(db);
+  const paths = await pathsForDeals(db, rows.map((r) => ({ id: r.id, accountId: r.account_id, isClosed: false, isWon: false, statuses: Object.fromEntries(truth.get(r.id)!.questions.map((q) => [q.key, q.status])) })));
+  const out = new Map<string, { id: string; name: string; amount: number; stageLabel: string; question: string }[]>();
+  for (const r of rows) out.set(r.account_id, [...(out.get(r.account_id) ?? []), { id: r.id, name: r.name, amount: Number(r.amount), stageLabel: stages.find((s) => s.key === r.stage)?.label ?? r.stage, question: buyerNow(paths.get(r.id)!)!.question }]);
+  return out;
+}
+
 const quarterEnd = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), Math.floor(at.getUTCMonth() / 3) * 3 + 3, 0));
 
 export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => Date }> = async (app, { inContext, now }) => {
   const isLead = async (db: Db) => (await db.query<{ role: string }>("SELECT role FROM users WHERE id = app_user_id()")).rows[0]!.role !== "rep";
+
+  /** Confirmed Revenue: one figure, read by every screen that shows it. */
+  app.get<{ Querystring: { scope?: string } }>("/home/confirmed", (req) =>
+    inContext(req, async (db) => {
+      const team = req.query.scope === "team" && (await isLead(db));
+      return { scope: team ? "team" : "mine", ...(await confirmedRevenueFor(db, team ? "team" : "mine", now())) };
+    }),
+  );
+
+  /** Who is buying, and what they're asking themselves right now. Leaders see their team's buyers. */
+  app.get("/home/buyers", (req) =>
+    inContext(req, async (db) => {
+      const team = await isLead(db), all = await buyersNow(db, team, now());
+      return { team, count: all.length, buyers: all.slice(0, 5) };
+    }),
+  );
 
   /** The accounts landing page: how the territory is moving, the map, what moved this week, and the list by what to do. */
   app.get<{ Querystring: { scope?: string } }>("/home/accounts", (req) =>
@@ -30,8 +59,9 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         `SELECT a.id, u.name AS owner_name, a.owner_id = app_user_id() AS mine FROM accounts a LEFT JOIN users u ON u.id = a.owner_id
          WHERE $1 = 'all' OR a.owner_id = app_user_id() OR EXISTS (SELECT 1 FROM deals d WHERE d.account_id = a.id AND d.owner_id = app_user_id())`, [scope])).rows;
       interface Row { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: ReturnType<typeof accountZone>; quietDays: number | null; customer: boolean;
-        trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }
+        trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string; deals: { id: string; name: string; amount: number; stageLabel: string; question: string }[] }
       const accounts: Row[] = [];
+      const openDeals = await openDealsOf(db, ids.map((r) => r.id), at);
       for (const r of ids) {
         const c = await buildCockpit(db, r.id, at);
         if (!c) continue;
@@ -53,7 +83,7 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         accounts.push({
           id: r.id, name: c.account.name, owner: r.owner_name, truth: truthNow, momentum, zone, quietDays: quiet, customer: act.customer,
           trend: c.cockpit.trend.map((t: { truth: number }) => t.truth), whiteSpace: open, openAmount: c.openAmount, voices: act.voices,
-          gap: c.cockpit.gaps[0]?.title ?? null, next: c.cockpit.gaps[0] ? `${c.cockpit.gaps[0].title}` : c.openDeals ? "Keep the plan current" : "Start the account plan",
+          gap: c.cockpit.gaps[0]?.title ?? null, next: c.cockpit.gaps[0] ? `${c.cockpit.gaps[0].title}` : c.openDeals ? "Keep the plan current" : "Start the account plan", deals: openDeals.get(r.id) ?? [],
         });
       }
       const ids2 = accounts.map((a) => a.id);
@@ -95,6 +125,8 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
           moved: accounts.filter((a) => a.momentum > 0).length, singleThreaded: accounts.filter((a) => a.voices <= 1 && (a.openAmount > 0 || a.customer)).length },
         accounts: accounts.sort((a, b) => order[a.zone] - order[b.zone] || b.whiteSpace + b.openAmount - (a.whiteSpace + a.openAmount)),
         moving: moving.slice(0, 5),
+        /** Open deals with no company on them, so they aren't on the map. */
+        loose: Number((await db.query<{ n: string }>("SELECT count(*) AS n FROM deals WHERE NOT is_closed AND account_id IS NULL AND ($1 = 'all' OR owner_id = app_user_id())", [scope])).rows[0]!.n),
       };
     }),
   );
@@ -108,8 +140,7 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
       const asked = ["mine", "quarter", "team"].includes(req.query.scope ?? "") ? req.query.scope! : lead ? "team" : "mine";
       const scope = asked === "team" && !lead ? "mine" : asked;
       const qEnd = quarterEnd(at);
-      const stages = ((await db.query<{ stages: { key: string; label: string }[] }>("SELECT stages FROM tenant_settings WHERE tenant_id = app_tenant_id()")).rows[0]?.stages ?? [])
-        .filter((s) => !s.key.startsWith("closed"));
+      const stages = await openStages(db);
       const rows = (await db.query<{ id: string; name: string; amount: string; stage: string; close_date: string | null; rep_category: string | null; owner_name: string; mine: boolean; account_id: string | null }>(
         `SELECT d.id, d.name, d.amount, d.stage, d.close_date::text AS close_date, d.rep_category, u.name AS owner_name, d.owner_id = app_user_id() AS mine, d.account_id
          FROM deals d JOIN users u ON u.id = d.owner_id
@@ -121,6 +152,7 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         `SELECT h.deal_id, h.stage, h.entered_at, count(*) OVER (PARTITION BY h.deal_id)::int AS n FROM deal_stage_history h WHERE h.deal_id = ANY($1::uuid[]) ORDER BY h.entered_at`, [ids])).rows;
       const lastTouch = new Map((await db.query<{ deal_id: string; last: Date }>(
         "SELECT deal_id, max(occurred_at) AS last FROM evidence WHERE deal_id = ANY($1::uuid[]) AND source_type <> 'rep_entry' GROUP BY deal_id", [ids])).rows.map((r) => [r.deal_id, new Date(r.last)]));
+      const paths = await pathsForDeals(db, rows.map((r) => ({ id: r.id, accountId: r.account_id, isClosed: false, isWon: false, statuses: Object.fromEntries(truth.get(r.id)!.questions.map((q) => [q.key, q.status])) })));
       const rank = { pipeline: 0, best_case: 1, commit: 2 } as Record<string, number>;
       const deals = rows.map((r) => {
         const t = truth.get(r.id)!;
@@ -134,8 +166,9 @@ export const homeRoutes: FastifyPluginAsync<{ inContext: InContext; now: () => D
         const isNew = firstSeen ? at.getTime() - new Date(firstSeen).getTime() < 7 * DAY : false;
         const movedThisWeek = h.length > 1 && entered ? at.getTime() - new Date(entered).getTime() < 7 * DAY : false;
         const missing = t.questions.filter((q) => q.status !== "verified").map((q) => q.key as QuestionKey);
+        const buyer = buyerNow(paths.get(r.id)!)!;
         return {
-          id: r.id, name: r.name, owner: r.owner_name, mine: r.mine, amount: Number(r.amount), stage: r.stage, stageLabel: stages.find((s) => s.key === r.stage)?.label ?? r.stage,
+          id: r.id, name: r.name, owner: r.owner_name, mine: r.mine, amount: Number(r.amount), buyer, apart: sidesApart({ call: r.rep_category, stage: r.stage, stages, closeLabel: closeLabelOf(r.close_date) }, buyer), stage: r.stage, stageLabel: stages.find((s) => s.key === r.stage)?.label ?? r.stage,
           closeDate: r.close_date, closeLabel: r.close_date ? short(new Date(`${r.close_date}T12:00:00Z`)) : null,
           daysToClose: r.close_date ? Math.ceil((new Date(`${r.close_date}T12:00:00Z`).getTime() - at.getTime()) / DAY) : null,
           call: (r.rep_category ?? "pipeline") as "commit" | "best_case" | "pipeline" | "omit", evidence: ev as "commit" | "best_case" | "pipeline", truth: t.score,

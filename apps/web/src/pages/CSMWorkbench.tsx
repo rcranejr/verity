@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, dateLabel, moneyK } from "../api";
+import { AllMoney } from "../components/TodayParts";
 import { Skeleton } from "../components/ui";
 
 type Band = "thriving" | "steady" | "watch" | "risk";
@@ -73,28 +74,18 @@ export function CSMWorkbench() {
           {w.csms.map((x) => <button key={x.id} role="tab" aria-selected={w.viewing === x.id} onClick={() => setParams({ csm: x.id })}>{x.name}</button>)}
         </div>
       )}
-      <div className="hero" style={{ flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch", gap: 18 }}>
-        <div>
-          <div className="hero-sub">{w.me.role === "csm" ? `CSM Workbench · ${w.me.name}` : viewing ? `${viewing.name}’s book` : "Every customer"}</div>
-          <div style={{ fontFamily: "var(--display)", fontSize: 26, fontWeight: 600, marginTop: 4 }}>{w.headline}</div>
-        </div>
+      <AllMoney label="Your customers by how it's going" eyebrow={w.me.role === "csm" ? `${w.me.name}, your customers by how it’s going` : viewing ? `${viewing.name}’s customers by how it’s going` : "Every customer by how it’s going"}
+        title={`${moneyK(w.book.arr)} a year across ${w.book.customers} customer${w.book.customers === 1 ? "" : "s"}`}
+        bars={w.book.bands.map((b) => ({ key: b.band, name: BAND[b.band].label, amount: b.arr, count: b.n, risk: b.band === "risk", of: `${b.n} customer${b.n === 1 ? "" : "s"}`, list: w.customers.filter((c) => c.band === b.band).sort((x, y) => y.arr - x.arr).map((c) => ({ id: c.id, name: c.name, amount: c.arr, to: `/accounts/${c.id}?view=customer` })) }))}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 14 }}>
-          <Stat k="Book" v={moneyK(w.book.arr)} s={`ARR across ${w.book.customers} customers`} />
           <Stat k="Renewing in 90 days" v={moneyK(w.book.renewing90.arr)} s={`${w.book.renewing90.n} customers${w.book.renewing90.atRisk ? `, ${w.book.renewing90.atRisk} on watch or at risk` : ""}`} />
           <Stat k="Expansion seen" v={moneyK(w.book.expansion)} s={`at ${w.book.expansionCustomers} customer${w.book.expansionCustomers === 1 ? "" : "s"}`} />
           <Stat k="Net retention" v={w.book.nrrEvidence === null ? "—" : `${w.book.nrrEvidence}%`} s={w.book.nrrCall === null ? "" : `the evidence backs · your call ${w.book.nrrCall}%`}
             title="Evidence view: ARR, less promises at risk, less half of at-risk customers renewing within a year, plus half of the expansion at thriving customers." />
         </div>
-        <div>
-          <div style={{ display: "flex", height: 12, borderRadius: 6, overflow: "hidden", background: "#1e4976" }} aria-label="ARR by pulse">
-            {w.book.bands.filter((b) => b.arr > 0).map((b) => <div key={b.band} title={`${BAND[b.band].label}: ${moneyK(b.arr)}`} style={{ width: `${(b.arr / Math.max(1, w.book.arr)) * 100}%`, background: BAND[b.band].color }} />)}
-          </div>
-          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
-            {w.book.bands.map((b) => <span key={b.band} className="hero-sub"><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: BAND[b.band].color, marginRight: 6 }} />{BAND[b.band].label} {moneyK(b.arr)} ({b.n})</span>)}
-          </div>
-        </div>
-      </div>
+      </AllMoney>
 
+      <h2 className="big2">{w.headline}</h2>
       <div className="row">
         <div className="col" style={{ flex: "2 1 520px" }}>
           <div className="card">

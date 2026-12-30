@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { fiscalQuarterOf, LEADER_ROLES, QUESTIONS, reviewList, type ReviewDealInput } from "@verity/core";
+import { agreedPoint, fiscalQuarterOf, LEADER_ROLES, QUESTIONS, reviewList, type ReviewDealInput } from "@verity/core";
 import { audit } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadOntology } from "../ontology.js";
@@ -89,9 +89,9 @@ export const reviewRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =>
         totals: { confirmed: buyerProof.length, contradicted: contra.length, claims: claims.filter((e) => e.source_type === "rep_entry").length,
           moved: reps.reduce((a, r) => a + r.moved, 0), toReview: list.length, reviewed: list.filter((l) => l.reviews.some((r) => r.mine)).length },
         proof: buyerProof.slice(0, 8).map((e) => ({ dealId: e.deal_id, deal: e.deal_name, rep: nameOf(e.owner_id), question: label(e.question_key),
-          speaker: e.speaker, quote: e.quote ?? e.summary, at: e.occurred_at })),
+          speaker: e.speaker, quote: agreedPoint(e), at: e.occurred_at })),
         contradictions: contra.slice(0, 6).map((e) => ({ dealId: e.deal_id, deal: e.deal_name, rep: nameOf(e.owner_id), question: label(e.question_key),
-          speaker: e.speaker, quote: e.quote ?? e.summary, at: e.occurred_at })),
+          speaker: e.speaker, quote: agreedPoint(e), at: e.occurred_at })),
         reps, list,
       };
     }),

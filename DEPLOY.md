@@ -1,6 +1,6 @@
-# Putting Verity staging online (Render)
+# Putting Selverity staging online (Render)
 
-Staging is a private copy of Verity on the internet, loaded with the made-up demo company.
+Staging is a private copy of Selverity on the internet, loaded with the made-up demo company.
 Use your personal accounts only. Never connect your employer's CRM, email or data.
 
 ## One-time setup (about 15 minutes)

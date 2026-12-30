@@ -26,7 +26,7 @@ export function Modules({ me }: { me: Me }) {
     <>
       <div className="page-head"><div><div className="crumb">Admin</div><h1>Methodologies and modules</h1></div></div>
       <div className="card note" style={{ fontSize: 14 }}>
-        <b style={{ color: "var(--ink)" }}>Included</b> modules come with Verity. <b style={{ color: "var(--ink)" }}>Licensed</b> modules belong to the training company named,
+        <b style={{ color: "var(--ink)" }}>Included</b> modules come with Selverity. <b style={{ color: "var(--ink)" }}>Licensed</b> modules belong to the training company named,
         and stay off until you enter your license or agreement reference. Every methodology scores the same evidence, so turning one on or off never loses data.
       </div>
       {m.error && <div className="error">{(m.error as Error).message}</div>}

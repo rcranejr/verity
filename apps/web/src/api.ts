@@ -1,6 +1,6 @@
-import type { ProposalFacts, ResolvedSection } from "@verity/core";
+import type { AmountFrom, Goal, PlanQuarter, SharedStep, SpaceStatus, Against, AheadStep, Backed, BetLabel, BetStage, BuyerNow, BuyerPerson, PathState, Side, SidesApart, ConfirmedRevenue, GuideStep, Intent, Stop, Motion, OutreachKey, ProposalFacts, ResolvedSection, Seat, SortedNote } from "@verity/core";
 import type { Brand } from "./components/ProposalPages";
-/** Typed client for the Verity API. Every request carries the signed-in user's token. */
+/** Typed client for the Selverity API. Every request carries the signed-in user's token. */
 const TOKEN_KEY = "verity.token";
 
 export const session = {
@@ -29,7 +29,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type Role = "rep" | "manager" | "vp" | "cro" | "cco" | "revops" | "admin" | "se" | "csm";
-export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null; features?: string[]; demo?: { canRebuild: boolean; outdated: boolean } | null }
+export interface Me { id: string; name: string; email: string; role: Role; manager_id: string | null; vibe_access: boolean; /** What Selverity opens on for this person. */ start_with: "ask" | "menu"; /** The side deals are shown from. */ side: Side; features?: string[]; demo?: { canRebuild: boolean; outdated: boolean } | null }
 export interface DealSummary { id: string; name: string; owner_name: string; amount: number; stage: string; close_date: string | null; is_closed: boolean; is_won: boolean; truthScore: number; account_id?: string | null; rep_category?: Category | null; next_step?: string | null }
 export type QuestionStatus = "verified" | "claimed" | "missing" | "at_risk";
 export interface Truth { score: number; questions: { key: string; status: QuestionStatus; value: number }[]; byMethodology: Record<string, number> }
@@ -46,12 +46,12 @@ export interface DealConnected {
   recentActivities: number;
   technical: { items: TechItem[]; team: string[]; requests: { id: string; kind: string; ask: string; status: string; due_date: string | null; assigned_name: string | null }[] };
 }
-export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs; connected: DealConnected }
+export interface DealRoom { deal: DealSummary & { owner_id: string; account_id: string | null; let_go_at: string | null }; truth: Truth; methodologies: MethodologyScore[]; evidence: Evidence[]; calls: { id: string; source: string; title: string; occurred_at: string }[]; fourVs: FourVs; connected: DealConnected; /** The person owns this deal and it's open, so its evidence is theirs to act on. */ canAct: boolean; /** What the buyer has been doing, kept apart from what they've confirmed. */ intent: Intent; /** Set when it's time to stop trying. */ stop: Stop | null; /** The deal from the buyer's chair. */ path: PathState; people: BuyerPerson[]; /** Our side: the open sales stages, and days in this one. */ ours: { stages: { key: string; label: string }[]; daysInStage: number | null }; /** Where we're ahead of the buyer. */ apart: SidesApart | null }
 
 export type PlanRole = "champion" | "economic_buyer" | "influencer" | "blocker" | "unknown";
 export type PlanSource = "call" | "meeting" | "email" | "document" | "guess";
 export interface AccountSummary { id: string; name: string; ownerName: string | null; openAmount: number; openDeals: number; planStatus: "none" | "draft" | "ready"; value: number | null; vision: number | null; readiness: number | null }
-export interface Stakeholder { id?: string; name: string; title: string | null; source: string; suggested_role: PlanRole | null; confirmed_role: PlanRole | null; vision_confirmed: boolean; contacted?: boolean }
+export interface Stakeholder { id?: string; name: string; title: string | null; source: string; suggested_role: PlanRole | null; confirmed_role: PlanRole | null; vision_confirmed: boolean; contacted?: boolean; source_url?: string | null }
 export interface ValueItem { id?: string; kind: "annual" | "ongoing"; label: string; amount: number; calculation: string | null; source_ref: string | null; buyer_confirmed: boolean }
 export interface Capability { id?: string; capability: string; coverage: "full" | "partial" | "none" | "unknown"; source_ref: string | null }
 export interface PlanStep { id?: string; text: string; owner_name: string | null; due_date: string | null; committed: boolean }
@@ -94,13 +94,13 @@ export interface TeamForecast {
   myCalls: (TeamHistory & { perRep: Record<string, number> | null })[];
   atRisk: { id: string; name: string; ownerName: string; amount: number; truthScore: number; evidenceCategory: Category; crmCategory: Category; recentActivities: number }[];
 }
-export interface AdminUser { id: string; email: string; name: string; role: Role; manager_id: string | null; active: boolean }
+export interface AdminUser { id: string; email: string; name: string; role: Role; manager_id: string | null; active: boolean; vibe_access: boolean }
 
 export const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 export const moneyK = (n: number) => (Math.abs(n) >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M` : `$${Math.round(n / 1000)}K`);
 export const QUESTION_LABELS: Record<string, string> = {
   why_change: "Why change?", worth: "What is it worth?", decider: "Who decides and pays?", champion: "Who is fighting for us?",
-  process: "How do they buy?", criteria: "What will they judge us on?", competition: "Who else are we up against?", why_now: "Why now?",
+  process: "How do they buy?", criteria: "What matters most to them?", competition: "Who else are we up against?", why_now: "Why now?",
 };
 export const STATUS_LABELS: Record<string, string> = { verified: "Confirmed", claimed: "To confirm", missing: "Missing", at_risk: "At risk", contradicted: "Contradicted" };
 
@@ -112,8 +112,10 @@ export const PROPOSAL_SECTIONS: [string, string][] = [
   ["financialImpact", "Financial impact (ROI)"], ["solution", "Solution and capabilities"], ["entryAndExit", "Entry POV and exit"], ["mutualActionPlan", "Mutual action plan"],
 ];
 
+export type ConfirmedHome = ConfirmedRevenue & { scope: "mine" | "team" };
 export interface TodayAction { kind: string; context: string; title: string; detail: string; link: string; button: string; value: number; why: string;
-  worth: number; atStake: number; dealId: string | null; questionKey: string | null; ask: string | null; done: MoveOutcome | null }
+  worth: number; atStake: number; dealId: string | null; questionKey: string | null; ask: string | null; done: MoveOutcome | null;
+  /** Who to help, and the question they are working through. */ buyer: { name: string | null; question: string | null; changed: boolean; matters: string | null; mattersConfirmed: boolean } | null; /** Where our call or stage is ahead of this buyer. */ apart: SidesApart | null }
 export type MoveOutcome = "answered" | "not_yet" | "new_risk";
 export interface Projection { meetingsPerWeek: number; pipeline: number; coverage: number | null; short: number; extraMeetings: number }
 export interface Runway {
@@ -138,6 +140,12 @@ export interface BuildBlockData {
   week: { meetings: number; goal: number } | null;
   today: Partial<Record<"booked" | "sent" | "skip", number>>;
 }
+export interface PlayData {
+  id: string; accountId: string; account: string; signalId: string | null; play: string; status: "draft" | "sent" | "replied" | "booked" | "skipped"; sentAt: string | null;
+  contact: { name: string; title: string | null; email: string | null; why: string } | null;
+  whyNow: string[]; subject: string; body: string; followUps: { afterDays: number; body: string }[];
+  results: { sent: number; replied: number; booked: number }; canRewrite: boolean;
+}
 export interface TeamPaceData {
   manager: string; weekOf: string;
   team: { quarterLabel: string | null; quota: number; needed: number; backed: number; coverage: number | null; targetCoverage: number | null; short: number; meetings: number; goal: number; onPace: number; reps: number; unverified: number; weeksLeft: number | null };
@@ -151,25 +159,33 @@ export interface TodayData {
   meetings: { id: string; title: string; at: string; dealId: string | null; dealName: string | null; amount: number | null; goal: string | null; questionCount: number;
     ended: boolean; debrief: "yes" | "not_yet" | "new_risk" | null; debriefKey: string | null; debriefQuestion: string }[];
   momentum: Momentum;
-  quarter: { quota: number | null; closedWon: number; evidenceBacked: number; coverage: number | null; checkpoint: number; submitted: boolean };
+  quarter: { quota: number | null; closedWon: number; evidenceBacked: number; /** Won plus everything the rep has in Commit. */ called: number; coverage: number | null; checkpoint: number; submitted: boolean };
   crmUpdates: CrmUpdate[];
   followUps: { id: string; dealName: string; meetingTitle: string; subject: string }[];
 }
 export interface MeetingBriefData {
-  meeting: { id: string; title: string | null; at: string };
+  /** Null for a call nobody put on a calendar. done: how it went, once someone has said. */
+  meeting: null | { id: string; title: string | null; at: string; mine: boolean; done: "yes" | "not_yet" | "new_risk" | null };
+  canReadPhotos: boolean;
+  /** A recording of this meeting Selverity already has. */
+  recorded: null | { id: string; title: string; heard: number; followUpId: string | null };
   brief: null | {
+    leave: string; asking: string | null; seats: Seat[]; isClosed: boolean; mine: boolean;
     deal: { id: string; name: string; stage: string; amount: number; closeDate: string | null; nextStep: string | null; accountId: string | null; truthScore: number };
     goal: string; questions: { key: string; label: string; ask: string }[]; risks: string[];
     people: { name: string; title: string | null; role: PlanRole | null; visionConfirmed: boolean }[];
     steps: { text: string; owner_name: string | null; committed: boolean }[];
     lastHeard: { quote: string; speaker: string | null; at: string }[];
+    /** Heard, but the buyer hasn't confirmed it. sentAt: when they were asked. */
+    toConfirm: { label: string; statement: string; sentAt: string | null }[];
   };
 }
+export interface SortResult extends SortedNote { wasCloseDate: string | null; known: string[]; by: "claude" | "rules" }
 export interface FollowUpData { id: string; deal_id: string; deal_name: string; mine: boolean; meeting_title: string; subject: string; body: string; next_steps: { text: string; owner: string; due: string | null }[]; status: "draft" | "sent" | "dismissed"; created_at: string }
 
 export type ClaimStatus = "verified" | "claimed" | "inferred" | "at_risk";
 export interface CockpitData {
-  account: { id: string; name: string; owner_id: string; website: string | null };
+  account: { id: string; name: string; owner_id: string; website: string | null }; canSetWebsite: boolean;
   plan: { status: string; updatedAt: string } | null;
   deal: { id: string; name: string; amount: number } | null;
   openAmount: number; openDeals: number;
@@ -276,8 +292,35 @@ export type Zone = "press" | "protect" | "build" | "park";
 export interface AccountsHome {
   scope: "mine" | "all"; isLead: boolean; headline: string;
   stats: { whiteSpace: number; accounts: number; truth: number; truthChange: number; trend: number[]; moved: number; singleThreaded: number };
-  accounts: { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: Zone; quietDays: number | null; customer: boolean; trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string }[];
+  accounts: { id: string; name: string; owner: string | null; truth: number; momentum: number; zone: Zone; quietDays: number | null; customer: boolean; trend: number[]; whiteSpace: number; openAmount: number; voices: number; gap: string | null; next: string; deals: { id: string; name: string; amount: number; stageLabel: string; question: string }[] }[];
+  /** Open deals with no company on them. */ loose: number;
   moving: { accountId: string; account: string; tag: string; tone: "accent" | "amber" | "red" | "green"; text: string }[];
+}
+export interface BetPerson { name: string; title: string | null; why: string; contacted: boolean; email: string | null; url: string | null }
+export interface PlayMove { id: string | null; text: string; due: string | null; who: string | null; done: boolean; from: "yours" | "shared" | "auto"; agreed: boolean; canChange: boolean }
+export interface GuideBet {
+  /** What we'd sell and to whom. */ title: string; place: { unit: string; productId: string | null; product: string } | null; amount: number | null; amountFrom: AmountFrom | null; date: string; /** Nobody gave this date yet. */ pencilled: boolean; moves: PlayMove[];
+  id: string; unit: string; statement: string; whyNow: Backed | null; reasons: Backed[]; against: Against[]; label: BetLabel; stage: BetStage; byHand: boolean; saved: boolean;
+  product: { id: string; name: string } | null; deal: { id: string; name: string; amount: number; mine: boolean } | null; person: string | null; titles: string[];
+  approach: { tailored: boolean; people: BetPerson[]; opener: string; whyOpener: string; avoid: string[]; followUps: { share?: string; second?: string; change?: string } };
+  outreach: { step: OutreachKey; sent: number; dueAt: string | null; due: boolean; wrote: boolean; startedAt: string | null; days: { step: OutreachKey; day: number }[] };
+  touches: { id: string; kind: "sent" | "warm" | "replied"; outcome: "talked" | "referred" | "no" | null; person: string | null; referredTo: string | null; note: string | null; at: string; canUndo: boolean }[];
+  said: { who: string | null; text: string; at: string; confirmed: boolean }[]; changed: { headline: string; changes: string[] } | null; contradicted: boolean;
+  ahead: AheadStep[]; next: { key: string; ask: string; why: string } | null;
+}
+export interface Guide {
+  account: { id: string; name: string; website: string | null }; motion: Motion; profile: { id: string; name: string; products: { id: string; name: string }[] } | null; profiles: { id: string; name: string }[];
+  owned: { product: string; unit: string }[]; research: Partial<Record<"company" | "people" | "signals" | "pasted", { at: string; sources: number }>>; pasted: string;
+  learned: { found: Backed[]; missing: string[] } | null; fitStale: boolean; parkedAt: string | null; bets: GuideBet[]; chosenId: string | null; currentId: string | null; openDeals: { id: string; name: string }[];
+  people: { name: string; title: string | null; contacted: boolean }[]; move: { step: GuideStep; move: string; why: string; letGo: { tries: number; people: number } | null };
+  canSetWebsite: boolean; canEdit: boolean; claude: boolean;
+  /** Play ids in date order. */ plays: string[]; goal: Goal; quarters: PlanQuarter[]; ideas: { unit: string; productId: string | null; product: string; amount: number | null; why: string | null }[];
+}
+export interface AccountMapCell { unit: string; productId: string | null; product: string; status: SpaceStatus; amount: number; why: string | null; source: { title: string | null; url: string | null } | null; against: string | null; question: string | null; setByHand: boolean; typical: number | null; deal: { id: string; name: string; amount: number } | null; playId: string | null }
+export interface AccountMap {
+  account: { id: string; name: string }; headline: string; teams: { name: string; note: string | null; people: string[] }[]; products: { id: string | null; name: string }[]; /** What else we sell, with nothing mapped yet. */ others: { id: string; name: string }[]; cells: AccountMapCell[];
+  totals: { owned: number; deals: number; dealCount: number; open: number; notPlaced: number }; deals: { id: string; name: string; amount: number }[]; unplaced: { id: string; name: string; amount: number }[];
+  people: { name: string; title: string | null; role: string | null; contacted: boolean }[]; signals: { headline: string; source: string; occurred_at: string; person_name: string | null }[]; seller: string | null; canEdit: boolean;
 }
 export interface DealsHome {
   scope: "mine" | "quarter" | "team"; isLead: boolean; headline: string; total: number;
@@ -285,16 +328,37 @@ export interface DealsHome {
   stages: { key: string; label: string }[];
   counts: { moved: number; slipping: number; stuck: number };
   pattern: { text: string; ask: string } | null;
-  deals: { id: string; name: string; owner: string; mine: boolean; amount: number; stage: string; stageLabel: string; closeDate: string | null; closeLabel: string | null; daysToClose: number | null;
+  deals: { id: string; name: string; owner: string; mine: boolean; amount: number; buyer: BuyerNow; apart: SidesApart | null; stage: string; stageLabel: string; closeDate: string | null; closeLabel: string | null; daysToClose: number | null;
     call: "commit" | "best_case" | "pipeline" | "omit"; evidence: "commit" | "best_case" | "pipeline"; truth: number; daysInStage: number | null; quietDays: number | null; isNew: boolean; movedThisWeek: boolean; stuck: boolean }[];
   slips: { id: string; name: string; amount: number; why: string; ask: string }[];
   feed: { dealId: string; deal: string; text: string; tone: "green" | "accent" | "red" }[];
 }
 
+export interface MoneyStep { gate: number; name: string; count: number; amount: number; medianDays: number | null; deals: { id: string; name: string; amount: number }[] }
+export interface StepsHome { open: number; count: number; stageSteps: MoneyStep[]; buyerSteps: MoneyStep[]; apart: { count: number; amount: number; deals: { id: string; name: string; amount: number; line: string }[] } }
+/** Everything one company's page is made of, besides the deal that's open on it. */
+export interface CompanyHome {
+  account: { id: string; name: string; website: string | null; owner: string | null } | null; name: string;
+  deals: { id: string; name: string; amount: number; stageLabel: string; isClosed: boolean; isWon: boolean; owner: string; mine: boolean; /** A CRM keeps this deal. */ inCrm: boolean; closeDate: string | null; question: string | null }[];
+  /** The play each deal grew from. */ plays: { id: string; dealId: string }[];
+  customer: { arr: number; renewalDate: string | null; daysToRenewal: number | null; csm: string | null; pulse: number; band: string; promises: { text: string; today: string | null; status: string; source: string }[]; next: { title: string; why: string; ask: string } | null;
+    since: string | null; /** What the buyer confirmed before they signed, word for word. */ because: { question: string; quote: string; who: string | null; at: string }[]; csmId: string | null; canEdit: boolean; csms: { id: string; name: string }[] } | null;
+  dates: { total: number; done: number; next: { text: string; due: string | null } | null; dealId: string | null; steps: SharedStep[]; apart: string | null } | null;
+  proposals: { id: string; dealId: string; sent: boolean }[];
+  canLink: boolean;
+  /** The admin lets deals start here, and this person sells. */
+  canStart: boolean; /** The connected CRM's name. */ crm: string | null;
+}
+export interface CrmChoices { dealStart: "crm" | "both"; wonCustomer: boolean; wonPromises: boolean; wonToCrm: boolean; peopleToCrm: boolean; canEdit: boolean; crm: string | null }
+
+export interface BuyersHome { team: boolean; count: number; buyers: (BuyerNow & { dealId: string; deal: string; amount: number; owner: string; mine: boolean; apart: SidesApart | null })[] }
+
 // Account personality and the account plan's moves.
 export type MoveState = "not" | "asked" | "answered" | "verified";
 export type Channel = "email" | "meeting" | "call" | "task";
-export interface AskView { id: string; moveKey: string; person: string | null; channel: Channel; text: string; status: "asked" | "answered" | "verified" | "reopened"; askedAt: string; askedBy: string | null; answer: string | null; answerFrom: string | null; answeredAt: string | null; crmTaskId: string | null }
+export interface AskView { id: string; moveKey: string; person: string | null; channel: Channel; text: string; status: "asked" | "answered" | "verified" | "reopened"; askedAt: string; askedBy: string | null; answer: string | null; answerFrom: string | null; answeredAt: string | null; crmTaskId: string | null;
+  /** Logged and saved on the deal, but nothing from the buyer backs it yet. */
+  toConfirm: boolean; dealId: string | null }
 export interface MoveItem {
   key: string; source: "gap" | "trait" | "signal"; chapter: string; title: string; gain: number | null; stake: string; atRisk: boolean; sprint: boolean;
   usual: string | null; why: string | null; person: string | null; channel: "email" | "meeting" | "call" | null; subject: string | null; ask: string | null;

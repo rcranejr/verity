@@ -33,7 +33,7 @@ export async function provisionTenant(adminUrl: string, input: ProvisionInput): 
     );
     await installVerticalLibrary(db, tenantId);
     const systemUserId = (await db.query<{ id: string }>(
-      `INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Verity system', 'admin', true) RETURNING id`,
+      `INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Selverity system', 'admin', true) RETURNING id`,
       [tenantId, `system+${tenantId}@verity.internal`],
     )).rows[0]!.id;
     const adminUserId = (await db.query<{ id: string }>(

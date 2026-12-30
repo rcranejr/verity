@@ -7,6 +7,8 @@ import type { CaptureDeps } from "./capture/providers.js";
 import { startScheduler, type ConnectionDeps } from "@verity/crm";
 import { AiGateway, researchCompany, type ResearchClient } from "@verity/ai";
 import { buildApp } from "./app.js";
+import { installSellTemplate } from "./routes/sellProfiles.js";
+import type { Researcher } from "./routes/accounts.js";
 import { ensureConsoleOwner, type ConsoleConfig } from "./console.js";
 import { materializeSeededVersions } from "./routes/proposals.js";
 import { createAuthenticator, createDevSignIn } from "./auth.js";
@@ -28,7 +30,19 @@ if (adminUrl && process.env.AUTO_MIGRATE === "true") {
   if (process.env.SEED_DEMO === "true") await seedDemo(adminUrl);
   // A second, empty company for connecting a real (test) CRM, separate from the demo company.
   if (process.env.SANDBOX_ADMIN_EMAIL) await ensureSandbox(adminUrl, process.env.SANDBOX_ADMIN_EMAIL, process.env.SANDBOX_COMPANY_NAME ?? "Sandbox");
+  await installStagingProfiles(adminUrl).catch((e) => console.error("Could not add what the staging companies sell", e));
   await installLibraryEverywhere(adminUrl).catch((e) => console.error("Could not install the vertical library", e));
+}
+
+/** The demo and sandbox companies sell Graphwise unless someone has set up something else. Real customers choose their own. */
+async function installStagingProfiles(url: string) {
+  const { default: pg } = await import("pg");
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    for (const t of (await c.query<{ id: string }>("SELECT id FROM tenants t WHERE sso_org_id IN ('demo', 'sandbox') AND NOT EXISTS (SELECT 1 FROM sell_profiles p WHERE p.tenant_id = t.id)")).rows)
+      await installSellTemplate(c, t.id, "graphwise");
+  } finally { await c.end(); }
 }
 
 /** Customers created before the vertical library existed get it now. Only adds what's missing. */
@@ -90,8 +104,7 @@ const anthropic = process.env.ANTHROPIC_API_KEY ? new Anthropic({
 }) : undefined;
 const gateway = anthropic ? new AiGateway(anthropic, aiConfig, pool) : undefined;
 const research = anthropic
-  ? (db: Parameters<typeof researchCompany>[2], ctx: Parameters<typeof researchCompany>[3], company: { name: string; website: string | null }) =>
-      researchCompany(anthropic as unknown as ResearchClient, aiConfig, db, ctx, company)
+  ? ((db, ctx, company, focus, selling) => researchCompany(anthropic as unknown as ResearchClient, aiConfig, db, ctx, company, focus, selling)) satisfies Researcher
   : undefined;
 // CRM connections: OAuth app credentials per CRM, and the key that encrypts stored tokens.
 const publicUrl = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:5173").replace(/\/$/, "");
@@ -127,7 +140,7 @@ const notify: NotifyDeps = {
 };
 startNotifier(pool, notify, buildDigest);
 
-// Verity Console (staff only): on when its secret, its sign-in code and the admin database connection are all set.
+// Selverity Console (staff only): on when its secret, its sign-in code and the admin database connection are all set.
 let consoleConfig: ConsoleConfig | undefined;
 if (process.env.CONSOLE_SECRET && process.env.CONSOLE_ACCESS_CODE && adminUrl) {
   const { default: pg } = await import("pg");
@@ -144,7 +157,7 @@ const serveWeb = existsSync(`${webDist}/index.html`) && (process.env.SERVE_WEB =
 const app = buildApp({
   pool, authenticate, gateway, research, notify, devSignIn: createDevSignIn(authConfig),
   accessCode: process.env.STAGING_ACCESS_CODE || undefined,
-  resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); await fillSeededProposals(); } : undefined,
+  resetDemo: staging && adminUrl ? async () => { await seedDemo(adminUrl, new Date(), { reset: true }); await installStagingProfiles(adminUrl); await fillSeededProposals(); } : undefined,
   prefix: serveWeb ? "/api" : "", webDist: serveWeb ? webDist : undefined,
   crm: crmDeps ? { deps: crmDeps, publicUrl, testData: staging } : undefined,
   capture: captureDeps,

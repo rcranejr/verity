@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, CATEGORY_LABELS, money, moneyK, type Numbers, type TeamForecast as TF, type TeamReport } from "../api";
+import { CallDeals, CallTop } from "../components/CallTop";
+import { ForecastTabs } from "../components/ForecastTabs";
 import { Avatar, Bar, Icon, Pill, Skeleton, scoreColor } from "../components/ui";
 
 const CHECKPOINTS = [1, 4, 8];
@@ -55,10 +57,10 @@ export function TeamForecast() {
 
   const myCommit = useMemo(() => Object.values(mine).reduce((a, v) => a + num(v), 0), [mine]);
 
-  if (q.isLoading || !t || week === null) return <><Skeleton height={90} /><Skeleton height={360} /></>;
   if (q.error) return <div className="error">{(q.error as Error).message}</div>;
+  if (!t || week === null) return <><Skeleton height={90} /><Skeleton height={360} /></>;
 
-  const live = week === t.checkpoint;
+  const live = week === t.checkpoint, home = !managerId;
   const myAtWeek = t.myCalls.find((c) => c.week === week) ?? null;
   const editable = live && t.canSubmit;
   const rows = t.reports.map((r) => ({ r, ...atWeek(r, week, live) }));
@@ -90,30 +92,32 @@ export function TeamForecast() {
 
   return (
     <>
-      <div className="page-head">
+      <div className="callhead">
         <div>
-          <div className="crumb">
-            {t.isMe ? ROLE_NAME[t.manager.role] ?? "Manager" : <Link to="/team-forecast" onClick={() => setParams({})}>My team</Link>} · {t.manager.name} · FY{t.quarter.fiscalYear} Q{t.quarter.quarter}
-            {t.totals.quota !== null && <> · quota {moneyK(t.totals.quota)}</>}
+          <div className="note">
+            {t.isMe ? ROLE_NAME[t.manager.role] ?? "Manager" : home ? "Whole company" : <Link to="/team-forecast" onClick={() => setParams({})}>My team</Link>} · {t.manager.name}
           </div>
-          <h1>{t.isMe ? "Team forecast" : `${first(t.manager.name)}'s team`}</h1>
+          <h1 className="what">{home ? "Forecast" : `${first(t.manager.name)}'s team`}</h1>
           {t.rollsUpTo && <div className="note" style={{ marginTop: 4 }}>Rolls up to {t.rollsUpTo}</div>}
         </div>
-        <div className="seg" role="tablist" aria-label="Checkpoint">
+        {home && <ForecastTabs />}
+      </div>
+
+      <CallTop scope="team" managerId={managerId}>
+        <div className="mlist">{home && <Link to="/coaching">Who needs coaching?</Link>}<Link to="/forecast-check">Check it deal by deal</Link>{t.isMe && <Link to="/forecast">My own deals</Link>}</div>
+      </CallTop>
+      <CallDeals scope="team" managerId={managerId} />
+
+      <div className="callhead">
+        <h2 className="big2">{t.isMe ? `My ${callTitle}` : `${first(t.manager.name)}'s ${callTitle}`}, week {week}</h2>
+       <div className="seg" role="tablist" aria-label="Checkpoint">
           {CHECKPOINTS.map((w) => {
             const state = w === t.checkpoint ? (t.myCalls.some((c) => c.week === w) ? "submitted" : "open") : w < t.checkpoint ? "locked" : "not yet";
             return <button key={w} role="tab" aria-selected={week === w} disabled={w > t.checkpoint} onClick={() => setWeek(w)}>Week {w} · {state}</button>;
           })}
         </div>
       </div>
-
-      <div className="grid4">
-        <Tile label="Reps' roll-up" n={repTotal} sub={live && missing.length ? `${t.totals.submitted} of ${t.reports.length} submitted this week` : undefined} />
-        <Tile label="Evidence" n={evTotal} color="var(--green)" />
-        <Tile label="CRM" n={crmTotal} sub="By stage" />
-        <Tile label={t.isMe ? "My call" : `${first(t.manager.name)}'s call`} n={call} dark
-          sub={call ? (editable ? "Draft, not submitted" : undefined) : editable ? `Commit so far ${moneyK(myCommit)}. Add worst and best below.` : "Not submitted"} />
-      </div>
+      {missing.length > 0 && <div className="note">Still to come: {missing.map((m) => m.r.user.name).join(", ")}. Their last call is used until then.</div>}
 
       <section className="card" style={{ padding: 8, overflowX: "auto" }}>
         <div className="card-head" style={{ padding: "12px 12px 0" }}>
@@ -156,7 +160,7 @@ export function TeamForecast() {
                         onChange={(e) => setMine({ ...mine, [r.user.id]: e.target.value })} />
                     ) : <span style={{ fontVariantNumeric: "tabular-nums" }}>{myVal !== undefined && myVal !== null ? k(myVal) : "—"}</span>}
                   </td>
-                  <td>{submitted ? <Pill kind="verified">Submitted</Pill> : live ? <Pill kind="at_risk">Not submitted</Pill> : <Pill kind="missing">No call</Pill>}</td>
+                  <td>{submitted ? <Pill kind="verified">Submitted</Pill> : live ? <Pill kind="at_risk">Not yet</Pill> : <Pill kind="missing">No call</Pill>}</td>
                 </tr>
               );
             })}
@@ -174,10 +178,9 @@ export function TeamForecast() {
         </table>
       </section>
 
-      <div className="row">
-        <section className="card" style={{ flex: "2 1 460px" }}>
+        <section className="card" >
           <div className="card-head">
-            <h2>{t.isMe ? `My ${callTitle}` : `${first(t.manager.name)}'s ${callTitle}`} · week {week}</h2>
+            <h2>{editable ? "Send it" : "What was sent"}</h2>
             {myAtWeek && <Pill kind="verified">Locked</Pill>}
           </div>
           {editable ? (
@@ -217,15 +220,26 @@ export function TeamForecast() {
           {submit.isSuccess && <div className="success" style={{ marginTop: 12 }}>Week {submit.data.checkpoint} team call submitted and locked.</div>}
         </section>
 
-        {tips.length > 0 && (
-          <section className="card dark" style={{ flex: "1 1 300px", display: "flex", flexDirection: "column", gap: 12 }}>
-            <div className="lbl" style={{ color: "#7fa1c9" }}>Leader tip</div>
-            {tips.slice(0, 3).map((tip) => <div key={tip} style={{ fontSize: 14, lineHeight: 1.55, color: "#e2e8f0" }}>{tip}</div>)}
-            <Link to="/coaching" className="btn" style={{ alignSelf: "flex-start" }}>Open 1:1 prep (Manager Hub, soon)</Link>
-          </section>
-        )}
+
+      <details className="card fold">
+        <summary><h2>All the numbers</h2> <span className="note">Reps, evidence and CRM side by side, pipeline volume and tips</span></summary>
+        <div className="foldin">
+          <div className="note">Evidence here counts each open deal by how much of it is proven, so it can differ from the number at the top, which counts only deals whose buyer agreed how they&rsquo;ll sign.</div>
+      <div className="grid4">
+        <Tile label="Reps' roll-up" n={repTotal} sub={live && missing.length ? `${t.totals.submitted} of ${t.reports.length} submitted this week` : undefined} />
+        <Tile label="Evidence" n={evTotal} color="var(--green)" />
+        <Tile label="CRM" n={crmTotal} sub="By stage" />
+        <Tile label={t.isMe ? "My call" : `${first(t.manager.name)}'s call`} n={call} dark
+          sub={call ? (editable ? "Draft, not submitted" : undefined) : editable ? `Commit so far ${moneyK(myCommit)}. Add worst and best below.` : "Not submitted"} />
       </div>
 
+        {tips.length > 0 && (
+          <section className="card dark" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="lbl" style={{ color: "#7fa1c9" }}>Leader tip</div>
+            {tips.slice(0, 3).map((tip) => <div key={tip} style={{ fontSize: 14, lineHeight: 1.55, color: "#e2e8f0" }}>{tip}</div>)}
+            <Link to="/coaching" className="btn" style={{ alignSelf: "flex-start" }}>Open coaching</Link>
+          </section>
+        )}
       <section className="card">
         <div className="card-head">
           <h2>Volume: is there enough real pipeline behind each number?</h2>
@@ -273,6 +287,8 @@ export function TeamForecast() {
           </table>
         )}
       </section>
+        </div>
+      </details>
     </>
   );
 }

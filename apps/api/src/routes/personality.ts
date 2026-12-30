@@ -32,7 +32,7 @@ export async function loadLibrary(db: Db) {
 }
 type Library = Awaited<ReturnType<typeof loadLibrary>>;
 
-/** Text Verity knows about the account, for classification: the plan, white space and research. */
+/** Text Selverity knows about the account, for classification: the plan, white space and research. */
 async function accountText(db: Db, accountId: string) {
   const r = (await db.query<{ t: string | null }>(
     `SELECT concat_ws(' ', p.current_state, p.future_state, p.relationship_history, p.snapshot::text,
@@ -216,7 +216,7 @@ export async function movesFor(db: Db, accountId: string, at: Date) {
 
 function askView(a: any) {
   return { id: a.id, moveKey: a.move_key, person: a.person_name, channel: a.channel, text: a.ask_text, status: a.status, askedAt: a.asked_at,
-    askedBy: a.asked_by ?? null, answer: a.answer_text, answerFrom: a.answer_from, answeredAt: a.answered_at, crmTaskId: a.crm_task_id };
+    askedBy: a.asked_by ?? null, answer: a.answer_text, answerFrom: a.answer_from, answeredAt: a.answered_at, toConfirm: a.status === "answered" && !!a.evidence_id, dealId: a.deal_id, crmTaskId: a.crm_task_id };
 }
 
 // ------------------------------------------------------------------------------------------- routes
@@ -277,7 +277,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
-  /** Send an ask. Email and meetings open in the rep's own mailbox; Verity records it here. A task can go to HubSpot. */
+  /** Send an ask. Email and meetings open in the rep's own mailbox; Selverity records it here. A task can go to HubSpot. */
   app.post<{ Params: { id: string } }>("/accounts/:id/asks", (req, reply) =>
     inContext(req, async (db) => {
       const b = askBody.safeParse(req.body);
@@ -287,14 +287,14 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
       let crmTask: { ok: boolean; message: string; id?: string } | null = null;
       if (b.data.channel === "task") {
         const real = deal?.crm_id && !deal.crm_id.startsWith("demo") && (await db.query("SELECT 1 FROM crm_connections WHERE provider = 'hubspot'")).rowCount;
-        if (!real || !crm) crmTask = { ok: false, message: "No HubSpot deal to attach it to, so it\u2019s saved as a Verity task." };
+        if (!real || !crm) crmTask = { ok: false, message: "No HubSpot deal to attach it to, so it\u2019s saved as a Selverity task." };
         else {
           try {
             const adapter = await adapterFor(db, "hubspot", crm.deps);
             if (!adapter.createTask) throw new Error("This CRM can\u2019t create tasks yet");
             const t = await adapter.createTask({ dealCrmId: deal!.crm_id!, subject: b.data.subject ?? "Ask the buyer", body: b.data.askText, dueAt: new Date(now().getTime() + DAY) });
             crmTask = { ok: true, message: "Task created in HubSpot for tomorrow.", id: t.crmId };
-          } catch (e) { crmTask = { ok: false, message: `Couldn\u2019t create it in HubSpot (${(e as Error).message}). Saved as a Verity task.` }; }
+          } catch (e) { crmTask = { ok: false, message: `Couldn\u2019t create it in HubSpot (${(e as Error).message}). Saved as a Selverity task.` }; }
         }
       }
       const row = (await db.query(
@@ -306,6 +306,19 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
+  /** Whether a call, meeting or email we hold has someone at this account saying these words. */
+  const saidByBuyer = async (db: Db, accountId: string, text: string) => {
+    const flat = (s: string) => ` ${s.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    const words = flat(text);
+    if (words.trim().split(" ").length < 3) return false;
+    const held = (await db.query<{ t: string }>(
+      `SELECT string_agg(t.text, ' ' ORDER BY t.seq) AS t FROM transcript_lines t JOIN calls c ON c.id = t.call_id JOIN deals d ON d.id = c.deal_id
+         WHERE d.account_id = $1 AND t.side = 'buyer' GROUP BY t.call_id
+       UNION ALL SELECT e.quote FROM evidence e JOIN deals d ON d.id = e.deal_id
+         WHERE d.account_id = $1 AND e.status = 'verified' AND e.created_by <> 'user' AND e.source_type <> 'rep_entry' AND e.quote IS NOT NULL`, [accountId])).rows;
+    return held.some((h) => flat(h.t).includes(words));
+  };
+
   const loadAsk = async (db: Db, id: string) => uuid.safeParse(id).success ? (await db.query("SELECT * FROM account_asks WHERE id = $1", [id])).rows[0] : undefined;
 
   /** Their reply, pasted or picked from a call. It doesn't count until someone confirms it is the buyer's own words. */
@@ -315,7 +328,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
       if (!b.success) return reply.code(400).send({ error: "Paste their reply and say who it\u2019s from" });
       const a = await loadAsk(db, req.params.id);
       if (!a || !(await canEdit(db, a.account_id))) return reply.code(404).send({ error: "Ask not found" });
-      await db.query("UPDATE account_asks SET status = 'answered', answer_text = $2, answer_from = $3, answered_at = $4 WHERE id = $1", [a.id, b.data.text.trim(), b.data.from.trim(), now()]);
+      await db.query("UPDATE account_asks SET status = 'answered', answer_text = $2, answer_from = $3, answered_at = $4, evidence_id = NULL WHERE id = $1", [a.id, b.data.text.trim(), b.data.from.trim(), now()]);
       return movesFor(db, a.account_id, now());
     }),
   );
@@ -328,6 +341,19 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
       if (a.status !== "answered" || !a.answer_text) return reply.code(409).send({ error: "Log their answer first" });
       let evidenceId: string | null = null;
       const spec = GAP_ASK[a.move_key];
+      // A reply someone typed is their word for what the buyer said. It counts only when Selverity has the buyer
+      // saying it: in a call, a meeting or an email. Otherwise it's saved "To confirm", and the buyer can confirm it.
+      if (!(await saidByBuyer(db, a.account_id, a.answer_text))) {
+        if (spec?.question && a.deal_id && !a.evidence_id) {
+          evidenceId = (await db.query(
+            `INSERT INTO evidence (tenant_id, deal_id, question_key, status, source_type, source_ref, speaker, summary, occurred_at, created_by)
+             VALUES ($1,$2,$3,'claimed','rep_entry',$4,$5,$6,$7,'user') RETURNING id`,
+            [req.ctx.tenantId, a.deal_id, spec.question, `ask:${a.id}`, a.answer_from, a.answer_text.slice(0, 1000), a.answered_at ?? now()])).rows[0]!.id;
+          await db.query("UPDATE account_asks SET evidence_id = $2 WHERE id = $1", [a.id, evidenceId]);
+          await audit(db, req.ctx, { actorType: "user", action: "ask.to_confirm", entityType: "account", entityId: a.account_id, details: { moveKey: a.move_key } });
+        }
+        return { ...(await movesFor(db, a.account_id, now())), toConfirm: { dealId: a.deal_id, from: a.answer_from } };
+      }
       if (spec) {
         if (!a.deal_id) return reply.code(409).send({ error: "There\u2019s no open deal to add this to" });
         evidenceId = (await db.query(
@@ -405,7 +431,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
-  /** Accounts Verity is less than 70% sure about, with the places they could go. */
+  /** Accounts Selverity is less than 70% sure about, with the places they could go. */
   app.get("/admin/classification-queue", (req, reply) =>
     inContext(req, async (db) => {
       if (!LEADERS.includes(await roleOf(db))) return reply.code(403).send({ error: "This view is for managers and admins" });
@@ -440,7 +466,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
       const below = lib.nodes.filter((n) => n.id === node.id || chainOf(n.id, lib.nodes).some((x) => x.id === node.id)).reduce((a, n) => a + (coverage.get(n.id) ?? 0), 0);
       return { traitId: t.id, nodeId: node.id, node: node.name, text: t.text,
         head: `${c.reps} reps marked \u201C${t.text}\u201D as not true at ${c.overrides} of ${below} ${pluralName(node.name)}.`,
-        detail: "Verity stops suggesting moves from it if you make it \u201CSometimes\u201D. Their marks stay on those accounts either way.",
+        detail: "Selverity stops suggesting moves from it if you make it \u201CSometimes\u201D. Their marks stay on those accounts either way.",
         cta: "Make it \u201CSometimes\u201D" };
     }).filter(Boolean);
   }
@@ -507,7 +533,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
-  /** Add a vertical: placed under a parent as a draft, then Verity drafts its traits with Claude when it can. */
+  /** Add a vertical: placed under a parent as a draft, then Selverity drafts its traits with Claude when it can. */
   app.post("/admin/verticals", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await studio(db, reply))) return;
@@ -548,13 +574,13 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
         const rule = t.kind === "calendar" && t.months?.length ? { type: /budget/i.test(t.term) ? "budget" : "blackout", months: t.months } : t.match ? { match: t.match } : {};
         const r = await db.query(`INSERT INTO vertical_traits (tenant_id, node_id, key, kind, term_id, text, strength, rule, source, origin, status)
           VALUES (app_tenant_id(),$1,$2,$3,$4,$5,$6,$7,$8,'yours','draft') ON CONFLICT (tenant_id, node_id, key) DO NOTHING RETURNING id`,
-          [nodeId, key, t.kind, termId, t.text, t.strength, JSON.stringify(rule), `Drafted by Verity: ${t.source}`]);
+          [nodeId, key, t.kind, termId, t.text, t.strength, JSON.stringify(rule), `Drafted by Selverity: ${t.source}`]);
         n += r.rows.length;
       }
       await db.query("UPDATE vertical_nodes SET draft_step = greatest(draft_step, 3) WHERE id = $1", [nodeId]);
-      return { ok: true, count: n, message: `Verity drafted ${n} traits. Review each one before you publish.` };
+      return { ok: true, count: n, message: `Selverity drafted ${n} traits. Review each one before you publish.` };
     } catch (e) {
-      return { ok: false, count: 0, message: `Verity couldn\u2019t draft this one (${(e as Error).message}). Add traits yourself.` };
+      return { ok: false, count: 0, message: `Selverity couldn\u2019t draft this one (${(e as Error).message}). Add traits yourself.` };
     }
   }
 
@@ -620,7 +646,7 @@ export const personalityRoutes: FastifyPluginAsync<{ inContext: InContext; now: 
     }),
   );
 
-  /** A new term Verity proposed: add it to the shared list, or treat it as an existing term. */
+  /** A new term Selverity proposed: add it to the shared list, or treat it as an existing term. */
   app.post<{ Params: { id: string } }>("/admin/terms/:id", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await studio(db, reply))) return;

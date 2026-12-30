@@ -1,5 +1,7 @@
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import logoNavy from "../../../packages/brand/selverity-navy.svg";
+import logoWhite from "../../../packages/brand/selverity-white.svg";
 import { FEATURES, PLANS, ROLES, TENANT_STATUSES } from "@verity/core";
 import { Ontology } from "./ontology";
 import "./styles.css";
@@ -66,7 +68,7 @@ function App() {
   return (
     <div className="frame">
       <header>
-        <div className="brand">verity<span>.</span> <small>Console</small></div>
+        <div className="brand"><img src={logoWhite} alt="Selverity" /> <small>Console</small></div>
         <nav>
           {tab("customers", "Customers", view.name === "customers" || view.name === "customer")}
           {tab("ontology", "Ontology", view.name === "ontology")}
@@ -103,9 +105,9 @@ function SignIn({ onIn }: { onIn: (s: Staff) => void }) {
   return (
     <div className="signin">
       <form onSubmit={submit}>
-        <div className="brand big">verity<span>.</span></div>
-        <h1>Verity Console</h1>
-        <p className="mute">For Verity staff only. Customers sign in to Verity itself.</p>
+        <div className="brand big"><img src={logoNavy} alt="Selverity" /></div>
+        <h1>Selverity Console</h1>
+        <p className="mute">For Selverity staff only. Customers sign in to Selverity itself.</p>
         <label htmlFor="email">Work email</label>
         <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <label htmlFor="code">Console access code</label>
@@ -134,7 +136,7 @@ function Customers({ open }: { open: (id: string) => void }) {
     <>
       <div className="head">
         <h1>{data.length} customer{data.length === 1 ? "" : "s"}, {users} people</h1>
-        <p className="mute">Every company running Verity. Open one to change its plan, status or features.</p>
+        <p className="mute">Every company running Selverity. Open one to change its plan, status or features.</p>
       </div>
       <div className="stats">
         {PLANS.map((p) => <div key={p.key}><b>{data.filter((t) => t.plan === p.key).length}</b><span>{p.name}</span></div>)}
@@ -203,7 +205,7 @@ function Customer({ id, canChange }: { id: string; canChange: boolean }) {
         </section>
         <section className="panel">
           <h2>Features</h2>
-          <p className="mute small">The plan sets the default. A switch here applies to this customer only, and shows on their menu the next time they load Verity.</p>
+          <p className="mute small">The plan sets the default. A switch here applies to this customer only, and shows on their menu the next time they load Selverity.</p>
           <ul className="features">
             {FEATURES.map((f) => {
               const on = data.features.includes(f.key);
@@ -223,8 +225,8 @@ function Customer({ id, canChange }: { id: string; canChange: boolean }) {
         </section>
       </div>
       <section className="panel">
-        <h2>What Verity staff changed here</h2>
-        {data.activity.length ? <ul className="log">{data.activity.map((a, i) => <li key={i}><span>{when(a.at)}</span><b>{a.staff ?? "Verity"}</b> {describe(a)}</li>)}</ul> : <p className="mute">Nothing yet.</p>}
+        <h2>What Selverity staff changed here</h2>
+        {data.activity.length ? <ul className="log">{data.activity.map((a, i) => <li key={i}><span>{when(a.at)}</span><b>{a.staff ?? "Selverity"}</b> {describe(a)}</li>)}</ul> : <p className="mute">Nothing yet.</p>}
       </section>
     </>
   );
@@ -251,9 +253,9 @@ function ActivityLog() {
   if (!data) return <p className="mute">Loading…</p>;
   return (
     <>
-      <div className="head"><h1>Activity</h1><p className="mute">Everything Verity staff did in the Console, newest first. This log can't be edited or deleted.</p></div>
+      <div className="head"><h1>Activity</h1><p className="mute">Everything Selverity staff did in the Console, newest first. This log can't be edited or deleted.</p></div>
       <section className="panel">
-        {data.length ? <ul className="log">{data.map((a, i) => <li key={i}><span>{when(a.at)}</span><b>{a.staff ?? "Verity"}</b> {describe(a)}{a.customer ? <em> · {a.customer}</em> : null}</li>)}</ul> : <p className="mute">Nothing yet.</p>}
+        {data.length ? <ul className="log">{data.map((a, i) => <li key={i}><span>{when(a.at)}</span><b>{a.staff ?? "Selverity"}</b> {describe(a)}{a.customer ? <em> · {a.customer}</em> : null}</li>)}</ul> : <p className="mute">Nothing yet.</p>}
       </section>
     </>
   );

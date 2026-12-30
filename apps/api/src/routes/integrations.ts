@@ -5,19 +5,25 @@ import type pg from "pg";
 import { z } from "zod";
 import { audit, withContext, type Db } from "@verity/db";
 import {
-  adapterFor, buildTestPlan, encryptTokens, HUBSPOT_TEST_DATA_SCOPES, hubspotOAuth, pkcePair, runSync, salesforceOAuth, suggestStageMapping,
+  adapterFor, buildTestPlan, encryptTokens, HUBSPOT_WRITE_SCOPES, crmChoices, hubspotOAuth, pkcePair, runSync, salesforceOAuth, suggestStageMapping,
   type ConnectionDeps, type Provider, type TestPlan,
 } from "@verity/crm";
 import type { InContext } from "../app.js";
 
 export interface CrmConfig {
   deps: ConnectionDeps;
-  publicUrl: string;        // where people open Verity, e.g. https://verity-staging.onrender.com
+  publicUrl: string;        // where people open Selverity, e.g. https://verity-staging.onrender.com
   testData?: boolean;       // staging only: allow "Fill my test CRM" for the sandbox company
 }
 
 async function isSandbox(db: Db): Promise<boolean> {
   return (await db.query<{ sso_org_id: string | null }>("SELECT sso_org_id FROM tenants WHERE id = app_tenant_id()")).rows[0]?.sso_org_id === "sandbox";
+}
+
+/** Whether the admin's choices mean new companies, contacts or notes go to the CRM. */
+async function sendsRecords(db: Db): Promise<boolean> {
+  const c = await crmChoices(db);
+  return c.dealStart === "both" || (c.wonCustomer && c.wonToCrm) || c.peopleToCrm;
 }
 
 const PROVIDERS: Provider[] = ["hubspot", "salesforce"];
@@ -33,7 +39,7 @@ async function systemUser(db: Db): Promise<string> {
 }
 
 /**
- * The redirect back from HubSpot or Salesforce. It arrives without a Verity sign-in, so it's tied to the admin
+ * The redirect back from HubSpot or Salesforce. It arrives without a Selverity sign-in, so it's tied to the admin
  * who started it by a single-use state that expires after 10 minutes.
  */
 export const integrationCallbackRoutes: FastifyPluginAsync<{ pool: pg.Pool; crm?: CrmConfig }> = async (app, { pool, crm }) => {
@@ -68,7 +74,7 @@ export const integrationCallbackRoutes: FastifyPluginAsync<{ pool: pg.Pool; crm?
           );
           await audit(db, ctx, { actorType: "user", action: "crm.connect", entityType: "crm_connection", entityId: ctx.tenantId,
             details: { provider, account: account.id, scopes: account.scopes } });
-          // First connection: suggest how the CRM's stages map to Verity's. The admin can change it.
+          // First connection: suggest how the CRM's stages map to Selverity's. The admin can change it.
           const settings = (await db.query<{ crm_field_mapping: { stages?: Record<string, string> }; stages: { key: string; probability: number }[] }>(
             "SELECT crm_field_mapping, stages FROM tenant_settings")).rows[0]!;
           if (!settings.crm_field_mapping.stages || Object.keys(settings.crm_field_mapping.stages).length === 0) {
@@ -118,12 +124,13 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       // Approved changes not yet in the CRM, and why the last attempt failed if it did.
       const waiting = (await db.query<{ n: number; errors: string[] | null }>(
         "SELECT count(*)::int AS n, array_remove(array_agg(DISTINCT push_error), NULL) AS errors FROM crm_update_proposals WHERE status = 'approved' AND pushed_at IS NULL")).rows[0]!;
-      const sandbox = await isSandbox(db);
+      const queue = (await db.query<{ n: number; notes: string[] | null }>("SELECT count(*)::int AS n, array_remove(array_agg(DISTINCT note), NULL) AS notes FROM crm_outbox WHERE sent_at IS NULL")).rows[0]!;
+      const sends = await sendsRecords(db), sandbox = await isSandbox(db);
       const hs = conns.get("hubspot");
       const lastFill = (await db.query("SELECT created_at, details FROM audit_log WHERE action = 'crm.test_data' ORDER BY created_at DESC LIMIT 1")).rows[0] ?? null;
       return {
         testData: crm?.testData && sandbox ? {
-          granted: !!hs?.scopes && HUBSPOT_TEST_DATA_SCOPES.every((sc) => (hs.scopes as string[]).includes(sc)),
+          granted: !!hs?.scopes && HUBSPOT_WRITE_SCOPES.every((sc) => (hs.scopes as string[]).includes(sc)),
           lastFill,
         } : null,
         tokenKeyConfigured: !!crm?.deps.tokenKey,
@@ -132,6 +139,9 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
           connection: conns.get(p) && conns.get(p).status !== "disconnected" ? conns.get(p) : null,
           runs: runs.filter((r) => r.provider === p).slice(0, 5),
           writeBack: conns.get(p) ? { waiting: waiting.n, errors: waiting.errors ?? [] } : null,
+          newRecords: conns.get(p) ? { waiting: queue.n, errors: queue.notes ?? [],
+            // HubSpot has to allow new companies and contacts first, which only happens when it's connected again.
+            reconnect: p === "hubspot" && sends && !HUBSPOT_WRITE_SCOPES.every((sc) => ((conns.get(p).scopes ?? []) as string[]).includes(sc)) } : null,
         })),
       };
     }),
@@ -149,7 +159,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       await db.query("DELETE FROM oauth_states WHERE created_at < now() - interval '10 minutes'");
       await db.query("INSERT INTO oauth_states (state, tenant_id, user_id, provider, code_verifier) VALUES ($1,$2,app_user_id(),$3,$4)",
         [state, req.ctx.tenantId, provider, pkce?.verifier ?? null]);
-      const extra = provider === "hubspot" && crm.testData && (await isSandbox(db)) ? HUBSPOT_TEST_DATA_SCOPES : [];
+      const extra = provider === "hubspot" && ((await sendsRecords(db)) || (crm.testData && (await isSandbox(db)))) ? HUBSPOT_WRITE_SCOPES : [];
       const authorizeUrl = provider === "hubspot"
         ? hubspotOAuth.authorizeUrl(cfg, redirectUri(crm, provider), state, extra)
         : salesforceOAuth.authorizeUrl(cfg, redirectUri(crm, provider), state, pkce!.challenge);
@@ -177,7 +187,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
     }),
   );
 
-  /** CRM owners and whether each is already a Verity user (matched by email). */
+  /** CRM owners and whether each is already a Selverity user (matched by email). */
   app.get<{ Params: { provider: string } }>("/integrations/:provider/owners", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await adminOnly(db, reply, true))) return;
@@ -191,7 +201,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
     }),
   );
 
-  /** Turn chosen CRM owners into Verity users. Their deals arrive on the next sync. */
+  /** Turn chosen CRM owners into Selverity users. Their deals arrive on the next sync. */
   app.post<{ Params: { provider: string } }>("/integrations/:provider/owners/import", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await adminOnly(db, reply))) return;
@@ -218,7 +228,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
     }),
   );
 
-  /** The CRM's stages next to Verity's, with the current mapping. */
+  /** The CRM's stages next to Selverity's, with the current mapping. */
   app.get<{ Params: { provider: string } }>("/integrations/:provider/stages", (req, reply) =>
     inContext(req, async (db) => {
       if (!(await adminOnly(db, reply, true))) return;
@@ -242,7 +252,7 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       if (!b.success) return reply.code(400).send({ error: "Invalid mapping" });
       const keys = new Set([...(await db.query<{ stages: { key: string }[] }>("SELECT stages FROM tenant_settings")).rows[0]!.stages.map((x) => x.key), "closed_lost"]);
       const bad = Object.values(b.data.mapping).filter((v) => !keys.has(v));
-      if (bad.length) return reply.code(400).send({ error: `Not a Verity stage: ${bad.join(", ")}` });
+      if (bad.length) return reply.code(400).send({ error: `Not a Selverity stage: ${bad.join(", ")}` });
       await db.query("UPDATE tenant_settings SET crm_field_mapping = crm_field_mapping || jsonb_build_object('stages', $1::jsonb)", [JSON.stringify(b.data.mapping)]);
       // Re-read every deal on the next sync so existing deals pick up the new mapping.
       await db.query("UPDATE crm_connections SET last_synced_at = NULL WHERE provider = $1", [provider]);
@@ -262,14 +272,14 @@ export const integrationRoutes: FastifyPluginAsync<{ inContext: InContext; pool:
       if (!(await isSandbox(db))) { reply.code(403).send({ error: "Test data can only be added from the sandbox company" }); return null; }
       const conn = (await db.query<{ status: string; scopes: string[] | null }>("SELECT status, scopes FROM crm_connections WHERE provider = 'hubspot'")).rows[0];
       if (!conn || conn.status === "disconnected") { reply.code(409).send({ error: "Connect HubSpot first" }); return null; }
-      if (!HUBSPOT_TEST_DATA_SCOPES.every((sc) => (conn.scopes ?? []).includes(sc))) {
-        reply.code(409).send({ error: "HubSpot hasn't given Verity permission to create companies and contacts yet. Upload the updated app, then click Disconnect and Connect HubSpot again." });
+      if (!HUBSPOT_WRITE_SCOPES.every((sc) => (conn.scopes ?? []).includes(sc))) {
+        reply.code(409).send({ error: "HubSpot hasn't given Selverity permission to create companies and contacts yet. Upload the updated app, then click Disconnect and Connect HubSpot again." });
         return null;
       }
       const me = (await db.query<{ email: string }>("SELECT lower(email) AS email FROM users WHERE id = app_user_id()")).rows[0]!;
       const owner = (await db.query<{ crm_owner_id: string }>(
         "SELECT crm_owner_id FROM crm_owners WHERE provider = 'hubspot' AND active ORDER BY (email = $1) DESC, crm_owner_id LIMIT 1", [me.email])).rows[0];
-      if (!owner) { reply.code(409).send({ error: "Run a sync first so Verity knows who owns deals in HubSpot" }); return null; }
+      if (!owner) { reply.code(409).send({ error: "Run a sync first so Selverity knows who owns deals in HubSpot" }); return null; }
       const adapter = await adapterFor(db, "hubspot", crm.deps);
       const plan = buildTestPlan(await adapter.listStages(), new Date());
       return { adapter, plan, ownerId: owner.crm_owner_id, systemUserId: await systemUser(db) };

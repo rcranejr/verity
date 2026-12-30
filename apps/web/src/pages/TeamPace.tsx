@@ -57,7 +57,7 @@ export function TeamPace() {
                   <div className="lbl">Coach this week · {c.name.split(" ")[0]}</div>
                   <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.45 }}>{c.headline}</div>
                   <div className="note">{c.detail}</div>
-                  <div><Link to="/team-forecast" className="btn">Open team forecast</Link></div>
+                  <div><Link to="/coaching" className="btn">Open coaching</Link></div>
                 </section>
               ))}
             </div>

@@ -64,6 +64,13 @@ describe("CRM sync", () => {
     expect(Number(rows[0].amount)).toBe(190000);
   });
 
+  it("keeps the company a rep gave a deal when the CRM has none for it", async () => {
+    const ctx = { tenantId: s.tenantA, userId: s.users.vp };
+    await withContext(pool, ctx, (db) => syncDeals(db, ctx, fakeAdapter([[{ ...deal("006A", rep1Email, 190000), accountCrmId: null, accountName: null }]]), async () => {}));
+    const name = await withContext(pool, ctx, async (db) => (await db.query("SELECT a.name FROM deals d JOIN accounts a ON a.id = d.account_id WHERE d.crm_id = '006A'")).rows[0]?.name);
+    expect(name).toBe("Ridgeline Logistics");
+  });
+
   it("syncs activities, links them to the synced deal, and keeps them private to the owner's line", async () => {
     const ctx = { tenantId: s.tenantA, userId: s.users.vp };
     const adapter: CrmAdapter = {
@@ -89,7 +96,7 @@ describe("CRM sync", () => {
   it("writes approved updates back to the CRM with the CRM's own stage names, and records failures", async () => {
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     await admin.connect();
-    const system = (await admin.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Verity sync', 'admin', true) RETURNING id",
+    const system = (await admin.query("INSERT INTO users (tenant_id, email, name, role, is_system) VALUES ($1, $2, 'Selverity sync', 'admin', true) RETURNING id",
       [s.tenantA, `sync-${s.tenantA}@verity.internal`])).rows[0].id;
     const ctx = { tenantId: s.tenantA, userId: system };
     const dealId = (await admin.query("SELECT id FROM deals WHERE crm_id = '006A' AND tenant_id = $1", [s.tenantA])).rows[0].id;

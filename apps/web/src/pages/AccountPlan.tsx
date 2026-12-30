@@ -1,388 +1,271 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  api, ApiError, money, ROLE_LABELS, SOURCE_LABELS, type AccountPlan, type Capability, type PlanRole, type PlanSource,
-  type PlanStep, type Stakeholder, type ValueItem, type ProposalContent, type SectionStatus, PROPOSAL_SECTIONS,
-} from "../api";
-import { Icon, Pill, ScoreRing, Skeleton, shortDate } from "../components/ui";
+import { quarterFor, type Backed, type BetStage } from "@verity/core";
+import { api, moneyK, type CompanyHome, type Guide, type GuideBet } from "../api";
+import { BuyerConfirmCard } from "../components/BuyerConfirm";
+import { CompanyBar } from "../components/CompanyBar";
+import { StartDeal } from "../components/DealStart";
+import { busy, RunList, runBuild, useRun, type Phase } from "../components/PlanBuilder";
+import { EmailDraft, KnowSomeone, SomeoneReplied, type Act } from "../components/GuideForms";
+import { PromiseForm, usePromiseChange } from "../components/Promises";
+import { Icon, shortDate, Skeleton } from "../components/ui";
 
-const STEPS = ["Snapshot", "Buying team", "Vision", "Value", "Plan of attack"] as const;
-const ROLES = Object.keys(ROLE_LABELS) as PlanRole[];
-const SOURCES = Object.keys(SOURCE_LABELS) as PlanSource[];
+const RESEARCH: Phase[] = ["company", "people", "signals"];
+const EVERYTHING: Phase[] = [...RESEARCH, "draft", "learn", "fit", "bets", "approach"];
+const STAGE: Record<BetStage, string> = { hunch: "Our hunch", heard: "They\u2019ve talked", confirmed: "They\u2019ve confirmed the problem" };
+const linkedIn = (words: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(words)}`;
+const first = (s: string) => s.split(" ")[0]!;
+const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const typed = (s: string) => { const m = /^\$?\s*([\d,]*\.?\d+)\s*([km])?$/i.exec(s.trim()); return m ? Math.round(Number(m[1]!.replace(/,/g, "")) * ({ k: 1e3, m: 1e6 }[m[2]?.toLowerCase() ?? ""] ?? 1)) : null; };
 
-export function AccountPlanPage() {
-  const { id } = useParams();
-  const qc = useQueryClient();
-  const key = ["plan", id];
-  const q = useQuery({ queryKey: key, queryFn: () => api<AccountPlan>(`/accounts/${id}/plan`) });
-  const [step, setStep] = useState(0);
-  const [params, setParams] = useSearchParams();
-  const research = useMutation({
-    mutationFn: () => save("/research", "POST"),
-    onSettled: () => { qc.invalidateQueries({ queryKey: ["proposal-content", id] }); if (params.get("research")) setParams({}, { replace: true }); },
+function Source({ b }: { b: Backed }) {
+  const words = b.quote ? `"${b.quote}"` : undefined;
+  return b.url ? <a className="src" href={b.url} target="_blank" rel="noreferrer" title={words}>{b.title ?? new URL(b.url).hostname}</a> : b.title ? <span className="src" title={words}>{b.title}</span> : null;
+}
+
+/**
+ * The plan on one page: the goal, the plays laid over the year, and on each play why we think so, who to win, what we do
+ * and when, and what could stop it. Claude fills it in. A company nobody has spoken to gets the same page from research alone.
+ */
+export function AccountPlan() {
+  const { id = "" } = useParams(), qc = useQueryClient(), [params, setParams] = useSearchParams(), run = useRun(id);
+  const q = useQuery({ queryKey: ["guide", id], queryFn: () => api<Guide>(`/accounts/${id}/guide`) });
+  const home = useQuery({ queryKey: ["company", "account", id], queryFn: () => api<CompanyHome>(`/accounts/${id}/company`) });
+  const refresh = () => Promise.all(["guide", "map", "company", "build", "plan", "cockpit", "moves", "proposal-content", "confirm", "deal", "promises", "accounts-home"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  const act = useMutation({
+    mutationFn: ({ path, method, body }: Parameters<Act>[0]) => api<Guide>(`/accounts/${id}/guide${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }),
+    onSuccess: (g) => { qc.setQueryData(["guide", id], g); void refresh(); },
   });
-  useEffect(() => { if (params.get("research") && !research.isPending && !research.isSuccess && !research.isError) research.mutate(); }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = (path: string, method: string, body?: unknown) =>
-    api<AccountPlan>(`/accounts/${id}/plan${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) })
-      .then((p) => { qc.setQueryData(key, p); for (const k of [["accounts"], ["accounts-overview"], ["cockpit", id]]) qc.invalidateQueries({ queryKey: k }); return p; });
-  const create = useMutation({ mutationFn: () => save("", "POST") });
-  const ready = useMutation({ mutationFn: () => save("/ready", "POST") });
-
-  if (q.isLoading) return <><Skeleton height={80} /><Skeleton height={400} /></>;
+  const settings = useMutation({ mutationFn: (body: unknown) => api(`/accounts/${id}/build`, { method: "PATCH", body: JSON.stringify(body) }), onSuccess: refresh });
+  /** Reads up on them, works out the plays, then plans the way in on the first three. */
+  const fill = async (phases: Phase[]) => {
+    await runBuild(id, phases, refresh);
+    const g = await api<Guide>(`/accounts/${id}/guide`);
+    if (g.claude) for (const b of g.bets.filter((x) => x.stage === "hunch" && !x.deal && !x.approach.tailored).slice(0, 3)) void runBuild(id, ["approach"], refresh, b.id);
+  };
+  // A new account starts its research by itself, once.
+  const start = !!params.get("start") && !!q.data;
+  useEffect(() => {
+    if (!start) return;
+    setParams({}, { replace: true });
+    if (q.data!.claude && q.data!.canEdit) void fill([...RESEARCH, "draft", "learn", "fit", "bets"]);
+  }, [start]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (params.get("move")) return <Navigate to={`/accounts/${id}/details?section=answers&move=${encodeURIComponent(params.get("move")!)}`} replace />;
+  if (q.isLoading) return <><Skeleton height={60} /><Skeleton height={300} /><Skeleton height={300} /></>;
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Account not found"}</div>;
-  const p = q.data;
-
+  const g = q.data, plays = g.plays.map((p) => g.bets.find((b) => b.id === p)!).filter(Boolean);
+  const bet = plays.find((b) => b.id === params.get("play")) ?? plays.find((b) => b.id === g.currentId) ?? plays[0] ?? null;
+  const doAct: Act = (a) => act.mutateAsync(a);
+  const read = g.research.company ?? g.research.signals ?? g.research.people, reading = busy(run, ...EVERYTHING), failed = EVERYTHING.filter((p) => run.phases[p]?.state === "failed");
+  const select = (p: string) => setParams({ play: p }, { replace: true });
   return (
-    <>
-      <div className="page-head">
-        <div>
-          <div className="crumb"><Link to="/accounts">Accounts</Link> / <Link to={`/accounts/${id}`}>{p.account.name}</Link> / Plan details</div>
-          <h1>Account plan: {p.account.name}</h1>
-          <div className="meta">
-            {p.plan && <span className="chip">{p.plan.status === "ready" ? <><Icon name="check" size={14} />Ready</> : "Draft"} · updated {shortDate(p.plan.updated_at)}</span>}
-            {p.deals.filter((d) => !d.is_closed).map((d) => <Link key={d.id} to={`/deals/${d.id}`} className="chip">{d.name} · {money(d.amount)}</Link>)}
-          </div>
+    <div className="aplan">
+      {home.data ? <CompanyBar h={home.data} on="plan" /> : <Skeleton height={48} />}
+      <div className="aplan-top no-print">
+        <label>They are <select value={g.motion} disabled={!g.canEdit || settings.isPending} onChange={(e) => settings.mutate({ motion: e.target.value })}><option value="win">not a client yet</option><option value="expand">already a client</option></select></label>
+        {g.profile ? <label>I&rsquo;m selling {g.profiles.length > 1 ? <select value={g.profile.id} disabled={!g.canEdit || settings.isPending || run.active} onChange={(e) => settings.mutate({ profileId: e.target.value })}>{g.profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select> : <Link to="/what-we-sell">{g.profile.name}</Link>}</label> : <Link to="/what-we-sell">Say what you sell first</Link>}
+        <div className="g-btns">
+          {g.claude && g.canEdit && <button className={`btn${read || g.bets.length ? "" : " light"}`} disabled={reading} onClick={() => void fill([...RESEARCH, "draft", "learn", "fit", "bets"])}>{reading ? "Reading up on them\u2026" : read ? "Refresh the research" : "Research them"}</button>}
+          {plays.length > 0 && <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>}
         </div>
       </div>
-
-      {!p.plan ? (
-        <div className="row">
-          <section className="card" style={{ flex: "1 1 400px", display: "flex", flexDirection: "column", gap: 12 }}>
-            <h2>No plan yet</h2>
-            <div className="note">Start empty, or let Verity draft it from this account's deal evidence and your research notes.</div>
-            <button className="btn" onClick={() => create.mutate()} disabled={create.isPending}>Start an empty plan</button>
-          </section>
-          <ResearchCard name={p.account.name} website={p.account.website} research={research} accountId={id!} onDone={(d) => qc.setQueryData(key, d)} />
-        </div>
-      ) : (
-        <div className="row">
-          <div className="col" style={{ flex: "999 1 600px", minWidth: 0 }}>
-            <div className="seg" role="tablist" aria-label="Plan steps" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
-              {STEPS.map((s, i) => <button key={s} role="tab" aria-selected={step === i} onClick={() => setStep(i)}>{i + 1} · {s}</button>)}
-            </div>
-            {research.isPending && <div className="card dark" style={{ display: "flex", gap: 12, alignItems: "center" }}><Icon name="spark" /><span>Researching {p.account.name} on the web and drafting the plan. This takes about a minute…</span></div>}
-            {research.error && <div className="error">{(research.error as Error).message}</div>}
-            <Guide step={step} p={p} />
-            {step === 0 && <SnapshotStep p={p} save={save} />}
-            {step === 1 && <TeamStep p={p} save={save} />}
-            {step === 2 && <VisionStep p={p} save={save} />}
-            {step === 3 && <ValueStep p={p} save={save} />}
-            {step === 4 && <StepsStep p={p} save={save} />}
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <button className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
-              <button className="btn primary" disabled={step === STEPS.length - 1} onClick={() => setStep(step + 1)}>Next step</button>
-            </div>
-          </div>
-          <aside className="col" style={{ flex: "1 1 320px", minWidth: 0 }}>
-            <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              <div className="lbl">Plan readiness</div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><span className="big">{p.readiness!.pct}%</span><span className="note">complete and sourced</span></div>
-              <div className="bar"><div style={{ width: `${p.readiness!.pct}%`, background: "var(--accent)" }} /></div>
-              {p.readiness!.gaps.length > 0
-                ? <><b style={{ fontSize: 14 }}>{p.readiness!.gaps.length} gap{p.readiness!.gaps.length === 1 ? "" : "s"} before this plan can be marked ready</b>
-                    {p.readiness!.gaps.map((g) => <div key={g} className="note" style={{ borderLeft: "3px solid var(--orange)", paddingLeft: 10, color: "var(--ink-2)" }}>{g}</div>)}</>
-                : <div className="success">Every check passes.</div>}
-              {p.plan.status === "ready" ? <div className="success">Marked ready. Any edit sends it back to draft.</div> : (
-                <button className="btn primary" disabled={p.readiness!.gaps.length > 0 || ready.isPending} onClick={() => ready.mutate()}>Mark plan ready</button>
-              )}
-              {ready.error && <div className="error">{(ready.error as ApiError).message}</div>}
-            </section>
-            <div className="grid3" style={{ gridTemplateColumns: "1fr 1fr" }}>
-              <ScoreCard title="Value" score={p.value!.score} reasons={p.value!.reasons} />
-              <ScoreCard title="Vision" score={p.vision!.score} reasons={p.vision!.reasons} />
-            </div>
-            <ProposalFeed accountId={id!} version={p.plan.updated_at} />
-            <ResearchCard name={p.account.name} website={p.account.website} research={research} accountId={id!} onDone={(d) => qc.setQueryData(key, d)} compact researchedAt={p.plan.researched_at} />
-          </aside>
-        </div>
-      )}
-    </>
-  );
-}
-
-function ScoreCard({ title, score, reasons }: { title: string; score: number; reasons: string[] }) {
-  return (
-    <section className="card" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, padding: 16 }}>
-      <div className="lbl">{title}</div>
-      <ScoreRing score={score} size={84} stroke={8} label={title} />
-      <div className="note" style={{ textAlign: "center" }}>{reasons[0]}</div>
-    </section>
-  );
-}
-
-function ResearchCard({ name, website, research, accountId, onDone, compact, researchedAt }: {
-  name: string; website: string | null; research: { mutate: () => void; isPending: boolean }; accountId: string;
-  onDone: (p: AccountPlan) => void; compact?: boolean; researchedAt?: string | null;
-}) {
-  const [notes, setNotes] = useState("");
-  const [showPaste, setShowPaste] = useState(false);
-  const draft = useMutation({
-    mutationFn: () => api<AccountPlan>(`/accounts/${accountId}/plan/draft`, { method: "POST", body: JSON.stringify({ researchNotes: notes }) }),
-    onSuccess: (p) => { setNotes(""); onDone(p); },
-  });
-  return (
-    <section className="card dark" style={{ flex: compact ? "0 0 auto" : "1 1 400px", display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="lbl" style={{ color: "#7fa1c9" }}>Research and draft</div>
-      <div style={{ fontSize: 14, lineHeight: 1.5, color: "#cbd5e1" }}>
-        Verity researches {name}{website ? ` (${website})` : ""} on the web: annual reports, earnings calls, news, leadership and job posts. It combines that with your calls and emails and fills the empty sections, with a source link for every fact. Nothing you entered is overwritten.
-      </div>
-      {researchedAt && <div style={{ fontSize: 12, color: "#7fa1c9" }}>Last researched {shortDate(researchedAt)}</div>}
-      <button className="btn light" onClick={() => research.mutate()} disabled={research.isPending}><Icon name="spark" />{research.isPending ? "Researching…" : researchedAt ? "Research again" : `Research ${name}`}</button>
-      <button type="button" onClick={() => setShowPaste(!showPaste)} style={{ background: "none", border: 0, color: "#7fa1c9", fontSize: 13, textAlign: "left", padding: 0 }}>
-        {showPaste ? "Hide" : "Or paste your own research (Sales Navigator, notes)"}
-      </button>
-      {showPaste && <>
-        <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Research notes"
-          placeholder="Paste LinkedIn profiles, notes from a call, anything public…" style={{ background: "#163a60", color: "#fff", borderColor: "#2e5a8e" }} />
-        <button className="btn" onClick={() => draft.mutate()} disabled={draft.isPending || !notes.trim()}>{draft.isPending ? "Drafting…" : "Draft from these notes"}</button>
-      </>}
-      {draft.error && <div className="error">{(draft.error as Error).message}</div>}
-    </section>
-  );
-}
-
-const STATUS_PILL: Record<SectionStatus, [string, string]> = { sourced: ["verified", "Sourced"], needs_buyer: ["claimed", "Needs buyer"], missing: ["missing", "Missing"] };
-
-/** Shows the rep how this plan will feed the proposal, section by section. */
-function ProposalFeed({ accountId, version }: { accountId: string; version: string }) {
-  const q = useQuery({ queryKey: ["proposal-content", accountId, version], queryFn: () => api<ProposalContent>(`/accounts/${accountId}/proposal-content`) });
-  if (!q.data) return null;
-  const statuses = PROPOSAL_SECTIONS.map(([k, label]) => [label, (q.data[k] as { status: SectionStatus }).status] as const);
-  const ready = statuses.filter(([, s]) => s === "sourced").length;
-  return (
-    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="card-head" style={{ marginBottom: 0 }}><div className="lbl">Feeds your proposal</div><b style={{ fontSize: 14 }}>{ready} of {statuses.length} sourced</b></div>
-      <div className="note">The proposal builder fills these sections from this plan.</div>
-      {statuses.map(([label, st]) => (
-        <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13 }}>
-          <span>{label}</span><Pill kind={STATUS_PILL[st][0]}>{STATUS_PILL[st][1]}</Pill>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-/** What a strong version of each step includes, checked live against the plan. */
-function Guide({ step, p }: { step: number; p: AccountPlan }) {
-  const pl = p.plan!;
-  const roles = (r: string) => p.stakeholders.some((s) => s.confirmed_role === r);
-  const annual = p.valueItems.filter((v) => v.kind === "annual");
-  const G: [string, [string, boolean][], string][] = [
-    ["A strong snapshot includes", [
-      ["Size and revenue", !!pl.annual_revenue], ["At least three sourced facts (strategy, changes, tools)", pl.snapshot.length >= 3], ["Your relationship history", !!pl.relationship_history?.trim()],
-    ], "If you can't say what changed at this company in the last six months, you don't yet know why they would buy now."],
-    ["A strong buying team includes", [
-      ["An economic buyer", roles("economic_buyer")], ["A champion you've actually spoken with", p.stakeholders.some((s) => s.confirmed_role === "champion" && s.contacted)],
-      ["Three or more people engaged", p.stakeholders.filter((s) => s.contacted).length >= 3], ["Every role confirmed", p.stakeholders.length > 0 && p.stakeholders.every((s) => s.confirmed_role)],
-    ], "Single-threaded deals die. Aim for three people who would each say yes on their own."],
-    ["A strong vision includes", [
-      ["Their #1 priority, in their words, with a source", !!pl.priority_text && !!pl.priority_source && pl.priority_source !== "guess"],
-      ["The current state, from discovery", !!pl.current_state?.trim()], ["The future state, in their words", !!pl.future_state?.trim() && !!pl.future_state_source && pl.future_state_source !== "guess"],
-      ["Their required capabilities, and how we meet each", p.capabilities.length > 0 && p.capabilities.every((c) => c.coverage !== "unknown")],
-    ], "Write the future state the way the buyer would explain it to their boss, not the way we'd pitch it."],
-    ["A strong value case includes", [
-      ["A value model with the math shown", annual.length > 0 && annual.every((v) => !!v.calculation)], ["Numbers the buyer has confirmed", annual.some((v) => v.buyer_confirmed)],
-      ["Time to first value, confirmed", !!pl.ttv_days && pl.ttv_buyer_confirmed], ["Ongoing value after go-live", p.valueItems.some((v) => v.kind === "ongoing")],
-    ], "A number the buyer hasn't said out loud is a guess. Get the economic buyer to repeat it."],
-    ["A strong plan of attack includes", [
-      ["Three or more committed steps", p.steps.filter((s) => s.committed).length >= 3], ["An owner on every step", p.steps.length > 0 && p.steps.every((s) => !!s.owner_name)],
-      ["A date on every step", p.steps.length > 0 && p.steps.every((s) => !!s.due_date)],
-    ], "Every step should have a buyer's name on it, not only yours. If they won't commit to a step, that tells you something."],
-  ];
-  const [title, checks, tip] = G[step]!;
-  return (
-    <section className="card" style={{ display: "flex", flexWrap: "wrap", gap: 20, background: "var(--accent-soft)", borderColor: "#d6e2f0" }}>
-      <div style={{ flex: "1 1 280px", display: "flex", flexDirection: "column", gap: 8 }}>
-        <div className="lbl" style={{ color: "var(--accent)" }}>{title}</div>
-        {checks.map(([label, ok]) => (
-          <div key={label} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, color: ok ? "var(--green)" : "var(--ink-2)" }}>
-            <Icon name={ok ? "check" : "dot"} size={16} />{label}
-          </div>
-        ))}
-      </div>
-      <div style={{ flex: "1 1 260px", fontSize: 14, lineHeight: 1.55, color: "var(--accent-ink)", borderLeft: "3px solid var(--accent-2)", paddingLeft: 14, alignSelf: "center" }}>
-        <b>Leader tip.</b> {tip}
-      </div>
-    </section>
-  );
-}
-
-type Save = (path: string, method: string, body?: unknown) => Promise<AccountPlan>;
-
-/** Local copy of a section, reset whenever the saved plan changes. */
-function useDraft<T>(value: T): [T, (v: T) => void, boolean] {
-  const [state, setState] = useState(value);
-  const json = JSON.stringify(value);
-  useEffect(() => setState(value), [json]); // eslint-disable-line react-hooks/exhaustive-deps
-  return [state, setState, JSON.stringify(state) !== json];
-}
-
-function Section({ title, hint, children, onSave, dirty, saving, error }: { title: string; hint: string; children: ReactNode; onSave: () => void; dirty: boolean; saving: boolean; error: unknown }) {
-  return (
-    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div><h2>{title}</h2><div className="note" style={{ marginTop: 4 }}>{hint}</div></div>
-      {children}
-      {error ? <div className="error">{(error as Error).message}</div> : null}
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, alignItems: "center" }}>
-        {dirty && <span className="note">Unsaved changes</span>}
-        <button className="btn primary" disabled={!dirty || saving} onClick={onSave}>{saving ? "Saving…" : "Save"}</button>
-      </div>
-    </section>
-  );
-}
-
-const field = { display: "flex", flexDirection: "column" as const, gap: 6, fontSize: 14, fontWeight: 600 };
-const sourceNote = (ref: string | null) => ref ? <span className="note">Source: {ref.startsWith("evidence:") ? "linked buyer evidence" : ref}</span> : null;
-
-function SnapshotStep({ p, save }: { p: AccountPlan; save: Save }) {
-  const [d, set, dirty] = useDraft({ relationshipHistory: p.plan!.relationship_history ?? "", annualRevenue: p.plan!.annual_revenue ? String(Number(p.plan!.annual_revenue)) : "" });
-  const m = useMutation({ mutationFn: () => save("", "PATCH", { relationshipHistory: d.relationshipHistory || null, annualRevenue: d.annualRevenue ? Number(d.annualRevenue.replace(/[^0-9.]/g, "")) : null }) });
-  return (
-    <Section title="Snapshot" hint="Facts about the company, each with its source." onSave={() => m.mutate()} dirty={dirty} saving={m.isPending} error={m.error}>
-      {p.plan!.snapshot.length ? (
-        <div style={{ display: "grid", gridTemplateColumns: "180px minmax(0,1fr) auto", gap: "10px 16px", fontSize: 14 }}>
-          {p.plan!.snapshot.map((f, i) => <Fragment key={i}><span className="note">{f.label}</span><span>{f.value}</span>{f.url ? <a className="chip" style={{ fontSize: 11, padding: "2px 8px" }} href={f.url} target="_blank" rel="noreferrer">Source</a> : <span className="chip" style={{ fontSize: 11, padding: "2px 8px" }}>{f.source === "crm" ? "CRM" : "Research"}</span>}</Fragment>)}
-        </div>
-      ) : <div className="note">No facts yet. Use "Draft the plan" with research notes to fill this in.</div>}
-      {p.plan!.research_sources.length > 0 && <details><summary className="note" style={{ cursor: "pointer" }}>{p.plan!.research_sources.length} web sources used</summary>
-        <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 13, lineHeight: 1.7 }}>{p.plan!.research_sources.map((src) => <li key={src.n}><a href={src.url} target="_blank" rel="noreferrer">{src.title}</a></li>)}</ol></details>}
-      <label style={field}>Annual revenue ($)<input value={d.annualRevenue} onChange={(e) => set({ ...d, annualRevenue: e.target.value })} inputMode="numeric" placeholder="Used to sanity-check value claims" /></label>
-      <label style={field}>Your relationship history (required)<textarea rows={3} value={d.relationshipHistory} onChange={(e) => set({ ...d, relationshipHistory: e.target.value })} placeholder="e.g. Pilot ran Jan–Feb with the Ops team" /></label>
-    </Section>
-  );
-}
-
-function TeamStep({ p, save }: { p: AccountPlan; save: Save }) {
-  const [rows, set, dirty] = useDraft<Stakeholder[]>(p.stakeholders.map(({ id: _id, ...s }) => s));
-  const m = useMutation({ mutationFn: () => save("/stakeholders", "PUT", rows.map((s) => ({ name: s.name, title: s.title, source: s.source, suggestedRole: s.suggested_role, confirmedRole: s.confirmed_role, visionConfirmed: s.vision_confirmed }))) });
-  const upd = (i: number, patch: Partial<Stakeholder>) => set(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  return (
-    <Section title="Buying team" hint="Verity suggests a role from the evidence. You confirm it, or mark it Unknown. A champion or economic buyer nobody has spoken to is flagged." onSave={() => m.mutate()} dirty={dirty} saving={m.isPending} error={m.error}>
-      {rows.map((s, i) => {
-        const conflict = (s.confirmed_role === "champion" || s.confirmed_role === "economic_buyer") && !s.contacted;
-        return (
-          <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.2fr) minmax(0,1fr) 170px 150px 32px", gap: 10, alignItems: "center", paddingTop: 12, borderTop: "1px solid var(--line-soft)" }}>
-            <input aria-label="Name" value={s.name} onChange={(e) => upd(i, { name: e.target.value })} placeholder="Name" />
-            <input aria-label="Title" value={s.title ?? ""} onChange={(e) => upd(i, { title: e.target.value })} placeholder="Title" />
-            <select aria-label="Confirmed role" value={s.confirmed_role ?? ""} onChange={(e) => upd(i, { confirmed_role: (e.target.value || null) as PlanRole | null })}>
-              <option value="">{s.suggested_role ? `Suggested: ${ROLE_LABELS[s.suggested_role]}` : "Confirm a role…"}</option>
-              {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-            </select>
-            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={s.vision_confirmed} onChange={(e) => upd(i, { vision_confirmed: e.target.checked })} />Shares the vision</label>
-            <button className="btn" style={{ padding: 6 }} aria-label={`Remove ${s.name}`} onClick={() => set(rows.filter((_, j) => j !== i))}>×</button>
-            <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8 }}>
-              {s.contacted ? <Pill kind="verified">Spoken with</Pill> : <Pill kind="missing">No contact recorded</Pill>}
-              {conflict && <span className="note" style={{ color: "var(--red)" }}>No calls or emails with {s.name || "this person"}. Mark Unknown until you've made contact.</span>}
-            </div>
-          </div>
-        );
-      })}
-      <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => set([...rows, { name: "", title: null, source: "rep", suggested_role: null, confirmed_role: null, vision_confirmed: false }])}>+ Add person</button>
-    </Section>
-  );
-}
-
-function VisionStep({ p, save }: { p: AccountPlan; save: Save }) {
-  const pl = p.plan!;
-  const [d, set, dirty1] = useDraft({ priorityText: pl.priority_text ?? "", prioritySource: pl.priority_source ?? "", currentState: pl.current_state ?? "", currentStateSource: pl.current_state_source ?? "", futureState: pl.future_state ?? "", futureStateSource: pl.future_state_source ?? "" });
-  const [caps, setCaps, dirty2] = useDraft<Capability[]>(p.capabilities.map(({ id: _id, ...c }) => c));
-  const m = useMutation({
-    mutationFn: async () => {
-      await save("", "PATCH", { priorityText: d.priorityText || null, prioritySource: d.prioritySource || null, currentState: d.currentState || null, currentStateSource: d.currentStateSource || null, futureState: d.futureState || null, futureStateSource: d.futureStateSource || null });
-      return save("/capabilities", "PUT", caps.map((c) => ({ capability: c.capability, coverage: c.coverage, sourceRef: c.source_ref })));
-    },
-  });
-  const sourceSelect = (value: string, onChange: (v: string) => void, label: string) => (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Where did they say it?</option>{SOURCES.map((s) => <option key={s} value={s}>{SOURCE_LABELS[s]}</option>)}
-    </select>
-  );
-  return (
-    <Section title="Vision" hint="Does what we offer fully meet their future-state objective? Capture the gap in their words, and how much of what they need we actually deliver." onSave={() => m.mutate()} dirty={dirty1 || dirty2} saving={m.isPending} error={m.error}>
-      <label style={field}>Their #1 priority, in their words<input value={d.priorityText} onChange={(e) => set({ ...d, priorityText: e.target.value })} /></label>
-      {sourceSelect(d.prioritySource, (v) => set({ ...d, prioritySource: v }), "Priority source")}{sourceNote(pl.priority_source_ref)}
-      {d.prioritySource === "guess" && <div className="note" style={{ background: "var(--amber-bg)", color: "var(--amber)", padding: "8px 10px", borderRadius: 8 }}>Saved as a guess. It counts for little until a buyer says it.</div>}
-      <div className="grid3" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <label style={field}>Current state (today)<textarea rows={4} value={d.currentState} onChange={(e) => set({ ...d, currentState: e.target.value })} /></label>
-        <label style={field}>Future state (their objective)<textarea rows={4} value={d.futureState} onChange={(e) => set({ ...d, futureState: e.target.value })} /></label>
-      </div>
-      <div className="grid3" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        {sourceSelect(d.currentStateSource, (v) => set({ ...d, currentStateSource: v }), "Current state source")}
-        {sourceSelect(d.futureStateSource, (v) => set({ ...d, futureStateSource: v }), "Future state source")}
-      </div>{sourceNote(pl.future_state_source_ref)}
-      <div><b style={{ fontSize: 14 }}>Required capabilities</b><div className="note">What they need to reach the future state, and how fully we deliver each.</div></div>
-      {caps.map((c, i) => (
-        <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 170px 32px", gap: 10 }}>
-          <input aria-label="Capability" value={c.capability} onChange={(e) => setCaps(caps.map((x, j) => (j === i ? { ...x, capability: e.target.value } : x)))} />
-          <select aria-label="Coverage" value={c.coverage} onChange={(e) => setCaps(caps.map((x, j) => (j === i ? { ...x, coverage: e.target.value as Capability["coverage"] } : x)))}>
-            <option value="full">We fully meet it</option><option value="partial">Partly</option><option value="none">We don't</option><option value="unknown">Not sure yet</option>
-          </select>
-          <button className="btn" style={{ padding: 6 }} aria-label="Remove capability" onClick={() => setCaps(caps.filter((_, j) => j !== i))}>×</button>
-        </div>
-      ))}
-      <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setCaps([...caps, { capability: "", coverage: "unknown", source_ref: null }])}>+ Add capability</button>
-    </Section>
-  );
-}
-
-function ValueStep({ p, save }: { p: AccountPlan; save: Save }) {
-  const pl = p.plan!;
-  const [items, setItems, dirty1] = useDraft<ValueItem[]>(p.valueItems.map(({ id: _id, ...v }) => v));
-  const [ttv, setTtv, dirty2] = useDraft({ days: pl.ttv_days ? String(pl.ttv_days) : "", milestone: pl.ttv_milestone ?? "", confirmed: pl.ttv_buyer_confirmed });
-  const m = useMutation({
-    mutationFn: async () => {
-      await save("", "PATCH", { ttvDays: ttv.days ? Number(ttv.days) : null, ttvMilestone: ttv.milestone || null, ttvBuyerConfirmed: ttv.confirmed });
-      return save("/value-items", "PUT", items.map((v) => ({ kind: v.kind, label: v.label, amount: v.amount, calculation: v.calculation, sourceRef: v.source_ref, buyerConfirmed: v.buyer_confirmed })));
-    },
-  });
-  const revenue = pl.annual_revenue ? Number(pl.annual_revenue) : null;
-  const annual = items.filter((i) => i.kind === "annual").reduce((s, i) => s + i.amount, 0);
-  const list = (kind: ValueItem["kind"]) => items.map((v, i) => ({ v, i })).filter(({ v }) => v.kind === kind).map(({ v, i }) => (
-    <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 130px minmax(0,1fr) 150px 32px", gap: 10, alignItems: "center" }}>
-      <input aria-label="Value line" value={v.label} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="e.g. Dispatcher time saved" />
-      <input aria-label="Amount per year" inputMode="numeric" value={v.amount ? v.amount.toLocaleString("en-US") : ""} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, amount: Number(e.target.value.replace(/[^0-9.]/g, "")) || 0 } : x)))} placeholder="$ / year" />
-      <input aria-label="How it's calculated" value={v.calculation ?? ""} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, calculation: e.target.value } : x)))} placeholder="e.g. 40 hrs × 52 wks × $55" />
-      <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={v.buyer_confirmed} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, buyer_confirmed: e.target.checked } : x)))} />Buyer confirmed</label>
-      <button className="btn" style={{ padding: 6 }} aria-label="Remove line" onClick={() => setItems(items.filter((_, j) => j !== i))}>×</button>
+      {settings.error && <div className="error" role="alert">{(settings.error as Error).message}</div>}
+      {act.error && <div className="error" role="alert">{(act.error as Error).message}</div>}
+      {(reading || failed.length > 0) && <section className="card no-print"><RunList run={run} only={EVERYTHING} />
+        {reading ? <p className="note">This takes a few minutes. The page fills in as it goes. You can use other screens, but keep this tab open.</p>
+          : g.canEdit && <button className="btn" onClick={() => void fill(failed.some((p) => RESEARCH.includes(p)) ? [...failed.filter((p) => RESEARCH.includes(p)), "draft", "learn", "fit", "bets"] : failed.filter((p) => p !== "approach").length ? failed.filter((p) => p !== "approach") : ["bets"])}>Try again</button>}</section>}
+      {g.parkedAt && <section className="card aplan-parked no-print"><span>You parked this one on {shortDate(g.parkedAt)}. It comes back if something changes there.</span>{g.canEdit && <button className="btn" onClick={() => void doAct({ path: "", method: "PATCH", body: { parked: false } })}>Bring it back now</button>}</section>}
+      <GoalCard g={g} plays={plays} act={doAct} onPick={select} />
+      <Plays g={g} plays={plays} on={bet?.id ?? null} pick={select} act={doAct} reading={reading} />
+      {bet && <Play key={bet.id} g={g} h={home.data ?? null} bet={bet} act={doAct} refresh={refresh} planning={busy(run, "approach")} />}
+      <BuiltOn g={g} plays={plays} refresh={refresh} fill={fill} reading={reading} />
+      <section className="codocs no-print" aria-label="More about this plan"><span>More</span><Link to={`/accounts/${id}/details`}>Everything behind this plan</Link><Link to={`/accounts/${id}/mutual-plan`}>Shared dates</Link>
+        {g.canEdit && !g.parkedAt && <button onClick={() => void doAct({ path: "", method: "PATCH", body: { parked: true } })}>Park this account</button>}</section>
     </div>
-  ));
-  const add = (kind: ValueItem["kind"]) => setItems([...items, { kind, label: "", amount: 0, calculation: null, source_ref: null, buyer_confirmed: false }]);
-  return (
-    <Section title="Value" hint="Value to the client, built with value engineering; time to value; and ongoing value. Unconfirmed lines count at a quarter weight." onSave={() => m.mutate()} dirty={dirty1 || dirty2} saving={m.isPending} error={m.error}>
-      <div><b style={{ fontSize: 14 }}>Value model (per year)</b><div className="note">Show the arithmetic. Total: <b>{money(annual)}</b>{revenue ? ` · ${((annual / revenue) * 100).toFixed(2)}% of their revenue` : ""}</div></div>
-      {list("annual")}
-      <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => add("annual")}>+ Add value line</button>
-      {revenue && annual > revenue * 0.02 && <div className="error">{money(annual)} a year is over 2% of their revenue. Check it, or attach the buyer's source.</div>}
-      <div><b style={{ fontSize: 14 }}>Time to value</b><div className="note">When do they see the first measurable result?</div></div>
-      <div style={{ display: "grid", gridTemplateColumns: "130px minmax(0,1fr) 150px", gap: 10, alignItems: "center" }}>
-        <input aria-label="Days to first value" inputMode="numeric" value={ttv.days} onChange={(e) => setTtv({ ...ttv, days: e.target.value.replace(/[^0-9]/g, "") })} placeholder="Days" />
-        <input aria-label="First value milestone" value={ttv.milestone} onChange={(e) => setTtv({ ...ttv, milestone: e.target.value })} placeholder="e.g. 2 depots live and routing automatically" />
-        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={ttv.confirmed} onChange={(e) => setTtv({ ...ttv, confirmed: e.target.checked })} />Buyer confirmed</label>
-      </div>
-      <div><b style={{ fontSize: 14 }}>Ongoing value</b><div className="note">Benefits that keep coming after go-live, and where they could expand.</div></div>
-      {list("ongoing")}
-      <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => add("ongoing")}>+ Add ongoing value</button>
-    </Section>
   );
 }
 
-function StepsStep({ p, save }: { p: AccountPlan; save: Save }) {
-  const [rows, set, dirty] = useDraft<PlanStep[]>(p.steps.map(({ id: _id, ...s }) => ({ ...s, due_date: s.due_date?.slice(0, 10) ?? null })));
-  const m = useMutation({ mutationFn: () => save("/steps", "PUT", rows.map((s) => ({ text: s.text, ownerName: s.owner_name, dueDate: s.due_date || null, committed: s.committed }))) });
-  const upd = (i: number, patch: Partial<PlanStep>) => set(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+/** From what they pay today to the goal, one play at a time. */
+function GoalCard({ g, plays, act, onPick }: { g: Guide; plays: GuideBet[]; act: Act; onPick: (id: string) => void }) {
+  const { goal } = g, [editing, setEditing] = useState(false), [text, setText] = useState(""), value = typed(text);
+  const top = Math.max(goal.total, goal.target, 1), deals = plays.filter((p) => p.deal).length, h = (n: number) => `${Math.max(n > 0 ? 3 : 0, (n / top) * 150)}px`;
+  const title = goal.target > 0 ? (goal.now > 0 ? (goal.target > goal.now ? `Grow from ${moneyK(goal.now)} to ${moneyK(goal.target)}` : `They pay ${moneyK(goal.now)} a year today`) : `Win ${moneyK(goal.target)} here`) : g.motion === "expand" ? `Grow ${g.account.name}` : `Win ${g.account.name}`;
+  const sub = [plays.length ? `${plays.length} play${plays.length === 1 ? "" : "s"}${deals ? `, ${deals === plays.length ? (deals === 1 ? "already a deal" : "all already deals") : `${deals} already ${deals === 1 ? "a deal" : "deals"}`}` : ", none is a deal yet"}.` : g.ideas[0]?.amount ? `No plays yet. The biggest open spot is ${g.ideas[0].product}, ${g.ideas[0].unit}, worth about ${moneyK(g.ideas[0].amount)}.` : "No plays yet.",
+    goal.short > 0 ? `They add up to ${moneyK(goal.total)}, so you\u2019re ${moneyK(goal.short)} short.` : "", goal.unsized ? `${goal.unsized} ${goal.unsized === 1 ? "has" : "have"} no size yet.` : ""].filter(Boolean).join(" ");
   return (
-    <Section title="Plan of attack" hint="Concrete steps with owners and dates. Commit to at least three." onSave={() => m.mutate()} dirty={dirty} saving={m.isPending} error={m.error}>
-      {rows.map((s, i) => (
-        <div key={i} style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) 160px 150px 32px", gap: 10, alignItems: "center" }}>
-          <input type="checkbox" aria-label="Committed" checked={s.committed} onChange={(e) => upd(i, { committed: e.target.checked })} style={{ width: 18, height: 18 }} />
-          <input aria-label="Step" value={s.text} onChange={(e) => upd(i, { text: e.target.value })} />
-          <input aria-label="Owner" value={s.owner_name ?? ""} onChange={(e) => upd(i, { owner_name: e.target.value })} placeholder="Owner" />
-          <input aria-label="Due date" type="date" value={s.due_date ?? ""} onChange={(e) => upd(i, { due_date: e.target.value })} />
-          <button className="btn" style={{ padding: 6 }} aria-label="Remove step" onClick={() => set(rows.filter((_, j) => j !== i))}>×</button>
+    <section className="agoal" aria-label="The goal">
+      <div className="say">
+        <div className="sub">The goal for the next 12 months</div>
+        <h1>{title}</h1><p>{sub}</p>
+        {g.canEdit && (editing ? <form className="no-print" onSubmit={(e: FormEvent) => { e.preventDefault(); void act({ path: "", method: "PATCH", body: { goal: text.trim() ? value : null } }).then(() => setEditing(false)); }}>
+          <input autoFocus aria-label="The goal, a year" value={text} onChange={(e) => setText(e.target.value)} placeholder="$500K a year" /><button className="btn light" disabled={!!text.trim() && value === null}>Save</button>{goal.set && <button type="button" className="btn dark" onClick={() => void act({ path: "", method: "PATCH", body: { goal: null } }).then(() => setEditing(false))}>Use what the plays add up to</button>}<button type="button" className="btn dark" onClick={() => setEditing(false)}>Cancel</button></form>
+          : <button className="btn dark no-print" onClick={() => { setText(goal.set ? `$${goal.target.toLocaleString("en-US")}` : ""); setEditing(true); }}>{goal.set ? "Change the goal" : "Set a goal"}</button>)}
+      </div>
+      {goal.steps.length > 0 && <ol className="stairs" style={{ ["--n" as string]: goal.steps.length + (goal.now > 0 ? 1 : 0) + (goal.short > 0 ? 1 : 0) }}>
+        {goal.now > 0 && <li><b>{moneyK(goal.now)}</b><i className="was" style={{ height: h(goal.now) }} /><span>Today</span></li>}
+        {goal.steps.map((s) => <li key={s.id ?? "rest"}><b>{moneyK(s.total)}</b><i className="add" style={{ height: h(s.add) }} />{s.total - s.add > 0 && <i className="was" style={{ height: h(s.total - s.add) }} />}{s.id ? <button onClick={() => onPick(s.id!)}>+{moneyK(s.add)} {s.title}</button> : <span>+{moneyK(s.add)} {s.title}</span>}</li>)}
+        {goal.short > 0 && <li><b>{moneyK(goal.target)}</b><i className="gap" style={{ height: h(goal.short) }} /><i className="was" style={{ height: h(goal.total) }} /><span>{moneyK(goal.short)} still to find</span></li>}
+      </ol>}
+    </section>
+  );
+}
+
+const standing = (b: GuideBet) => b.deal ? `In a deal, ${b.pencilled ? "no close date" : new Date(`${b.date}T23:59:59`) < new Date() ? `but the ${day(b.date)} date has passed` : `closes ${day(b.date)}`}` : `${b.stage === "hunch" && b.byHand ? "Your hunch" : STAGE[b.stage]}. ${b.touches.length ? "Started" : "Not started"}`;
+/** The plays in order, over the next four quarters. */
+function Plays({ g, plays, on, pick, act, reading }: { g: Guide; plays: GuideBet[]; on: string | null; pick: (id: string) => void; act: Act; reading: boolean }) {
+  const [adding, setAdding] = useState(false);
+  const add = async (i: Guide["ideas"][number]) => { const n = await act({ path: "/bets", method: "POST", body: { unit: i.unit, productId: i.productId, product: i.product, statement: (i.why ?? `${i.product} could help ${i.unit}.`).slice(0, 600) } }); const b = n.bets.find((x) => x.unit === i.unit && x.place?.product === i.product); if (b) pick(b.id); };
+  return (
+    <section className="card aplays" aria-label="The plays, in order">
+      <div className="hd"><h2>The plays, in order</h2>{g.quarters.map((x) => <span key={x.start}>{x.label}</span>)}</div>
+      {plays.length === 0 && <p className="note">{reading ? "Plays show up here as soon as the research points to one." : g.claude ? "Nothing yet. Research them and Selverity suggests where to start, or write your own." : "Claude is turned off on this server. Write your own play to get going."}</p>}
+      {plays.map((b) => { const at = quarterFor(b.date, g.quarters); return (
+        <button key={b.id} className={`play${b.id === on ? " on" : ""}`} aria-pressed={b.id === on} onClick={() => pick(b.id)}>
+          <span className="nm"><b>{b.title}</b><span>{standing(b)}</span></span>
+          <span className={`lay ${b.deal ? "deal" : "hunch"}${b.pencilled ? " pencil" : ""}`} style={{ gridColumn: (at ?? 3) + 2 }}>{b.amount ? moneyK(b.amount) : "No size"}{at === null && ", later"}<em>{day(b.date)}</em></span>
+        </button>); })}
+      {g.ideas.map((i) => <div key={`${i.unit}|${i.product}`} className="play idea no-print"><span className="nm"><b>{i.product}, {i.unit}</b><span>Open on the account. Not in the goal yet</span></span><span className="lay later" style={{ gridColumn: 5 }}>{i.amount ? moneyK(i.amount) : "No size"}</span>{g.canEdit && <button className="btn" onClick={() => void add(i)} aria-label={`Make ${i.product}, ${i.unit} a play`}>Make it a play</button>}</div>)}
+      {g.canEdit && (adding ? <NewPlay g={g} act={act} close={(id) => { setAdding(false); if (id) pick(id); }} /> : <button className="btn link no-print" onClick={() => setAdding(true)}>Write my own play</button>)}
+    </section>
+  );
+}
+
+function NewPlay({ g, act, close }: { g: Guide; act: Act; close: (id?: string) => void }) {
+  const [unit, setUnit] = useState(""), [statement, setStatement] = useState(""), [productId, setProduct] = useState("");
+  const m = useMutation({ mutationFn: () => act({ path: "/bets", method: "POST", body: { unit, statement, productId: productId || null } }), onSuccess: (n) => close(n.bets.find((b) => !g.bets.some((o) => o.id === b.id))?.id) });
+  return (
+    <form className="amap-edit" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+      <label className="field">Which team<input autoFocus value={unit} maxLength={80} onChange={(e) => setUnit(e.target.value)} placeholder="Data governance" /></label>
+      {g.profile && <label className="field">What you&rsquo;d sell them<select value={productId} onChange={(e) => setProduct(e.target.value)}><option value="">Not sure yet</option>{g.profile.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+      <label className="field wide">What do you think is going on there?<textarea rows={2} value={statement} maxLength={600} onChange={(e) => setStatement(e.target.value)} /></label>
+      {m.error && <div className="error" role="alert">{(m.error as Error).message}</div>}
+      <div className="g-btns"><button className="btn primary" disabled={!unit.trim() || !statement.trim() || m.isPending}>Add this play</button><button type="button" className="btn" onClick={() => close()}>Cancel</button></div>
+    </form>
+  );
+}
+
+type Panel = { email: "first" | "share" | "second" | "intro" | "after_reply"; to: string | null } | "know" | "replied" | "confirm" | "deal" | "link" | "edit" | null;
+/** One play, with everything on it in view: the evidence, the people, the dates and the risks. */
+function Play({ g, h, bet, act, refresh, planning }: { g: Guide; h: CompanyHome | null; bet: GuideBet; act: Act; refresh: () => Promise<unknown>; planning: boolean }) {
+  const [panel, setPanel] = useState<Panel>(null), [adding, setAdding] = useState(false), box = useRef<HTMLDivElement>(null), change = usePromiseChange(), id = g.account.id;
+  const open = (p: Panel) => { setPanel(p); setTimeout(() => box.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); };
+  // What's left to do leads: the last thing done, then the next four.
+  const [all, setAll] = useState(false), done = bet.moves.filter((m) => m.done), shown = all ? bet.moves : [...done.slice(-1), ...bet.moves.filter((m) => !m.done).slice(0, 4)];
+  const hunch = bet.stage === "hunch", o = bet.outreach, warm = bet.touches.filter((t) => t.kind === "warm"), last = bet.touches[bet.touches.length - 1];
+  const kind = !hunch ? "after_reply" as const : o.step === "share" ? "share" as const : o.step === "second" ? "second" as const : "first" as const;
+  const stuck = hunch && (o.step === "change" || o.step === "stop"), waiting = hunch && o.step !== "first" && !o.due;
+  const people = [...bet.approach.people, ...(bet.person && !bet.approach.people.some((p) => p.name === bet.person) ? [{ name: bet.person, title: g.people.find((p) => p.name === bet.person)?.title ?? null, why: "", contacted: true, email: null, url: null }] : [])].slice(0, 4);
+  const write = <button className={`btn${bet.deal || waiting || stuck ? "" : " light"}`} onClick={() => open({ email: kind, to: bet.person ?? people[0]?.name ?? null })}>{!hunch ? "Write the follow-up" : waiting ? "Write the next one early" : kind === "share" ? "Send something useful" : kind === "second" ? "Write to a second person" : "Write the first email"}</button>;
+  const risks: ReactNode[] = [
+    ...(bet.contradicted ? [<li key="c">They took back something they&rsquo;d confirmed. Ask what changed.</li>] : []),
+    ...(last?.outcome === "no" ? [<li key="n">{last.person} said no. Try someone else there.</li>] : []),
+    ...(stuck ? [<li key="s">{o.sent} emails and no reply. {bet.approach.followUps.change ?? "Try another team, or let this one rest."}</li>] : []),
+    ...bet.against.map((r) => <li key={r.text}>{r.text} <Source b={r} /></li>),
+  ];
+  return (
+    <section className="card aplay" aria-label={bet.title}>
+      <div className="hd">
+        <div><div className="note">{standing(bet)}</div><h2>{bet.title}{bet.amount ? `, ${moneyK(bet.amount)}` : ""}</h2>{bet.saved && <p>{bet.statement}</p>}</div>
+        <div className="g-btns no-print">
+          {bet.deal && <Link className="btn light" to={`/deals/${bet.deal.id}`}>Open the deal</Link>}
+          {g.canEdit && <>{write}
+            {!bet.deal && (h?.canStart ? <button className="btn" onClick={() => open("deal")}>Start a deal from this</button> : <button className="btn" onClick={() => open("link")}>Tie it to a deal</button>)}</>}
         </div>
-      ))}
-      <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => set([...rows, { text: "", owner_name: null, due_date: null, committed: false }])}>+ Add step</button>
-    </Section>
+      </div>
+      <div className="four">
+        <div><h3>Why we think so</h3>
+          <ul>{bet.said.map((s, i) => <li key={`s${i}`}>{s.confirmed ? <>&ldquo;{s.text}&rdquo;</> : s.text}<span className="src">{s.who ?? "The buyer"}, {shortDate(s.at)}. {s.confirmed ? <b className="yes">Confirmed</b> : <b className="no">Your note, to confirm</b>}</span></li>)}
+            {bet.whyNow && <li><b>Why now:</b> {bet.whyNow.text} <Source b={bet.whyNow} /></li>}{bet.reasons.map((r) => <li key={r.text}>{r.text} <Source b={r} /></li>)}
+            {!bet.said.length && !bet.whyNow && !bet.reasons.length && <li className="note">{bet.deal ? "Nothing a buyer said is on record yet." : "Only a hunch so far. Nothing public backs it."}</li>}</ul></div>
+        <div><h3>Who to win</h3>
+          <ul>{people.map((p) => <li key={p.name}><b>{p.name}</b>{p.title ? `, ${p.title}` : ""}<span className="src">{p.why || (p.contacted ? "You\u2019ve talked" : "Not spoken to yet")}{!p.contacted && <> <a className="no-print" href={p.url ?? linkedIn(`${p.name} ${g.account.name}`)} target="_blank" rel="noreferrer">{p.url ? "Where we found them" : "Check LinkedIn"}</a></>}</span></li>)}
+            {warm.map((t) => <li key={t.id}><b>{t.person}</b> can introduce you<span className="src">{t.note} {g.canEdit && <button className="linkbtn no-print" onClick={() => open({ email: "intro", to: t.person })}>Ask for the introduction</button>}</span></li>)}
+            {!people.length && <li>No name yet.<span className="src">{bet.titles.length ? <>Look for {bet.titles.slice(0, 2).map((t, i) => <span key={t}>{i > 0 && " or "}<a href={linkedIn(`${t} ${g.account.name}`)} target="_blank" rel="noreferrer">{t}</a></span>)}</> : <a href={linkedIn(`${bet.unit} ${g.account.name}`)} target="_blank" rel="noreferrer">Look for who runs {bet.unit}</a>}</span></li>}</ul></div>
+        <div><h3>What we do, and when</h3>
+          <ol className="moves">{shown.map((m, i) => <li key={m.id ?? i} className={m.done ? "done" : undefined}><time dateTime={m.due ?? undefined}>{m.due ? day(m.due) : "No date"}</time><div>{m.text}{m.who && <span className="src">{m.who}{m.from === "shared" ? (m.agreed ? ". They agreed the date" : ". Date not agreed yet") : ""}</span>}
+            {m.done ? <span className="src yes">Done</span> : m.id && m.canChange && <button className="linkbtn no-print" disabled={change.isPending} onClick={() => change.mutate({ id: m.id!, kept: true }, { onSuccess: () => void refresh() })}>Mark it done</button>}</div></li>)}</ol>
+          {(g.canEdit && !adding || bet.moves.length > shown.length || all) && <div className="more no-print">{g.canEdit && !adding && <button className="linkbtn" onClick={() => setAdding(true)}>Add a dated move</button>}{(all || bet.moves.length > shown.length) && <button className="linkbtn" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${bet.moves.length}`}</button>}</div>}</div>
+        <div><h3 className="warn">What could stop it</h3>
+          <ul>{risks}{!risks.length && <li className="note">Nothing found yet. That may only mean it isn&rsquo;t public.</li>}</ul></div>
+      </div>
+      {adding && <div className="no-print"><PromiseForm fixed={bet.saved ? { betId: bet.id, dealId: bet.deal?.id ?? null } : { dealId: bet.deal?.id ?? null }} label={"What you\u2019ll do"} placeholder="Ask Marcus who runs their routes" button="Add it" onAdded={() => { setAdding(false); void refresh(); }} /></div>}
+      {(hunch ? !bet.deal && !stuck : !!bet.next) && <div className="ask">
+        <span className="note">{hunch ? "Open with" : `Ask next${bet.person ? `, ${first(bet.person)} first` : ""}`}</span><p>&ldquo;{hunch ? bet.approach.opener : bet.next!.ask}&rdquo;</p>
+        <span className="note">{hunch ? bet.approach.whyOpener : bet.next!.why}{hunch && bet.approach.avoid[0] ? ` ${bet.approach.avoid[0]}` : ""}</span>
+      </div>}
+      {bet.changed && <div className="ask"><span className="note">What their reply changes</span><p>{bet.changed.headline}</p>{bet.changed.changes.map((c) => <span key={c} className="note">{c}</span>)}</div>}
+      {g.canEdit && <div className="acts no-print">
+        <button className="btn" onClick={() => open("replied")}>{hunch ? "Someone replied" : "They told me something new"}</button>
+        {hunch ? <button className="btn" onClick={() => open("know")}>I know someone there</button> : <button className="btn" onClick={() => open("confirm")}>Ask them to confirm what I heard</button>}
+        {hunch && !bet.deal && g.claude && <button className="btn" disabled={planning} onClick={() => void runBuild(id, ["approach"], refresh, bet.id)}>{planning ? "Planning the way in\u2026" : bet.approach.tailored ? "Plan the way in again" : "Plan the way in"}</button>}
+        {!bet.deal && <button className="btn" onClick={() => open("edit")}>Change size or date</button>}
+        {bet.saved && !bet.deal && <button className="linkbtn" onClick={() => void act({ path: `/bets/${bet.id}`, method: "PATCH", body: { dropped: true } })}>Drop this play</button>}
+      </div>}
+      <div ref={box} className="panel guide no-print">
+        {panel === "know" && <KnowSomeone bet={bet} act={act} close={(who) => setPanel(who ? { email: "intro", to: who } : null)} />}
+        {panel === "replied" && <SomeoneReplied g={g} bet={bet} act={act} close={() => setPanel(null)} />}
+        {panel && typeof panel === "object" && <EmailDraft key={panel.email + panel.to} g={g} bet={bet} kind={panel.email} to={panel.to} act={act} close={() => setPanel(null)} />}
+        {panel === "confirm" && (bet.deal ? bet.deal.mine ? <BuyerConfirmCard dealId={bet.deal.id} only startWith={{ name: bet.person ?? "" }} onAnswered={() => void refresh()} onCancel={() => setPanel(null)} />
+          : <section className="g-card g-row"><p>Only the owner of {bet.deal.name} can send this to the buyer.</p><button className="btn" onClick={() => setPanel(null)}>Close</button></section> : <LinkDeal g={g} bet={bet} act={act} close={() => setPanel(null)} />)}
+        {panel === "link" && <LinkDeal g={g} bet={bet} act={act} close={() => setPanel(null)} />}
+        {panel === "edit" && <SizeAndDate bet={bet} act={act} close={() => setPanel(null)} />}
+        {panel === "deal" && h && <StartDeal h={h} close={() => setPanel(null)} from={{ title: bet.title.slice(0, 200), amount: bet.amount, date: bet.date, betId: bet.id, square: bet.place }} />}
+        {panel === "deal" && g.openDeals.length > 0 && <LinkDeal g={g} bet={bet} act={act} close={() => setPanel(null)} />}
+      </div>
+      {(bet.touches.length > 0 || !hunch) && <details className="no-print"><summary>What&rsquo;s happened, and what&rsquo;s left to agree</summary>
+        <div className="hist">
+          <ul>{[...bet.touches].reverse().map((t) => <li key={t.id}>{shortDate(t.at)}. {t.kind === "sent" ? `You wrote to ${t.person ?? "them"}` : t.kind === "warm" ? `${t.person} can introduce you` : t.outcome === "referred" ? `${t.person} pointed you to ${t.referredTo}` : t.outcome === "no" ? `${t.person} said no` : `${t.person} talked with you`}{t.kind !== "warm" && t.note ? `: ${t.note}` : ""} {g.canEdit && t.canUndo && <button className="linkbtn" onClick={() => void act({ path: `/touches/${t.id}`, method: "DELETE" })}>Undo</button>}</li>)}{!bet.touches.length && <li className="note">Nothing recorded here yet.</li>}</ul>
+          {!hunch && <ol>{bet.ahead.map((s) => <li key={s.key}><Icon name={s.state === "done" ? "check" : "dash"} size={16} /> {s.title}<span className="src">{s.state === "done" ? "Confirmed by the buyer" : s.state === "now" ? "Work on this one now" : s.unlocks}</span></li>)}</ol>}
+        </div></details>}
+    </section>
+  );
+}
+
+function SizeAndDate({ bet, act, close }: { bet: GuideBet; act: Act; close: () => void }) {
+  const [amount, setAmount] = useState(bet.amount ? `$${bet.amount.toLocaleString("en-US")}` : ""), [date, setDate] = useState(bet.date), [statement, setStatement] = useState(bet.statement), value = typed(amount);
+  const m = useMutation({ mutationFn: () => act({ path: `/bets/${bet.id}`, method: "PATCH", body: { amount: amount.trim() ? value : null, ...(date !== bet.date ? { date: date || null } : {}), ...(statement.trim() && statement !== bet.statement ? { statement: statement.trim() } : {}) } }), onSuccess: close });
+  return (
+    <form className="amap-edit" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+      <label className="field">How much a year<input autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$120K" /></label>
+      <label className="field">When it should land<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <label className="field wide">What you think is going on<textarea rows={2} maxLength={600} value={statement} onChange={(e) => setStatement(e.target.value)} /></label>
+      {m.error && <div className="error" role="alert">{(m.error as Error).message}</div>}
+      <div className="g-btns"><button className="btn primary" disabled={(!!amount.trim() && value === null) || m.isPending}>Save</button><button type="button" className="btn" onClick={close}>Cancel</button></div>
+    </form>
+  );
+}
+
+/** Only a deal can hold what a buyer confirmed, so a play has to be tied to one before the buyer is asked. */
+function LinkDeal({ g, bet, act, close }: { g: Guide; bet: GuideBet; act: Act; close: () => void }) {
+  return (
+    <section className="g-card">
+      <div><h2>{g.openDeals.length ? "Is it one of these deals?" : "Which deal is this?"}</h2>
+        <p>{g.openDeals.length ? "Tie the play to its deal, and what you heard goes there to be confirmed." : "The buyer confirms things on a deal, and there isn\u2019t an open one here yet. Create it in your CRM, and it shows up here after the next sync. Your notes are safe until then."}</p></div>
+      <div className="g-btns">{g.openDeals.map((d) => <button key={d.id} className="btn" onClick={() => void act({ path: `/bets/${bet.id}`, method: "PATCH", body: { dealId: d.id } }).then(close)}>{d.name}</button>)}<button className="btn" onClick={close}>Close</button></div>
+    </section>
+  );
+}
+
+/** Every fact the plan rests on, and what nobody knows yet. */
+function BuiltOn({ g, plays, refresh, fill, reading }: { g: Guide; plays: GuideBet[]; refresh: () => Promise<unknown>; fill: (p: Phase[]) => Promise<void>; reading: boolean }) {
+  const [adding, setAdding] = useState(false), [notes, setNotes] = useState(g.pasted), [all, setAll] = useState(false);
+  useEffect(() => setNotes(g.pasted), [g.pasted]);
+  const found = g.learned?.found ?? [], read = [g.research.company, g.research.signals, g.research.people].filter((r) => !!r), pages = read.reduce((a, r) => a + r.sources, 0);
+  const gaps = [...(g.learned?.missing ?? []), ...plays.filter((p) => !p.deal && !p.approach.people.length && !p.person).map((p) => `Who runs ${p.unit}`), ...plays.filter((p) => !p.amount).map((p) => `What ${p.title} is worth`)];
+  const save = useMutation({ mutationFn: async () => { await api(`/accounts/${g.account.id}/build/notes`, { method: "PUT", body: JSON.stringify({ notes }) }); await refresh(); }, onSuccess: () => { setAdding(false); if (g.claude) void fill(["learn", "fit", "bets"]); } });
+  return (
+    <section className="card abuilt" aria-label="What the plan is built on">
+      <div className="card-head"><h2>What the plan is built on</h2><span className="note">{read[0] ? `Read ${shortDate(read[0].at)}${pages ? `, ${pages} page${pages === 1 ? "" : "s"}` : ""}` : found.length ? "From what Selverity already had" : "No research yet"}</span></div>
+      {found.length ? <><ul className="facts">{(all ? found : found.slice(0, 8)).map((f) => { const m = !f.quote && /^([^:]{2,30}): (.+)$/.exec(f.text); return <li key={f.text}>{m ? <><b>{m[2]}</b><span className="src">{m[1]}</span></> : <b>{f.text}</b>} <Source b={f} /></li>; })}</ul>{found.length > 8 && <button className="btn link no-print" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${found.length - 8} more`}</button>}</> : <p className="note">{reading ? "Facts show up here with their sources as they\u2019re found." : "Nothing yet. Research them, or add what you know."}</p>}
+      {gaps.length > 0 && <div className="gaps"><b>Still to find out</b>{gaps.slice(0, 8).map((x) => <span key={x}>{x}</span>)}</div>}
+      {g.canEdit && (adding ? <form className="know no-print" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <label htmlFor="know">What do you know that we don&rsquo;t?</label>
+        <textarea id="know" autoFocus rows={4} maxLength={30000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Someone you know there, a past deal, something you saw on LinkedIn" />
+        <p className="note">Selverity can&rsquo;t open LinkedIn, so paste what matters from <a href={linkedIn(g.account.name)} target="_blank" rel="noreferrer">their people</a> or your Sales Navigator list.</p>
+        {save.error && <div className="error" role="alert">{(save.error as Error).message}</div>}
+        <div className="g-btns"><button className="btn primary" disabled={save.isPending || reading || notes.trim() === g.pasted}>{save.isPending ? "Saving\u2026" : "Add it to the plan"}</button><button type="button" className="btn" onClick={() => { setNotes(g.pasted); setAdding(false); }}>Cancel</button></div>
+      </form> : <button className="btn no-print" onClick={() => setAdding(true)}>{g.pasted ? "Change what I know" : "Add what I know"}</button>)}
+    </section>
   );
 }

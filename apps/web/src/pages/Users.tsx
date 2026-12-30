@@ -14,6 +14,10 @@ export function Users({ me }: { me: Me }) {
     mutationFn: (u: AdminUser) => api(`/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ active: !u.active }) }),
     onSuccess: refresh,
   });
+  const access = useMutation({
+    mutationFn: (u: AdminUser) => api(`/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ vibeAccess: !u.vibe_access }) }),
+    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["me"] }); },
+  });
   const [form, setForm] = useState({ name: "", email: "", role: "rep" as Role, managerId: "" });
   const add = useMutation({
     mutationFn: () => api("/admin/users", { method: "POST", body: JSON.stringify({ ...form, managerId: form.managerId || null }) }),
@@ -27,14 +31,17 @@ export function Users({ me }: { me: Me }) {
     <>
       <div><div className="crumb">Admin</div><h1>Users</h1></div>
       <div className="note">With single sign-on connected, new hires, role changes and leavers sync here automatically.</div>
+      <div className="note">Vibe access lets someone change the buyer journey, sales stages and custom fields for the whole company. No role includes it.</div>
+      {access.error && <div className="error" role="alert">{(access.error as Error).message}</div>}
       <section className="card" style={{ padding: 8, overflowX: "auto" }}>
-        <table style={{ minWidth: 640 }}>
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Manager</th><th>Status</th><th></th></tr></thead>
+        <table style={{ minWidth: 760 }}>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Manager</th><th>Status</th><th>Vibe access</th><th></th></tr></thead>
           <tbody>{users.data?.map((u) => (
             <tr key={u.id}>
               <td><span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Avatar name={u.name} /><b>{u.name}</b></span></td><td>{u.email}</td><td>{ROLE_LABEL[u.role as Role] ?? u.role}</td>
               <td>{u.manager_id ? byId.get(u.manager_id) : "—"}</td>
               <td><Pill kind={u.active ? "verified" : "missing"}>{u.active ? "Active" : "Deactivated"}</Pill></td>
+              <td><label className="vaccess"><input type="checkbox" checked={u.vibe_access} disabled={access.isPending || (!u.active && !u.vibe_access)} onChange={() => access.mutate(u)} aria-label={`Vibe access for ${u.name}`} />{u.vibe_access ? "Yes" : "No"}</label></td>
               <td>{u.id !== me.id && <button className="btn" style={{ padding: "6px 10px", fontSize: 13 }} onClick={() => toggle.mutate(u)}>{u.active ? "Deactivate" : "Reactivate"}</button>}</td>
             </tr>
           ))}</tbody>

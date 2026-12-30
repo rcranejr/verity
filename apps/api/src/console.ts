@@ -9,7 +9,7 @@ import {
 import { createAccessGate } from "./app.js";
 
 /**
- * Verity Console API: for Verity's own staff only, never for customers.
+ * Selverity Console API: for Selverity's own staff only, never for customers.
  * It reads across every customer, so it uses the admin database connection, and every request must carry a
  * staff token (its own audience and secret, separate from customer sign-in). Every change is written to the
  * permanent staff_audit log.
@@ -51,7 +51,7 @@ export const consoleRoutes: FastifyPluginAsync<ConsoleConfig> = async (app, cfg)
     if (!gate.check(req.ip, req.body?.code)) return reply.code(lockedOut ? 429 : 403).send({ error: lockedOut ? "Too many wrong codes. Try again in 15 minutes." : "Wrong access code" });
     const email = req.body?.email?.trim().toLowerCase();
     const staff = email ? (await cfg.pool.query<Staff>("SELECT id, email, name, role FROM staff WHERE email = $1 AND active", [email])).rows[0] : undefined;
-    if (!staff) return reply.code(401).send({ error: "No active Verity staff account with that email" });
+    if (!staff) return reply.code(401).send({ error: "No active Selverity staff account with that email" });
     await log(staff.id, "signed_in", null);
     const token = await new SignJWT({ role: staff.role }).setProtectedHeader({ alg: "HS256" }).setSubject(staff.id)
       .setAudience(AUDIENCE).setIssuer("verity-console").setIssuedAt().setExpirationTime("8h").sign(key);
@@ -68,7 +68,7 @@ export const consoleRoutes: FastifyPluginAsync<ConsoleConfig> = async (app, cfg)
         if (!staff) throw new Error();
         req.staff = staff;
       } catch {
-        return reply.code(401).send({ error: "Sign in to the Verity Console" });
+        return reply.code(401).send({ error: "Sign in to the Selverity Console" });
       }
     });
     const mayChange = (req: FastifyRequest) => CAN_CHANGE.includes(req.staff.role);

@@ -2,10 +2,22 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, dateLabel, moneyK, type TechItem, type WorkbenchData } from "../api";
+import { AllMoney, type MoneyBar } from "../components/TodayParts";
 import { Skeleton } from "../components/ui";
 
 const KIND: Record<string, string> = { demo: "Demo", security: "Security review", integration: "Integration", poc: "Proof of value", rfp: "RFP", other: "Other" };
 const CAT: Record<string, string> = { commit: "Commit", best_case: "Best case", pipeline: "Pipeline", omit: "Omit", closed: "Closed" };
+
+/** The deals an SE supports, by how far the technical win has come. */
+function techBars(wins: WorkbenchData["wins"], all: WorkbenchData["supported"]): MoneyBar[] {
+  // Deals with nothing on their technical list yet still count in the total, so they get a bar too.
+  const rest = { amount: Math.max(0, all.pipeline - wins.reduce((a, w) => a + w.amount, 0)), count: Math.max(0, all.deals - wins.length) };
+  const at = (w: WorkbenchData["wins"][number]) => (w.atRisk ? "risk" : w.total && w.verified === w.total ? "won" : w.verified ? "part" : "none");
+  return [{ key: "rest", name: "Nothing listed yet", ...rest, of: `${rest.count} deal${rest.count === 1 ? "" : "s"}` }, ...([["none", "Not proven yet"], ["part", "Partly proven"], ["won", "Technical win"], ["risk", "At risk"]] as const).map(([key, name]): MoneyBar => {
+    const list = wins.filter((w) => at(w) === key).sort((a, b) => b.amount - a.amount);
+    return { key, name, risk: key === "risk", amount: list.reduce((a, w) => a + w.amount, 0), count: list.length, of: `${list.length} deal${list.length === 1 ? "" : "s"}`, list: list.map((w) => ({ id: w.dealId, name: w.name, amount: w.amount, to: `/deals/${w.dealId}` })) };
+  })];
+}
 
 /** The solutions engineer's home: requests by dollars at stake, the technical win on each deal, and demo prep. */
 export function SEWorkbench() {
@@ -59,12 +71,9 @@ export function SEWorkbench() {
           {w.ses.map((x) => <button key={x.id} role="tab" aria-selected={w.viewing?.id === x.id} onClick={() => pick(x.id)}>{x.name}</button>)}
         </div>
       )}
-      <div className="page-head"><div>
-        <div className="crumb">{w.viewing ? `${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · ${w.viewing.name}, Solutions engineer${self ? "" : " · you're viewing their workbench"}` : "SE Workbench · whole team"}</div>
-        <h1>{self ? `${greet}, ${first}. ${status}` : w.viewing ? `${first}'s workbench. ${status}` : status}</h1>
-      </div></div>
-      <div className="grid4">
-        <div className="card"><div className="lbl">{!w.viewing ? "Pipeline your SEs support" : self ? "Pipeline you support" : `Pipeline ${first} supports`}</div><div className="big">{moneyK(w.supported.pipeline)}</div><div className="note">across {w.supported.deals} deals and {w.supported.aes} AE{w.supported.aes === 1 ? "" : "s"}</div></div>
+      <AllMoney label="Deals by technical win" eyebrow={`${self ? `${greet}, ${first}. Deals you support` : w.viewing ? `Deals ${first} supports` : "Deals your SEs support"}, by technical win`} title={`${moneyK(w.supported.pipeline)} open across ${w.supported.deals} deal${w.supported.deals === 1 ? "" : "s"}`} bars={techBars(w.wins, w.supported)} />
+      <h2 className="big2">{status}</h2>
+      <div className="grid3">
         <div className="card"><div className="lbl">Technical wins at risk</div><div className="big" style={{ color: w.atRisk.length ? "var(--red)" : "var(--green)" }}>{w.atRisk.length}</div><div className="note">{w.atRisk.map((a) => a.name).join(", ") || "None"}{w.atRisk.length ? `, ${moneyK(w.atRisk.reduce((a, x) => a + x.amount, 0))}` : ""}</div></div>
         <div className="card"><div className="lbl">Time on forecast deals</div><div className="big">{w.focus === null ? "—" : `${w.focus}%`}</div><div className="note">of open requests are on Commit or Best case deals</div></div>
         <div className="card"><div className="lbl">Demo to next stage</div><div className="big">{w.demoToNext ? `${Math.round((w.demoToNext.moved / w.demoToNext.total) * 100)}%` : "—"}</div><div className="note">{w.demoToNext ? `${w.demoToNext.moved} of ${w.demoToNext.total} deals moved on after the demo` : "No finished demos yet"}</div>{w.teamDemoRate !== null && w.ses && w.ses.length > 1 && <div className="note" style={{ fontWeight: 600 }}>team rate {w.teamDemoRate}%</div>}</div>

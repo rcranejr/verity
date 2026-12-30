@@ -108,7 +108,7 @@ export const momentRoutes: FastifyPluginAsync<{ inContext: InContext; notify?: N
       if (!p || (!p.email && !p.slack_webhook && !p.teams_webhook)) return reply.code(400).send({ error: "Turn on email, or add a Slack or Teams address, first" });
       const msg = req.query.what === "digest"
         ? await buildDigest(db, req.ctx.userId, now(), p.time_zone) ?? { title: "Nothing for your digest today", lines: [], link: "/today" }
-        : { title: "Verity is connected", lines: ["Buyer moments and your morning digest will arrive here."], link: "/today" };
+        : { title: "Selverity is connected", lines: ["Buyer moments and your morning digest will arrive here."], link: "/today" };
       const failed = await send(notify, { email: p.email ? p.address : null, slackWebhook: p.slack_webhook, teamsWebhook: p.teams_webhook }, msg);
       return failed.length ? reply.code(502).send({ error: `Couldn't send: ${failed.join(", ")}` }) : { ok: true };
     }),

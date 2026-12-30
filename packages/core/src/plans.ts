@@ -1,5 +1,5 @@
 /**
- * Plans and the product features each one turns on. Verity staff set a customer's plan in the Verity Console
+ * Plans and the product features each one turns on. Selverity staff set a customer's plan in the Selverity Console
  * and can switch single features on or off for one customer. Plan names and contents are placeholders until
  * pricing is decided.
  */

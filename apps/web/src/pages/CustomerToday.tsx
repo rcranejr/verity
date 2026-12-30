@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, moneyK } from "../api";
+import { AllMoney } from "../components/TodayParts";
 import { Skeleton } from "../components/ui";
 
 type Band = "thriving" | "steady" | "watch" | "risk";
@@ -31,37 +32,20 @@ export function CustomerToday() {
   if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message}</div>;
   const d = q.data;
   const r = d.renewals;
-  const seg = (v: number, color: string, label: string) => v > 0 ? <div key={label} title={`${label}: ${moneyK(v)}`} style={{ width: `${(v / Math.max(1, r.arr)) * 100}%`, background: color }} /> : null;
   return (
     <>
+      <AllMoney label="Renewals by where they are" eyebrow={`${greet()}, ${d.me.name.split(" ")[0]}. Renewals ${d.window}, ${moneyK(r.arr)} across ${r.n} customer${r.n === 1 ? "" : "s"}`} title={`${moneyK(d.book.arr)} a year across ${d.book.customers} customers`}
+        bars={([["Signed", r.signed], ["Terms agreed or sent", r.agreed], ["In progress", r.open], ["At risk", r.atRisk]] as const).map(([name, amount]) => ({ key: name, name, amount, count: amount ? 1 : 0, of: "", risk: name === "At risk" }))}>
+        <div className="clash"><strong>Net retention {d.book.nrrEvidence ?? "–"}{d.book.nrrEvidence !== null ? "%" : ""}</strong><span>is what the evidence backs. The CSMs call {d.book.nrrCall ?? "–"}%.</span></div>
+      </AllMoney>
+
       <div className="page-head">
         <div>
-          <div className="crumb">{greet()}, {d.me.name.split(" ")[0]} · every customer</div>
-          <div className="big">{d.headline}</div>
+          <h2 className="big2">{d.headline}</h2>
         </div>
         <div className="seg" role="tablist" aria-label="Renewal window">
           <button role="tab" aria-selected={period === "q"} onClick={() => setPeriod("q")}>Next 90 days</button>
           <button role="tab" aria-selected={period === "next"} onClick={() => setPeriod("next")}>91–180 days</button>
-        </div>
-      </div>
-
-      <div className="hero" style={{ alignItems: "stretch" }}>
-        <div style={{ flex: "2 1 340px", display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="hero-sub">Renewals {d.window} · {moneyK(r.arr)} across {r.n} customer{r.n === 1 ? "" : "s"}</div>
-          <div style={{ display: "flex", height: 14, borderRadius: 7, overflow: "hidden", background: "#1e4976" }}>
-            {seg(r.signed, "#5eead4", "Signed")}{seg(r.agreed, "#7fa1c9", "Signed or terms agreed")}{seg(r.open, "#64748b", "In progress")}{seg(r.atRisk, "#ef4444", "At risk")}
-          </div>
-          <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-            {([["Signed", r.signed, "#5eead4"], ["Terms agreed or sent", r.agreed, "#7fa1c9"], ["In progress", r.open, "#64748b"], ["At risk", r.atRisk, "#ef4444"]] as const).map(([l, v, c]) => (
-              <span key={l} className="hero-sub"><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, background: c, marginRight: 6 }} />{l} <b style={{ color: "#fff" }}>{moneyK(v)}</b></span>
-            ))}
-          </div>
-        </div>
-        <div className="streak" style={{ flex: "1 1 200px" }}>
-          <div className="hero-sub">Net retention</div>
-          <div style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 700 }}>{d.book.nrrEvidence ?? "—"}{d.book.nrrEvidence !== null ? "%" : ""}</div>
-          <div className="hero-sub">what the evidence backs · the CSMs call {d.book.nrrCall ?? "—"}%</div>
-          <div className="hero-sub">{moneyK(d.book.arr)} ARR across {d.book.customers} customers</div>
         </div>
       </div>
 

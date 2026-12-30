@@ -40,11 +40,12 @@ export function classify(input: ClassifyInput, nodes: VNode[]): Classification {
   for (const n of live) {
     let score = 0; const hits: { src: string; text: string }[] = [];
     for (const f of fields) {
-      const words = [...new Set([n.name, ...n.synonyms])].filter((w) => has(f.text, w));
+      const words = [n.name, ...n.synonyms].filter((w, i, all) => all.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i && has(f.text, w));
       if (words.length) { score += f.w * Math.min(2, words.length); hits.push({ src: f.src, text: `mentions \u201C${words.slice(0, 2).join("\u201D, \u201C")}\u201D` }); }
     }
     if (input.naics && n.naics.some((c) => input.naics!.startsWith(c))) { score += 4; hits.push({ src: "NAICS", text: `${input.naics} is in ${n.name}` }); }
-    own.set(n.id, { score, hits });
+    // One passing word in the research ("legal name", "retail price") says nothing about what the company does.
+    own.set(n.id, score === 1 && hits[0]?.src === "Research and plan" ? { score: 0, hits: [] } : { score, hits });
   }
   const parentIds = new Set(live.map((n) => n.parentId).filter(Boolean));
   const total = (n: VNode): number => { let s = own.get(n.id)!.score; let p = n.parentId ? byId.get(n.parentId) : undefined; while (p) { s += own.get(p.id)!.score * 0.5; p = p.parentId ? byId.get(p.parentId) : undefined; } return s; };
@@ -237,7 +238,7 @@ export function triggerFor(traits: { id: string; kind: string; term: string; rul
 
 export interface Benchmarks { source: "yours" | "research"; closed: number; winRate: number | null; cycleMonths: [number, number] | number | null; pilotShare: number | null; note: string }
 
-/** The customer's own numbers once there are 15 closed deals in the vertical; Verity's researched norms until then. */
+/** The customer's own numbers once there are 15 closed deals in the vertical; Selverity's researched norms until then. */
 export function benchmarks(closed: { won: boolean; days: number | null; hadPilot: boolean }[], norms: Norms): Benchmarks {
   if (closed.length >= 15) {
     const days = closed.filter((d) => d.won && d.days !== null).map((d) => d.days!).sort((a, b) => a - b);
@@ -248,5 +249,5 @@ export function benchmarks(closed: { won: boolean; days: number | null; hadPilot
       note: `From your ${closed.length} closed deals in this vertical.` };
   }
   return { source: "research", closed: closed.length, winRate: null, cycleMonths: norms.cycleMonths ?? null, pilotShare: null,
-    note: `${closed.length} closed deal${closed.length === 1 ? "" : "s"} here so far. Verity uses researched norms until there are 15.` };
+    note: `${closed.length} closed deal${closed.length === 1 ? "" : "s"} here so far. Selverity uses researched norms until there are 15.` };
 }

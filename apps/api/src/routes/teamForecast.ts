@@ -61,11 +61,14 @@ export async function teamForecast(db: Db, meId: string, managerId: string | und
   )).rows;
   const me = people.find((p) => p.id === meId);
   if (!me || !MANAGER_ROLES.includes(me.role)) throw new TeamForecastError(403, "The team forecast is for managers");
-  const target = people.find((p) => p.id === (managerId ?? meId));
-  if (!target) throw new TeamForecastError(404, "Person not found");
   const childrenOf = (id: string) => people.filter((p) => p.manager_id === id);
+  // Admins and RevOps have no team of their own, so they open on the company's: whoever leads sales at the top.
+  const lead = () => ["cro", "vp", "manager"].flatMap((r) => people.filter((p) => p.role === r && childrenOf(p.id).length)
+    .sort((a, b) => Number(!!a.manager_id) - Number(!!b.manager_id) || childrenOf(b.id).length - childrenOf(a.id).length))[0];
+  const target = managerId ? people.find((p) => p.id === managerId) : ["revops", "admin"].includes(me.role) && !childrenOf(meId).length ? lead() ?? me : me;
+  if (!target) throw new TeamForecastError(404, "Person not found");
   const directs = childrenOf(target.id);
-  if (!directs.length) throw new TeamForecastError(404, `No one reports to ${target.name}`);
+  if (!directs.length) throw new TeamForecastError(404, target.id === meId ? "Nobody reports to you yet, so there is no team forecast to show. An admin can set who reports to whom." : `No one reports to ${target.name}`);
   const subtree = (id: string): string[] => [id, ...childrenOf(id).flatMap((c) => subtree(c.id))];
   const allIds = directs.flatMap((d) => subtree(d.id));
 

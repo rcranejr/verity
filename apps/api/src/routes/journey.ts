@@ -1,10 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
-  CORE_RULES, EXTENSION_PUBLISHERS, FIELD_CONCEPTS, FIELD_TYPES, GATE_ROLES, LAYER_RULES, fieldChangeProblems, fieldChanges, journeyMoves, layerProblems,
+  CORE_RULES, FIELD_CONCEPTS, FIELD_TYPES, GATE_ROLES, LAYER_RULES, fieldChangeProblems, fieldChanges, journeyMoves, layerProblems,
   stageGaps, suggestStageGates, type CustomFieldDef, type CustomerLayer, type GateDef, type JourneyDeal, type SalesStage, type StageGates,
 } from "@verity/core";
-import { audit, type Db } from "@verity/db";
+import { audit, type Db, type RequestContext } from "@verity/db";
 import type { InContext } from "../app.js";
 import { loadWeights, truthForDeals } from "../dealTruth.js";
 import { loadOntologyWithJourney, type LayerExtras } from "../ontology.js";
@@ -26,7 +26,7 @@ export const fieldsSchema = z.array(z.object({
   type: z.enum(["text", "number", "date", "boolean", "choice"]), options: z.array(z.string().max(80)).max(40).optional(),
   help: z.string().max(400).optional(), needsProof: z.boolean().optional(),
 })).max(60).default([]);
-const body = z.object({ gates, stageGates: stageGatesSchema, fields: fieldsSchema, basedOn: z.string().max(40).default("custom"), note: z.string().max(500).default("") });
+export const layerBody = z.object({ gates, stageGates: stageGatesSchema, fields: fieldsSchema, basedOn: z.string().max(40).default("custom"), note: z.string().max(500).default("") });
 
 /** Open deals as the journey sees them: where each stands on the eight questions and the deal facts. */
 export async function openDeals(db: Db): Promise<(JourneyDeal & { stage: string })[]> {
@@ -65,14 +65,27 @@ export async function layerImpact(db: Db, live: { doc: { gates: GateDef[] } } & 
   };
 }
 
+/** Makes a checked layer live as the next version, and records who did it and what moved. The caller has run problemsWith. */
+export async function saveLayer(db: Db, ctx: RequestContext, live: { doc: { gates: GateDef[] } } & LayerExtras, next: CustomerLayer,
+  o: { basedOn: string; note: string; counts: Record<string, number>; details?: Record<string, unknown> }) {
+  const impact = await layerImpact(db, live, next, o.counts);
+  const version = (await db.query<{ v: number }>("SELECT coalesce(max(version), 0) + 1 AS v FROM tenant_journey_versions")).rows[0]!.v;
+  await db.query("INSERT INTO tenant_journey_versions (tenant_id, version, gates, stage_gates, fields, based_on, note, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    [ctx.tenantId, version, JSON.stringify(next.gates), JSON.stringify(next.stageGates), JSON.stringify(next.fields), o.basedOn, o.note, ctx.userId]);
+  await audit(db, ctx, { actorType: "user", action: "journey.save", entityType: "journey", entityId: String(version),
+    details: { version, basedOn: o.basedOn, gates: next.gates.map((g) => g.label), stageGates: next.stageGates, fields: next.fields.map((f) => `${f.concept}.${f.key}`),
+      movedBack: impact.back, movedForward: impact.forward, stageGaps: impact.stageGaps.count, ...o.details } });
+  return { version, impact };
+}
+
 /**
- * The customer's own buyer journey (layer 3). Everyone can read it; admins and RevOps change it, starting from a
- * Verity template, and every change is checked against the core rules and previewed against real deals first.
+ * The customer's own buyer journey (layer 3). Everyone can read it; people with Vibe access change it, starting from a
+ * Selverity template, and every change is checked against the core rules and previewed against real deals first.
  * The Claude builder will call these same routes.
  */
-/** Only admins and RevOps change the journey, by hand or with Claude. */
-export const canEdit = async (db: Db) =>
-  (EXTENSION_PUBLISHERS as string[]).includes((await db.query<{ r: string }>("SELECT app_user_role()::text AS r")).rows[0]!.r);
+/** Changing the journey, stages or fields reaches the whole company, so it needs Vibe access, by hand or in Vibe. No role includes it. */
+export const hasVibeAccess = async (db: Db) => (await db.query<{ ok: boolean }>("SELECT app_vibe_access() AS ok")).rows[0]!.ok;
+export const NEEDS_VIBE_ACCESS = { error: "You need Vibe access to change how Selverity works for your company. An admin can give it to you on the Users page." };
 
 export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async (app, { inContext }) => {
 
@@ -86,13 +99,13 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
       const history = (await db.query(`SELECT j.version, j.based_on AS "basedOn", j.note, j.created_at AS "savedAt", u.name AS "savedBy", jsonb_array_length(j.gates) AS gates, jsonb_array_length(j.fields) AS fields
         FROM tenant_journey_versions j LEFT JOIN users u ON u.id = j.created_by ORDER BY j.version DESC LIMIT 20`)).rows;
       return {
-        ontologyVersion: doc.version, gates: saved, live: doc.gates, journey, canEdit: await canEdit(db),
+        ontologyVersion: doc.version, gates: saved, live: doc.gates, journey, canEdit: await hasVibeAccess(db),
         // What's saved (shown in the editor), what's running (parts that break a core rule are set aside), and a
         // starting stage map for a customer who hasn't made one.
         stageGates: savedRow?.stage_gates ?? {}, fields: savedRow?.fields ?? [],
         running: { stageGates: live.stageGates, fields: live.fields }, suggestedStageGates: suggestStageGates(stages, saved), stages, fieldConcepts: FIELD_CONCEPTS, fieldTypes: FIELD_TYPES, fieldValues: await fieldValueCounts(db),
         coreRules: [...CORE_RULES, ...LAYER_RULES], roles: GATE_ROLES,
-        templates: [{ key: "default", label: "Verity standard", description: "Verity's default journey.", gates: verityGates }, ...(doc.templates ?? [])],
+        templates: [{ key: "default", label: "Selverity standard", description: "Selverity's default journey.", gates: verityGates }, ...(doc.templates ?? [])],
         history,
       };
     }),
@@ -101,9 +114,9 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
   /** What a change would do, before anything is saved: broken rules, and which open deals would move. */
   app.post("/journey/preview", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
-      const b = body.safeParse(req.body);
-      if (!b.success) return reply.code(400).send({ error: "That isn't a journey Verity can read", details: b.error.issues });
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
+      const b = layerBody.safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "That isn't a journey Selverity can read", details: b.error.issues });
       const next: CustomerLayer = { gates: b.data.gates as GateDef[], stageGates: b.data.stageGates, fields: b.data.fields as CustomFieldDef[] };
       const live = await loadOntologyWithJourney(db);
       const counts = await fieldValueCounts(db);
@@ -114,21 +127,15 @@ export const journeyRoutes: FastifyPluginAsync<{ inContext: InContext }> = async
 
   app.put("/journey", (req, reply) =>
     inContext(req, async (db) => {
-      if (!(await canEdit(db))) return reply.code(403).send({ error: "Only admins and RevOps can change the journey" });
-      const b = body.safeParse(req.body);
-      if (!b.success) return reply.code(400).send({ error: "That isn't a journey Verity can read", details: b.error.issues });
+      if (!(await hasVibeAccess(db))) return reply.code(403).send(NEEDS_VIBE_ACCESS);
+      const b = layerBody.safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: "That isn't a journey Selverity can read", details: b.error.issues });
       const next: CustomerLayer = { gates: b.data.gates as GateDef[], stageGates: b.data.stageGates, fields: b.data.fields as CustomFieldDef[] };
       const live = await loadOntologyWithJourney(db);
       const counts = await fieldValueCounts(db);
       const problems = await problemsWith(next, live.stages, counts, live.fields);
-      if (problems.length) return reply.code(422).send({ error: "This change breaks Verity's core rules", problems });
-      const impact = await layerImpact(db, live, next, counts);
-      const version = (await db.query<{ v: number }>("SELECT coalesce(max(version), 0) + 1 AS v FROM tenant_journey_versions")).rows[0]!.v;
-      await db.query("INSERT INTO tenant_journey_versions (tenant_id, version, gates, stage_gates, fields, based_on, note, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        [req.ctx.tenantId, version, JSON.stringify(next.gates), JSON.stringify(next.stageGates), JSON.stringify(next.fields), b.data.basedOn, b.data.note, req.ctx.userId]);
-      await audit(db, req.ctx, { actorType: "user", action: "journey.save", entityType: "journey", entityId: String(version),
-        details: { version, basedOn: b.data.basedOn, gates: next.gates.map((g) => g.label), stageGates: next.stageGates, fields: next.fields.map((f) => `${f.concept}.${f.key}`),
-          movedBack: impact.back, movedForward: impact.forward, stageGaps: impact.stageGaps.count } });
+      if (problems.length) return reply.code(422).send({ error: "This change breaks Selverity's core rules", problems });
+      const { version, impact } = await saveLayer(db, req.ctx, live, next, { basedOn: b.data.basedOn, note: b.data.note, counts });
       return { version, impact: { back: impact.back, forward: impact.forward, unchanged: impact.unchanged, stageGaps: impact.stageGaps.count } };
     }),
   );

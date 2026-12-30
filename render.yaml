@@ -1,4 +1,4 @@
-# Verity staging on Render. In Render: New > Blueprint > pick this repo. It creates the database and the web service.
+# Selverity staging on Render. In Render: New > Blueprint > pick this repo. It creates the database and the web service.
 # Demo data only. Never connect an employer's CRM or real customer data to staging.
 services:
   - type: web
@@ -30,7 +30,7 @@ services:
         sync: false
       - key: CRM_TOKEN_KEY           # encrypts stored CRM access tokens
         generateValue: true
-      - key: HUBSPOT_CLIENT_ID       # from the Verity app in your HubSpot developer account
+      - key: HUBSPOT_CLIENT_ID       # from the Selverity app in your HubSpot developer account
         sync: false
       - key: HUBSPOT_CLIENT_SECRET
         sync: false
@@ -46,9 +46,9 @@ services:
         sync: false
       - key: ZOOM_CLIENT_SECRET
         sync: false
-      - key: CONSOLE_SECRET          # signs Verity Console (staff) sign-in tokens
+      - key: CONSOLE_SECRET          # signs Selverity Console (staff) sign-in tokens
         generateValue: true
-      - key: CONSOLE_ACCESS_CODE     # the code Verity staff enter to sign in to /console; you choose it
+      - key: CONSOLE_ACCESS_CODE     # the code Selverity staff enter to sign in to /console; you choose it
         sync: false
       - key: CONSOLE_OWNER_EMAIL     # your email: made the Console's first owner on start
         sync: false

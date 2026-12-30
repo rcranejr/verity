@@ -27,6 +27,7 @@ export function Capture() {
     onSuccess: (r) => { setMsg(`Synced: ${r.meetings} new meetings, ${r.emails} emails, ${r.recordings} recordings, ${r.evidence} pieces of buyer evidence.`); qc.invalidateQueries({ queryKey: ["capture"] }); },
     onError: (e) => setMsg((e as Error).message) });
   const disconnect = useMutation({ mutationFn: (p: string) => api(`/capture/${p}/disconnect`, { method: "POST", body: "{}" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["capture"] }) });
+  if (q.error) return <div className="error">{(q.error as Error).message}</div>;
   if (!q.data) return <Skeleton height={300} />;
   return (
     <>
@@ -34,7 +35,7 @@ export function Capture() {
         <div>
           <div className="crumb">Settings</div>
           <h1>Capture</h1>
-          <div className="note" style={{ maxWidth: 640 }}>Connect where buyer conversations already happen, so evidence arrives without typing. Verity only reads, and only keeps conversations with people at your accounts.</div>
+          <div className="note" style={{ maxWidth: 640 }}>Connect where buyer conversations already happen, so evidence arrives without typing. Selverity only reads, and only keeps conversations with people at your accounts.</div>
         </div>
       </div>
       {msg && <div className="card" style={{ padding: "10px 16px", fontSize: 14 }}>{msg}</div>}
@@ -61,7 +62,7 @@ export function Capture() {
               ) : p.available ? (
                 <button className="btn primary" disabled={connect.isPending} onClick={() => connect.mutate(p.provider)}>Connect</button>
               ) : (
-                <div className="note">{q.data.admin ? "Not turned on yet: Verity needs this provider's app credentials. Ask Verity support." : "Not turned on for your company yet. Ask your admin."}</div>
+                <div className="note">{q.data.admin ? "Not turned on yet: Selverity needs this provider's app credentials. Ask Selverity support." : "Not turned on for your company yet. Ask your admin."}</div>
               )}
             </section>
           );

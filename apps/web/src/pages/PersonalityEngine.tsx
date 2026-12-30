@@ -13,7 +13,7 @@ const KIND: Record<string, string> = { role: "Buying group", buying: "How they b
 const USES: [string, string][] = [["all", "All"], ["missing", "What’s missing"], ["sprint", "Signal Sprint"], ["forecast", "Forecast"], ["today", "Today"], ["proposal", "Proposals"]];
 const USE_NAME = Object.fromEntries(USES);
 
-/** How Verity sees one account: where it sits, what it inherits, what's confirmed, and what that changes. Plus the accounts that need a human call. */
+/** How Selverity sees one account: where it sits, what it inherits, what's confirmed, and what that changes. Plus the accounts that need a human call. */
 export function PersonalityEngine() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -27,8 +27,9 @@ export function PersonalityEngine() {
     mutationFn: (b: { accountId: string; nodeId: string }) => api(`/accounts/${b.accountId}/classification`, { method: "POST", body: JSON.stringify({ nodeId: b.nodeId }) }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["class-queue"] }); qc.invalidateQueries({ queryKey: ["engine"] }); },
   });
+  if (q.error) return <div className="error">{(q.error as Error).message}</div>;
   if (q.isLoading || !firstId) return <><Skeleton height={140} /><Skeleton height={400} /></>;
-  if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Nothing to show"}</div>;
+  if (!q.data) return <div className="error">{"Nothing to show"}</div>;
   const d = q.data;
   const seg = (on: boolean) => ({ background: on ? "#fff" : "transparent", color: on ? "var(--ink)" : "var(--muted)", boxShadow: on ? "0 1px 2px rgba(0,0,0,.08)" : "none" });
   const rows = d.traits.filter((t) => use === "all" || t.uses.includes(use));
@@ -44,15 +45,15 @@ export function PersonalityEngine() {
     <>
       <div className="page-head">
         <div>
-          <div className="crumb"><Link to="/admin/verticals">Vertical Studio</Link> / how Verity sees an account</div>
-          <h1>{d.node ? `${d.account.name} is a ${d.node.name.toLowerCase()}. Here’s what that changes.` : `Verity can’t place ${d.account.name} yet.`}</h1>
+          <div className="crumb"><Link to="/admin/verticals">Vertical Studio</Link> / how Selverity sees an account</div>
+          <h1>{d.node ? `${d.account.name} is a ${d.node.name.toLowerCase()}. Here’s what that changes.` : `Selverity can’t place ${d.account.name} yet.`}</h1>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <label className="note" htmlFor="acct">Account</label>
           <select id="acct" value={firstId} onChange={(e) => nav(`/admin/personality/${e.target.value}`)} style={{ font: "inherit", fontSize: 14, padding: "8px 10px", borderRadius: 9, border: "1px solid #cbd5e1" }}>
             {(accounts.data?.accounts ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
-          <Link to={`/accounts/${firstId}`} className="btn">Open the account</Link>
+          <Link to={`/accounts/${firstId}/plan`} className="btn">Open the account</Link>
         </div>
       </div>
 
@@ -104,7 +105,7 @@ export function PersonalityEngine() {
       <div className="row" style={{ alignItems: "flex-start" }}>
         <section className="card" style={{ flex: "1 1 420px", display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="card-head" style={{ marginBottom: 0 }}><h2>Benchmarks{d.node ? ` · ${d.node.name.toLowerCase()}s` : ""}</h2>
-            {b && <span className="pill" style={{ background: b.source === "yours" ? "#ccfbf1" : "#f1f5f9", color: b.source === "yours" ? "#0f766e" : "#64748b" }}>{b.source === "yours" ? "Your closed deals" : "Verity research"}</span>}</div>
+            {b && <span className="pill" style={{ background: b.source === "yours" ? "#ccfbf1" : "#f1f5f9", color: b.source === "yours" ? "#0f766e" : "#64748b" }}>{b.source === "yours" ? "Your closed deals" : "Selverity research"}</span>}</div>
           {b ? (
             <>
               <div className="note">{b.note}</div>
@@ -119,7 +120,7 @@ export function PersonalityEngine() {
               {d.norms.note && <div className="note">{d.norms.note}</div>}
             </>
           ) : <div className="note">Place the account in a vertical to see benchmarks.</div>}
-          {d.warnings.map((w, i) => <div key={i} style={{ background: "#fffbeb", borderRadius: 10, padding: "10px 12px", fontSize: 14, lineHeight: 1.45 }}><b>What Verity tells the rep:</b> {w.text}</div>)}
+          {d.warnings.map((w, i) => <div key={i} style={{ background: "#fffbeb", borderRadius: 10, padding: "10px 12px", fontSize: 14, lineHeight: 1.45 }}><b>What Selverity tells the rep:</b> {w.text}</div>)}
         </section>
 
         <section className="card" style={{ flex: "1 1 360px", maxWidth: 560, display: "flex", flexDirection: "column", gap: 10 }}>

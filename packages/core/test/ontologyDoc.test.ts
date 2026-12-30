@@ -11,7 +11,7 @@ describe("ontology as data", () => {
     d.concepts = d.concepts.filter((c) => c.key !== "evidence");
     d.gates = [d.gates[1]!, d.gates[0]!, ...d.gates.slice(2)];
     const p = validateOntology(d);
-    expect(p).toContain('Concept "evidence" is used by Verity\'s code and can\'t be removed.');
+    expect(p).toContain('Concept "evidence" is used by Selverity\'s code and can\'t be removed.');
     expect(p).toContain("Default journey: The start gate must come first.");
   });
 

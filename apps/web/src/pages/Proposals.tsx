@@ -33,7 +33,7 @@ export function Proposals() {
 
       {startable.length > 0 && (
         <section className="card">
-          <div className="card-head"><div><h2>Ready to draft</h2><div className="note">Your open deals without a proposal, ranked by how much Verity can already write in the buyer's words.</div></div></div>
+          <div className="card-head"><div><h2>Ready to draft</h2><div className="note">Your open deals without a proposal, ranked by how much Selverity can already write in the buyer's words.</div></div></div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 12 }}>
             {startable.map((d) => (
               <button key={d.id} className="tile" style={{ textAlign: "left", cursor: "pointer", font: "inherit", display: "flex", gap: 12, alignItems: "stretch", opacity: d.ready < 20 ? 0.75 : 1 }}
@@ -78,8 +78,8 @@ function Track({ proposals }: { proposals: P[] }) {
                   </a>
                 ))}
               </div>
-              <div style={{ width: 14, height: 14, borderRadius: 7, marginTop: 7, background: proposals.some((p) => p.stage >= i) ? "#2dd4bf" : "#0a1d33", border: "3px solid #2dd4bf" }} />
-              <div className="hero-sub" style={{ marginTop: 8, color: i === STOPS.length - 1 ? "#5eead4" : undefined }}>{s}</div>
+              <div style={{ width: 14, height: 14, borderRadius: 7, marginTop: 7, background: proposals.some((p) => p.stage >= i) ? "#afce53" : "#0a1d33", border: "3px solid #afce53" }} />
+              <div className="hero-sub" style={{ marginTop: 8, color: i === STOPS.length - 1 ? "#c6de80" : undefined }}>{s}</div>
             </div>
           );
         })}
@@ -103,7 +103,7 @@ function ProposalCard({ p, color }: { p: P; color: string }) {
 
       {said + ours === 0 ? (
         <div className="note" style={{ background: "#f8fafc", border: "1px dashed var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-          No buyer evidence on this deal yet, so Verity can only fill in the price. Log a call or an answer and the case writes itself.
+          No buyer evidence on this deal yet, so Selverity can only fill in the price. Log a call or an answer and the case writes itself.
         </div>
       ) : <div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 6 }}>

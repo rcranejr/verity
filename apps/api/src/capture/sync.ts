@@ -3,6 +3,7 @@ import { decryptTokens, encryptTokens } from "@verity/crm";
 import { domainOfEmail, domainOfWebsite, emailLines, FREE_MAIL, matchConversation, pickDeal, type MatchAccount } from "@verity/core";
 import { audit, withContext, type Db, type RequestContext } from "@verity/db";
 import { extractAndStoreEvidence, type AiGateway } from "@verity/ai";
+import { confirmFromReply } from "../routes/confirm.js";
 import { importCall } from "../routes/calls.js";
 import { CaptureClient, type CaptureDeps, type CaptureProvider } from "./providers.js";
 
@@ -57,15 +58,17 @@ export async function syncCapture(db: Db, ctx: RequestContext, client: CaptureCl
     for (const msg of await client.messages(new Date(now.getTime() - 7 * DAY))) {
       const hit = dealFor(m, [msg.from, ...msg.to], ctx.userId);
       if (!hit.accountId) continue;
+      const fromBuyer = hit.buyers.includes(msg.from.toLowerCase());
       const key = `mail:${p}:${ctx.userId}:${msg.id}`;
       const ins = (await db.query<{ id: string; evidence_read: boolean }>(
-        `INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at, crm_id) VALUES ($1, app_user_id(), $2, 'email', $3, $4, $5)
+        `INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at, crm_id, from_buyer, buyer) VALUES ($1, app_user_id(), $2, 'email', $3, $4, $5, $6, $7)
          ON CONFLICT (tenant_id, crm_id) DO NOTHING RETURNING id, evidence_read`,
-        [ctx.tenantId, hit.dealId, msg.subject.slice(0, 300) || "(no subject)", msg.at, key])).rows[0];
+        [ctx.tenantId, hit.dealId, msg.subject.slice(0, 300) || "(no subject)", msg.at, key, fromBuyer, fromBuyer ? msg.from.toLowerCase() : hit.buyers[0] ?? null])).rows[0];
       if (!ins) continue;
       stats.emails++;
+      const agreed = await confirmFromReply(db, msg);
+      if (agreed) { stats.evidence += agreed; continue; }
       // Only email the buyer wrote can carry buyer evidence.
-      const fromBuyer = hit.buyers.includes(msg.from.toLowerCase());
       if (gateway && hit.dealId && fromBuyer) {
         const lines = emailLines(msg.text);
         if (lines.length) {

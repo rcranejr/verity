@@ -12,7 +12,7 @@ export interface AuthConfig {
 export class AuthError extends Error {}
 
 /**
- * Verifies the bearer token from the SSO provider (WorkOS, Auth0, Okta...) and maps it to a Verity user.
+ * Verifies the bearer token from the SSO provider (WorkOS, Auth0, Okta...) and maps it to a Selverity user.
  * The token must carry `sub` (the user at the provider) and `org_id` (the customer's organization).
  */
 export function createAuthenticator(cfg: AuthConfig, pool: pg.Pool) {
@@ -32,7 +32,7 @@ export function createAuthenticator(cfg: AuthConfig, pool: pg.Pool) {
     const org = typeof payload.org_id === "string" ? payload.org_id : undefined;
     if (!payload.sub || !org) throw new AuthError("Token is missing user or organization");
     const { rows } = await pool.query<{ tenant_id: string; user_id: string }>("SELECT * FROM resolve_identity($1, $2)", [org, payload.sub]);
-    if (!rows[0]) throw new AuthError("No active Verity user for this sign-in");
+    if (!rows[0]) throw new AuthError("No active Selverity user for this sign-in");
     return { tenantId: rows[0].tenant_id, userId: rows[0].user_id };
   };
 }

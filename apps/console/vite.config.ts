@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 
-// The Verity Console: a separate app for Verity staff, served at /console. In development, /api goes to the API on port 3000.
+// The Selverity Console: a separate app for Selverity staff, served at /console. In development, /api goes to the API on port 3000.
 export default defineConfig({
   base: "/console/",
   plugins: [react()],

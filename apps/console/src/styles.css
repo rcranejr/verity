@@ -1,7 +1,7 @@
-/* Verity Console: same brand as the app (navy, teal, Space Grotesk + Inter), with a teal staff bar so it never passes for the customer app. */
+/* Selverity Console: same brand as the app (navy, teal, Space Grotesk + Inter), with a lime staff bar so it never passes for the customer app. */
 :root {
   --ink: #0f172a; --mute: #64748b; --line: #e2e8f0; --bg: #f8fafc; --card: #fff;
-  --navy: #0f2a4a; --teal: #14b8a6; --teal-ink: #0f766e; --teal-bg: #ccfbf1; --amber: #92400e; --amber-bg: #fef3c7; --red: #b91c1c; --red-bg: #fee2e2;
+  --navy: #0f2a4a; --lime: #afce53; --teal: #14b8a6; --teal-ink: #0f766e; --teal-bg: #ccfbf1; --amber: #92400e; --amber-bg: #fef3c7; --red: #b91c1c; --red-bg: #fee2e2;
   --display: "Space Grotesk", Inter, sans-serif;
 }
 * { box-sizing: border-box; min-width: 0; }
@@ -16,16 +16,16 @@ h2 { font-size: 17px; margin-bottom: 10px; }
 .mute { color: var(--mute); } .small { font-size: 13px; }
 .error { color: var(--red); background: var(--red-bg); padding: 10px 12px; border-radius: 9px; }
 .note { background: var(--amber-bg); color: var(--amber); padding: 10px 12px; border-radius: 9px; margin: 0; }
-.brand { font-family: var(--display); font-weight: 700; font-size: 22px; color: #fff; }
-.brand span { color: var(--teal); }
-.brand small { font-family: Inter, sans-serif; font-weight: 600; font-size: 12px; color: var(--navy); background: var(--teal); padding: 2px 8px; border-radius: 6px; vertical-align: 3px; margin-left: 6px; }
-.brand.big { color: var(--navy); font-size: 34px; }
+.brand { display: flex; align-items: center; }
+.brand img { display: block; width: 122px; }
+.brand small { font-family: Inter, sans-serif; font-weight: 600; font-size: 12px; color: var(--navy); background: var(--lime); padding: 2px 8px; border-radius: 6px; margin-left: 10px; }
+.brand.big img { width: 190px; }
 
-.frame header { background: var(--navy); border-bottom: 4px solid var(--teal); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 12px max(4vw, 16px); }
+.frame header { background: var(--navy); border-bottom: 4px solid var(--lime); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 12px max(4vw, 16px); }
 .frame nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .frame nav a { color: #cbd5e1; text-decoration: none; padding: 9px 12px; border-radius: 8px; font-weight: 500; }
 .frame nav a:hover { background: #163a60; color: #fff; }
-.frame nav a.on { background: #1e4976; color: #fff; box-shadow: inset 0 -3px 0 var(--teal); }
+.frame nav a.on { background: #1e4976; color: #fff; box-shadow: inset 0 -3px 0 var(--lime); }
 .who { margin-left: auto; color: #cbd5e1; font-size: 14px; display: flex; gap: 10px; align-items: center; }
 .who button { background: none; border: 1px solid #335; color: #e2e8f0; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
 main { max-width: 1240px; margin: 0 auto; padding: 28px max(4vw, 16px) 60px; display: flex; flex-direction: column; gap: 20px; }
@@ -90,7 +90,7 @@ td a { font-weight: 600; text-decoration: none; }
 .track .mark { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: var(--navy); border-radius: 2px; }
 
 .signin { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--navy); }
-.signin form { background: #fff; border-radius: 16px; padding: 32px; width: min(100%, 400px); border-top: 6px solid var(--teal); }
+.signin form { background: #fff; border-radius: 16px; padding: 32px; width: min(100%, 400px); border-top: 6px solid var(--lime); }
 .signin h1 { font-size: 24px; margin-top: 8px; }
 .signin p { margin: 6px 0 10px; }
 .signin label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }

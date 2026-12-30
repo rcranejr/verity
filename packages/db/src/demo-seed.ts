@@ -6,7 +6,7 @@ import { seedCustomerBook } from "./demo-customers.js";
 export const DEMO_ORG = "demo";
 
 /**
- * Creates "Demo Co": a sales team and deals matching the Verity design screens, with evidence.
+ * Creates "Demo Co": a sales team and deals matching the Selverity design screens, with evidence.
  * Close dates are set inside the current calendar quarter so the forecast always has data.
  * Users sign in (development only) with their email; their SSO subject is their email.
  * Safe to run twice: does nothing if the demo company already exists.
@@ -23,6 +23,9 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     const { tenantId } = await provisionTenant(adminUrl, {
       name: "Demo Co", ssoOrgId: DEMO_ORG, admin: { email: "admin@demo.verity", name: "Demo Admin", ssoSubject: "admin@demo.verity" },
     });
+    // Vibe access is granted per person; in the demo the admin starts with it and can give it to others.
+    await db.query("UPDATE users SET vibe_access = true WHERE tenant_id = $1 AND email = 'admin@demo.verity'", [tenantId]);
+    await db.query("UPDATE tenant_settings SET deal_start = 'both' WHERE tenant_id = $1", [tenantId]);   // so the demo shows "Start a deal"
     const user = async (email: string, name: string, role: string, managerId: string | null) =>
       (await db.query<{ id: string }>(
         "INSERT INTO users (tenant_id, email, name, role, manager_id, sso_subject) VALUES ($1,$2,$3,$4,$5,$2) RETURNING id",
@@ -83,6 +86,16 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
     await ev(copperleaf, "why_change", "claimed", "rep_entry", `user:${sam}`, "Need to cut claim processing time", 30);
     await ev(copperleaf, "champion", "claimed", "rep_entry", `user:${sam}`, "Ana is our champion", 30);
+    // Promises from last week's Monday review, and one the buyer made.
+    for (const [deal, owner, buyer, withId, text, due, made, kept, onPage] of [
+      [ridgeline, null, "Dana Ortiz", null, "Get Kevin Wu into the proposal review", 3, 5, null, true],
+      [ridgeline, jordan, null, null, "Send the rollout plan for the first two depots", 1, 5, null, true],
+      [halcyon, jordan, null, null, "Ask who else they're looking at", -3, 8, -4, false],
+      [copperleaf, sam, null, null, "Get Ana to say who signs, on a call", -3, 8, null, false],
+      [copperleaf, alex, null, sam, "Join the call with Ana's boss", -4, 8, -5, false],
+    ] as const) await db.query(
+      `INSERT INTO promises (tenant_id, deal_id, owner_id, buyer_name, with_id, text, due, first_due, on_page, created_by, created_at, kept_at, kept_by) VALUES ($1,$2,$3,$4,$5,$6,$7::date,$7::date,$8,$9,$10,$11::timestamptz,CASE WHEN $11::timestamptz IS NULL THEN NULL ELSE 'us' END)`,
+      [tenantId, deal, owner, buyer, withId, text, daysAgo(-due), onPage, owner ?? jordan, daysAgo(made), kept === null ? null : daysAgo(-kept)]);
     // Accounts: one per deal, owned by the deal owner.
     const deals = (await db.query<{ id: string; name: string; owner_id: string }>("SELECT id, name, owner_id FROM deals WHERE tenant_id = $1", [tenantId])).rows;
     const accountOf = new Map<string, string>();
@@ -158,7 +171,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     ] as const).entries()) await ins("plan_steps", ["position", "text", "owner_name", "committed"], [i, text, owner, committed]);
 
     await db.query("UPDATE account_plans SET current_state_source = 'call' WHERE id = $1", [planId]);
-    await db.query("UPDATE accounts SET website = 'ridgeline-logistics.example' WHERE id = $1", [accountOf.get("Ridgeline Logistics")]);
+    await db.query("UPDATE accounts SET website = 'ridgeline.example' WHERE id = $1", [accountOf.get("Ridgeline Logistics")]);
 
     // Two licensed methodologies switched on for the demo only, to show how licensed modules appear.
     for (const key of ["gap_selling", "spiced"]) {
@@ -229,7 +242,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
 
     // Jordan's day (Today screen): three meetings in New York time, yesterday's Kestrel demo with a recap draft,
-    // and CRM updates Verity proposed from calls, each citing the line it came from.
+    // and CRM updates Selverity proposed from calls, each citing the line it came from.
     const nyParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(now);
     const np = (t: string) => Number(nyParts.find((p) => p.type === t)!.value);
     const nyOffsetHours = (Date.UTC(np("year"), np("month") - 1, np("day"), np("hour")) - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours())) / 3_600_000;
@@ -261,7 +274,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
     await db.query(
       `INSERT INTO follow_ups (tenant_id, deal_id, call_id, meeting_title, subject, body, next_steps, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [tenantId, kestrelId, kestrelCall, "yesterday's demo", "Kestrel + Verity: recap and next steps",
+      [tenantId, kestrelId, kestrelCall, "yesterday's demo", "Kestrel + Selverity: recap and next steps",
        "Hi Tom,\n\nThanks for the time yesterday. You told us store managers spend Monday mornings rebuilding the delivery schedule by hand, and that's the problem we'd solve first.\n\nWhat we agreed:\n1. I'll return your security questionnaire by Friday.\n2. I'll send pricing for 40 stores.\n3. We'll book a call with your IT lead before the steering group meets on January 12.\n\nAnything I missed, just reply here.\n\nThanks,\nJordan",
        JSON.stringify([{ text: "Return the security questionnaire", owner: "Jordan Reyes", due: "Friday" }, { text: "Send pricing for 40 stores", owner: "Jordan Reyes", due: null },
          { text: "Book a call with Kestrel's IT lead", owner: "Jordan Reyes", due: "Before Jan 12" }]), nyAt(15, 5, -1)]);
@@ -325,7 +338,7 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     const workdaysAgo = (n: number) => { const d = new Date(now); let left = n; while (left > 0) { d.setUTCDate(d.getUTCDate() - 1); if (d.getUTCDay() % 6 !== 0) left--; } return d; };
     const pipeline: [string, [string, number, boolean][]][] = [
       [jordan, [["Tidewater Cold Chain", 260000, true], ["Blue Mesa Freight", 220000, true], ["Cascade Distributors", 240000, true], ["Ironwood Carriers", 180000, true],
-        ["Prairie Fleet Services", 240000, true], ["Juniper Transport", 150000, false], ["Redline Couriers", 140000, false], ["Sawtooth Haulers", 130000, false]]],
+        ["Prairie Fleet Services", 240000, true], ["Juniper Transport", 150000, false], ["Ridgeline data platform", 140000, false], ["Sawtooth Haulers", 130000, false]]],
       [lena, [["Riverbend Grocers", 260000, true], ["Copper Hill Foods", 240000, true], ["Westport Market", 230000, true], ["Aldergrove Co-op", 220000, true],
         ["Granite Bay Bakeries", 220000, true], ["Meadowlark Dairy", 300000, false]]],
       [sam, [["Lakeshore Clinics", 280000, true], ["Northfield Health", 260000, true], ["Bayview Medical", 220000, false], ["Elm Street Dental", 180000, false]]],
@@ -337,6 +350,11 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       for (const [i, [name, amount, backed]] of list.entries()) {
         const id = await deal(owner, name, amount, i % 2 ? "qualification" : "discovery", inTarget(5 + i * 3));
         await db.query("UPDATE deals SET rep_category = 'pipeline' WHERE id = $1", [id]);
+        // Every deal belongs to a company, and one company can hold several.
+        const company = name.startsWith("Ridgeline") ? "Ridgeline Logistics" : name;
+        const at = (await db.query<{ id: string }>("SELECT id FROM accounts WHERE tenant_id = $1 AND name = $2", [tenantId, company])).rows[0]
+          ?? (await db.query<{ id: string }>("INSERT INTO accounts (tenant_id, name, owner_id, crm_id) VALUES ($1,$2,$3,$4) RETURNING id", [tenantId, company, owner, `demo-acct-${company.toLowerCase().replace(/\W+/g, "-")}`])).rows[0]!;
+        await db.query("UPDATE deals SET account_id = $2 WHERE id = $1", [id, at.id]);
         if (backed) await ev(id, "why_change", "verified", "call", `call:${name.toLowerCase().replace(/\W+/g, "-")}-discovery`, "Buyer described the problem in their own words", 0, "Buyer");
         if (backed && owner === jordan) {
           await db.query("UPDATE evidence SET occurred_at = $1 WHERE deal_id = $2", [workdaysAgo(1 + (w++ % 5)), id]);
@@ -349,18 +367,20 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       [jordan, [8, 9, 8, 8, 5, 5, 5, 5], 4], [lena, [7, 8, 7, 7, 8, 7, 7, 8], 7], [sam, [3, 2, 2, 1, 1, 0, 1, 0], 1], [maya, [9, 8, 9, 9, 8, 9, 9, 8], 9],
     ];
     let fm = 0;
+    // Real-looking intro calls, so Today's meetings name a company instead of a generic label.
+    const intro = () => `Intro call: ${["Northwind Freight", "Pinecrest Foods", "Harbor Line Logistics", "Granite Peak Supply", "Bluewater Marine", "Oakridge Distribution", "Silverline Couriers", "Maple Street Grocers"][fm % 8]}`;
     for (const [owner, weeks, thisWeek] of firstMeetings) {
       for (const [i, count] of weeks.entries()) {
         const start = weekMonday.getTime() - (weeks.length - i) * 7 * DAY;
         for (let j = 0; j < count; j++) {
-          await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting','First meeting',$3,$4)",
-            [tenantId, owner, new Date(start + (j % 5) * DAY + (10 + j) * 3_600_000), `demo-first-${++fm}`]);
+          await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting',$5,$3,$4)",
+            [tenantId, owner, new Date(start + (j % 5) * DAY + (10 + j) * 3_600_000), `demo-first-${++fm}`, intro()]);
         }
       }
       const soFar = Math.max(now.getTime() - weekMonday.getTime(), 3_600_000);
       for (let j = 0; j < thisWeek; j++) {
-        await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting','First meeting',$3,$4)",
-          [tenantId, owner, new Date(weekMonday.getTime() + (soFar * (j + 1)) / (thisWeek + 1)), `demo-first-${++fm}`]);
+        await db.query("INSERT INTO activities (tenant_id, owner_id, kind, subject, occurred_at, crm_id) VALUES ($1,$2,'meeting',$5,$3,$4)",
+          [tenantId, owner, new Date(weekMonday.getTime() + (soFar * (j + 1)) / (thisWeek + 1)), `demo-first-${++fm}`, intro()]);
       }
     }
     // Touches in the last week: Jordan's land at about 31%, Sam's at about 10%.
@@ -418,6 +438,30 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       await db.query("INSERT INTO white_space (tenant_id, account_id, business_unit, unit_note, product, status, amount, deal_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
         [tenantId, ridgeAcc, bu, note, product, status, amount, status === "in_pipeline" ? ridgeId : null]);
     }
+    // Why each open square is worth a look, and the plays two of them became.
+    const why = (unit: string, product: string, useCase: string, quote: string, title: string) => db.query("UPDATE white_space SET use_case = $5, reasons = $6 WHERE tenant_id = $1 AND account_id = $2 AND business_unit = $3 AND product = $4",
+      [tenantId, ridgeAcc, unit, product, useCase, JSON.stringify([{ signalId: "demo", quote, url: null, title }])]);
+    await why("Regional", "Routing", "The CEO promised 15% fewer empty miles, and Regional runs 800 of the 2,300 trucks.", "15% fewer empty miles by 2027.", "Q3 earnings call");
+    await why("Cold chain", "Routing", "They're buying a carrier with 400 trucks, and those routes have to join the rest.", "Ridgeline is buying a 400-truck cold-chain carrier", "News");
+    await why("Long-haul", "Fuel analytics", "Fewer empty miles only shows up in the numbers if someone measures fuel by route.", "15% fewer empty miles by 2027.", "Q3 earnings call");
+    await why("Warehousing", "Dock scheduling", "11 depots feed the same trucks that routing plans.", "2,300 trucks across 11 depots", "Company profile");
+    const play = async (unit: string, statement: string, whyNow: object, reasons: object[], against: object[], approach: object, target: number) => (await db.query<{ id: string }>(
+      "INSERT INTO account_bets (tenant_id, account_id, unit, product_name, statement, why_now, reasons, against, approach, origin, target_date, created_by) VALUES ($1,$2,$3,'Routing',$4,$5,$6,$7,$8,'ai',$9,$10) RETURNING id",
+      [tenantId, ridgeAcc, unit, statement, JSON.stringify(whyNow), JSON.stringify(reasons), JSON.stringify(against), JSON.stringify(approach), new Date(now.getTime() + target * 86_400_000).toISOString().slice(0, 10), jordan])).rows[0]!.id;
+    const src = (text: string, title: string, quote = "") => ({ text, quote, url: null, title });
+    const later = { share: "Send how Long-haul measured its re-routing hours, with no ask.", second: "Write to Kevin Wu. Say it's fine to point you to someone else.", change: "Wait for Long-haul to go live, then come back with its numbers." };
+    const regional = await play("Regional", "Regional plans routes the way Long-haul did. Long-haul's numbers are the way in.", src("They're hiring a routing analyst right now.", "Job posts"),
+      [src("The CEO promised 15% fewer empty miles by 2027. Regional runs 800 of the 2,300 trucks.", "Q3 earnings call", "15% fewer empty miles by 2027."), src("Dana Ortiz has that number on their bonus.", "Discovery call", "That number is on my bonus.")],
+      [{ ...src("Four data engineers are being hired, so someone may suggest building it themselves.", "Job posts"), blocks: false }],
+      { people: [{ name: "Dana Ortiz", title: "VP Operations", why: "Knows what re-routing costs. Ask for an introduction." }, { name: "VP of Regional", title: "VP, Regional operations", why: "Runs the 800 trucks." }],
+        opener: "How do your dispatchers plan a day when a truck drops out?", whyOpener: "It's about their day, and Long-haul had the same trouble.", avoid: ["Don't mention price before Long-haul signs."], followUps: later }, 150);
+    await play("Cold chain", "Ridgeline is about to own 400 more trucks. Somebody has to put their routes together with everyone else's.", src("Ridgeline is buying a 400-truck cold-chain carrier.", "News"),
+      [src("The CIO wants one platform for every truck, depot and driver in 2027.", "Kevin Wu on LinkedIn", "One platform for every truck, depot and driver in 2027.")],
+      [{ ...src("The purchase hasn't closed, so nobody may have a budget for this yet.", "News"), blocks: false }],
+      { people: [{ name: "Marcus Lee", title: "CFO", why: "Signs off on what the new carrier costs to run." }, { name: "Kevin Wu", title: "CIO", why: "Wants one platform for all of it." }],
+        opener: "When the new carrier joins, who decides how its routes get planned?", whyOpener: "It finds the owner before anyone else is asking.", avoid: ["Don't assume the purchase is done."], followUps: later }, 255);
+    await db.query("INSERT INTO promises (tenant_id, bet_id, owner_id, text, due, first_due, created_by) VALUES ($1,$2,$3,'Ask Dana for an introduction to Regional',$4,$4,$3)", [tenantId, regional, jordan, new Date(now.getTime() + 9 * 86_400_000).toISOString().slice(0, 10)]);
+    await db.query("UPDATE account_plans SET goal_amount = 600000 WHERE id = $1", [planId]);
     await db.query("INSERT INTO plan_stakeholders (tenant_id, plan_id, name, title, source, suggested_role) VALUES ($1,$2,'VP of Regional','VP, Regional operations','research','unknown')", [tenantId, planId]);
     const at = (d: number) => new Date(now.getTime() + d * 86_400_000).toISOString().slice(0, 10);
     const mps: [string, string, string, string, boolean, string | null, string | null][] = [
@@ -580,6 +624,9 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
       [tenantId, corvane, since, at(103), avery,
        "Paul (exec sponsor) hasn't replied in 47 days, and the EMEA team never logged in after training. Green health is real for the US team only.",
        "Get Paul to confirm the EMEA rollout owner before February.", northgate, inQuarter(0, 20), at(380)]);
+    // What they already pay for, on its square.
+    for (const [acc, unit, amount] of [[corvane, "US sales", 240000], [northgate, "First plant", 310000]] as const)
+      await db.query("INSERT INTO white_space (tenant_id, account_id, business_unit, product, status, amount) VALUES ($1,$2,$3,'Routing platform','owned',$4)", [tenantId, acc, unit, amount]);
     for (const acc of [corvane, northgate]) {
       await db.query("INSERT INTO account_team (tenant_id, account_id, user_id, role) VALUES ($1,$2,$3,'csm')", [tenantId, acc, avery]);
     }
@@ -605,6 +652,13 @@ export async function seedDemo(adminUrl: string, now = new Date(), opts: { reset
     }
     // Account personality: CRM company details, a draft vertical, and asks already in flight.
     await seedPersonalityDemo(db, tenantId, now, { jordan, sam, lena, alex });
+    // Two deals whose buyers went quiet, so "when to stop" has something to say.
+    for (const [name, buyers] of [["Sawtooth Haulers", ["cole@sawtooth.example", "renee@sawtooth.example"]], ["Glenwood Farms", ["ivy@glenwood.example", "hank@glenwood.example"]]] as const) {
+      for (const [i, ago] of [27, 24, 19, 13, 6].entries()) {
+        await db.query("INSERT INTO activities (tenant_id, owner_id, deal_id, kind, subject, occurred_at, crm_id, from_buyer, buyer) SELECT tenant_id, owner_id, id, 'email', $3, $4, $5, false, $6 FROM deals WHERE tenant_id = $1 AND name = $2",
+          [tenantId, name, "Checking in", daysAgo(ago), `demo-quiet-${name}-${i}`, buyers[i % 2]]);
+      }
+    }
     // The CSM Workbench: Avery's book, with the inputs each customer's pulse is built from.
     await seedCustomerBook(db, tenantId, now, { avery, riley, sam, lena, jordan });
     return { created: true, tenantId };

@@ -2,7 +2,7 @@ import type { TokenSet } from "@verity/crm";
 
 /**
  * Capture providers: Google (Calendar + Gmail), Microsoft 365 (Outlook calendar + mail) and Zoom (cloud recording
- * transcripts). Each person connects their own account with OAuth. Read-only scopes; Verity never sends or changes anything.
+ * transcripts). Each person connects their own account with OAuth. Read-only scopes; Selverity never sends or changes anything.
  */
 export type CaptureProvider = "google" | "microsoft" | "zoom";
 export const CAPTURE_PROVIDERS: CaptureProvider[] = ["google", "microsoft", "zoom"];

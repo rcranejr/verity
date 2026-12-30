@@ -8,7 +8,7 @@ export interface ReviewDealInput {
   name: string;
   amount: number;
   call: string;                    // the rep's forecast call: commit, best_case, pipeline, omit
-  evidence: string;                // Verity's evidence category for the same deal
+  evidence: string;                // Selverity's evidence category for the same deal
   truth: number;
   contradictions: { quote: string | null; summary: string; speaker: string | null }[];   // new this week
   staleClaims: number;             // rep claims with no buyer proof, older than 14 days

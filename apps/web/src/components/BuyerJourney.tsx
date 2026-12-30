@@ -19,7 +19,7 @@ export function BuyerJourney({ dealId }: { dealId: string }) {
     <section className="card">
       <div className="card-head">
         <h2>Buyer journey</h2>
-        <span className="note">Each gate clears on buyer evidence, checked against Verity's rules (ontology {ontologyVersion})</span>
+        <span className="note">Each gate clears on buyer evidence, checked against Selverity's rules (ontology {ontologyVersion})</span>
       </div>
       {stageGap && <div className="stagegap" role="note"><Icon name="alert" size={14} /> {stageGap}</div>}
       <ol className="journey" aria-label="Journey gates">

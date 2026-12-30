@@ -3,7 +3,7 @@ import { z } from "zod";
 import { accountCockpit, leaderTip, type QuestionKey } from "@verity/core";
 import { audit, type Db } from "@verity/db";
 import type { InContext } from "../app.js";
-import { loadPlan } from "./accounts.js";
+import { canSetWebsite, loadPlan } from "./accounts.js";
 
 const uuid = z.string().uuid();
 const DAY = 86_400_000;
@@ -16,7 +16,7 @@ const stepEdit = z.object({
 });
 
 /** Can this person change the account's shared plans? The owner, anyone on the account team, and leaders. */
-async function canEdit(db: Db, accountId: string) {
+export async function canEdit(db: Db, accountId: string) {
   return (await db.query(
     `SELECT 1 FROM accounts a WHERE a.id = $1 AND (
        a.owner_id = app_user_id()
@@ -40,7 +40,9 @@ export async function buildCockpit(db: Db, accountId: string, at: Date) {
   const [steps, space, initiatives, signals] = await Promise.all([
     db.query("SELECT id, status, buyer_agreed FROM mutual_plan_steps WHERE account_id = $1", [p.account.id]),
     db.query<{ business_unit: string; unit_note: string | null; product: string; status: string; amount: string }>(
-      "SELECT business_unit, unit_note, product, status, amount FROM white_space WHERE account_id = $1 ORDER BY business_unit, product", [p.account.id]),
+      "SELECT business_unit, unit_note, product, status, amount FROM white_space WHERE account_id = $1 AND (status IN ('owned', 'in_pipeline') OR profile_id IS NOT DISTINCT FROM (SELECT profile_id FROM white_space WHERE account_id = $1 AND profile_id = $2 LIMIT 1)) ORDER BY business_unit, product",
+      // Once a plan has white space for a line of business, that's the one shown. Until then it's whatever was mapped before.
+      [p.account.id, plan?.profile_id ?? null]),
     db.query("SELECT id, title, outside_quote, outside_source, inside_quote, inside_source, status, asked_at FROM account_initiatives WHERE account_id = $1 ORDER BY created_at", [p.account.id]),
     db.query<{ source: string; headline: string; occurred_at: Date }>(
       "SELECT source, headline, occurred_at FROM account_signals WHERE account_id = $1 AND dismissed_by IS NULL AND occurred_at > $2 ORDER BY occurred_at", [p.account.id, new Date(at.getTime() - 60 * DAY)]),
@@ -95,7 +97,7 @@ export const cockpitRoutes: FastifyPluginAsync<{ inContext: InContext; now: () =
     inContext(req, async (db) => {
       if (!uuid.safeParse(req.params.id).success) return reply.code(404).send({ error: "Account not found" });
       const c = await buildCockpit(db, req.params.id, now());
-      return c ?? reply.code(404).send({ error: "Account not found" });
+      return c ? { ...c, canSetWebsite: await canSetWebsite(db, req.params.id) } : reply.code(404).send({ error: "Account not found" });
     }),
   );
 

@@ -2,17 +2,19 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type AdminUser, type Me } from "../api";
+import { CrmChoices } from "../components/CrmChoices";
 import { Icon, Pill, Skeleton } from "../components/ui";
 
 type Provider = "hubspot" | "salesforce";
 interface Run { id: string; trigger: string; started_at: string; finished_at: string | null; status: "running" | "ok" | "error"; error: string | null;
-  summary: { owners?: number; deals?: number; dealsSkippedUnknownOwner?: number; activities?: number | null; writeBack?: { pushed: number; failed: number; errors?: string[] }; warnings?: string[] } }
+  summary: { owners?: number; deals?: number; dealsSkippedUnknownOwner?: number; activities?: number | null; writeBack?: { pushed: number; failed: number; errors?: string[] }; newRecords?: { sent: number }; warnings?: string[] } }
 interface ProviderStatus {
   provider: Provider; name: string; configured: boolean; redirectUri: string | null;
   connection: null | { status: "connected" | "error"; external_account_id: string; external_account_name: string | null; scopes: string[] | null;
     connected_at: string; connected_by: string | null; last_synced_at: string | null; last_error: string | null };
   runs: Run[];
   writeBack: { waiting: number; errors: string[] } | null;
+  newRecords: { waiting: number; errors: string[]; reconnect: boolean } | null;
 }
 interface Owner { crm_owner_id: string; email: string | null; name: string | null; active: boolean; user_id: string | null; user_name: string | null; user_role: string | null; deals: number }
 interface Stages { crmStages: { id: string; label: string; pipeline: string | null; probability: number | null; isClosed: boolean; isWon: boolean }[]; mapping: Record<string, string>; verityStages: { key: string; label: string }[] }
@@ -46,20 +48,23 @@ export function Integrations({ me }: { me: Me }) {
   });
 
   if (me.role !== "admin" && me.role !== "revops") return <div className="error">Only admins can manage CRM connections.</div>;
-  if (q.isLoading || !q.data) return <><Skeleton height={80} /><Skeleton height={240} /></>;
+  if (q.error) return <div className="error">{(q.error as Error).message}</div>;
+  if (!q.data) return <><Skeleton height={80} /><Skeleton height={240} /></>;
   const connectedParam = params.get("connected");
   const errorParam = params.get("error");
   const err = (connect.error ?? sync.error ?? disconnect.error ?? fill.error) as ApiError | null;
 
   return (
     <>
-      <div className="page-head"><div><div className="crumb">Admin</div><h1>CRM connection</h1></div></div>
-      {connectedParam && <div className="success" onClick={() => setParams({})}>Connected. Verity is running the first sync now; it usually takes under a minute.</div>}
+      <div className="page-head"><div><div className="crumb">CRM connection</div><h1>How Selverity and your CRM work together</h1></div></div>
+      {connectedParam && <div className="success" onClick={() => setParams({})}>Connected. Selverity is running the first sync now; it usually takes under a minute.</div>}
       {errorParam && <div className="error" onClick={() => setParams({})}>{errorParam}</div>}
       {err && <div className="error">{err.message}</div>}
       {!q.data.tokenKeyConfigured && (
         <div className="error">This server can't store CRM credentials yet: the CRM_TOKEN_KEY setting is missing.</div>
       )}
+
+      <CrmChoices />
 
       {q.data.providers.map((p) => {
         const c = p.connection;
@@ -78,7 +83,7 @@ export function Integrations({ me }: { me: Me }) {
                     <button className="btn primary" disabled={sync.isPending || last?.status === "running"} onClick={() => sync.mutate(p.provider)}>
                       <Icon name="upload" />{sync.isPending || last?.status === "running" ? "Syncing…" : "Sync now"}
                     </button>
-                    {me.role === "admin" && <button className="btn" onClick={() => { if (confirm(`Disconnect ${p.name}? Verity keeps the deals it already has, but stops syncing.`)) disconnect.mutate(p.provider); }}>Disconnect</button>}
+                    {me.role === "admin" && <button className="btn" onClick={() => { if (confirm(`Disconnect ${p.name}? Selverity keeps the deals it already has, but stops syncing.`)) disconnect.mutate(p.provider); }}>Disconnect</button>}
                   </>
                 ) : (
                   <button className="btn primary" disabled={!p.configured || !q.data.tokenKeyConfigured || connect.isPending || me.role !== "admin"} onClick={() => connect.mutate(p.provider)}>
@@ -110,6 +115,16 @@ export function Integrations({ me }: { me: Me }) {
               </div>
             )}
 
+            {c && p.newRecords?.reconnect && (
+              <div className="error">{p.name} hasn&rsquo;t allowed Selverity to add companies and people yet, so new deals and customers can&rsquo;t go there. {me.role === "admin" ? "Click Disconnect, then Connect again and approve." : "Ask an admin to disconnect and connect it again."}</div>
+            )}
+            {c && p.newRecords && p.newRecords.waiting > 0 && !p.newRecords.reconnect && (
+              <div className={p.newRecords.errors.length ? "error" : "note"}>
+                {p.newRecords.waiting} new record{p.newRecords.waiting === 1 ? "" : "s"} (deals, customers or people) waiting to go to {p.name}.
+                {p.newRecords.errors.length ? <> What&rsquo;s stopping them: {p.newRecords.errors.join("; ")}.</> : " They go out on the next sync, or click Sync now."}
+              </div>
+            )}
+
             {p.runs.length > 0 && (
               <div>
                 <div className="lbl" style={{ marginBottom: 6 }}>Recent syncs</div>
@@ -123,8 +138,9 @@ export function Integrations({ me }: { me: Me }) {
                         <>
                           {r.summary.deals ?? 0} deals · {r.summary.owners ?? 0} owners · {r.summary.activities ?? "no"} activities
                           {r.summary.writeBack && r.summary.writeBack.pushed > 0 ? ` · ${r.summary.writeBack.pushed} approved change${r.summary.writeBack.pushed === 1 ? "" : "s"} written to the CRM` : ""}
+                          {r.summary.newRecords?.sent ? ` · ${r.summary.newRecords.sent} new record${r.summary.newRecords.sent === 1 ? "" : "s"} sent to the CRM` : ""}
                           {r.summary.writeBack && r.summary.writeBack.failed > 0 ? <span style={{ color: "var(--red)" }}> · {r.summary.writeBack.failed} couldn't be written: {(r.summary.writeBack.errors ?? []).join("; ")}</span> : null}
-                          {r.summary.dealsSkippedUnknownOwner ? <span style={{ color: "var(--amber)" }}> · {r.summary.dealsSkippedUnknownOwner} deal{r.summary.dealsSkippedUnknownOwner === 1 ? "" : "s"} skipped: owner isn't a Verity user yet (add them below)</span> : null}
+                          {r.summary.dealsSkippedUnknownOwner ? <span style={{ color: "var(--amber)" }}> · {r.summary.dealsSkippedUnknownOwner} deal{r.summary.dealsSkippedUnknownOwner === 1 ? "" : "s"} skipped: owner isn't a Selverity user yet (add them below)</span> : null}
                           {r.summary.warnings?.map((w) => <div key={w} className="note" style={{ color: "var(--amber)" }}>{w}</div>)}
                         </>
                       ) : null}
@@ -144,7 +160,7 @@ export function Integrations({ me }: { me: Me }) {
                   </div>
                   {!q.data.testData.granted && (
                     <div className="note" style={{ color: "var(--amber)", marginTop: 4 }}>
-                      Needs two more HubSpot permissions (create companies and contacts). Upload the updated Verity app in HubSpot, then click Disconnect and Connect HubSpot again.
+                      Needs two more HubSpot permissions (create companies and contacts). Upload the updated Selverity app in HubSpot, then click Disconnect and Connect HubSpot again.
                     </div>
                   )}
                 </div>
@@ -160,7 +176,7 @@ export function Integrations({ me }: { me: Me }) {
           </section>
         );
       })}
-      <div className="note">Verity stores CRM access tokens encrypted and never shows them. Disconnecting deletes them. To fully revoke access, also uninstall the Verity app in your CRM.</div>
+      <div className="note">Selverity stores CRM access tokens encrypted and never shows them. Disconnecting deletes them. To fully revoke access, also uninstall the Selverity app in your CRM.</div>
     </>
   );
 }
@@ -183,12 +199,12 @@ function Owners({ provider, canEdit }: { provider: Provider; canEdit: boolean })
       <div className="card-head" style={{ marginBottom: 6 }}>
         <div className="lbl">People in the CRM</div>
         {canEdit && Object.keys(picks).length > 0 && (
-          <button className="btn primary" disabled={importUsers.isPending} onClick={() => importUsers.mutate()}>Add {Object.keys(picks).length} as Verity user{Object.keys(picks).length === 1 ? "" : "s"}</button>
+          <button className="btn primary" disabled={importUsers.isPending} onClick={() => importUsers.mutate()}>Add {Object.keys(picks).length} as Selverity user{Object.keys(picks).length === 1 ? "" : "s"}</button>
         )}
       </div>
       {list.length === 0 ? <div className="note">No CRM users yet. They appear after the first sync.</div> : (
         <table>
-          <thead><tr><th>Name</th><th>Email</th><th>In Verity</th><th>{unmatched.length && canEdit ? "Add as" : ""}</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>In Selverity</th><th>{unmatched.length && canEdit ? "Add as" : ""}</th></tr></thead>
           <tbody>{list.map((o) => {
             const pick = picks[o.crm_owner_id];
             return (
@@ -242,15 +258,15 @@ function StageMapping({ provider, canEdit }: { provider: Provider; canEdit: bool
         <div className="lbl">Stage mapping</div>
         {canEdit && <button className="btn" disabled={!changed || save.isPending} onClick={() => save.mutate()}>Save mapping</button>}
       </div>
-      <div className="note" style={{ marginBottom: 6 }}>How each CRM stage counts in Verity's forecast. Saving re-reads every deal on the next sync.</div>
+      <div className="note" style={{ marginBottom: 6 }}>How each CRM stage counts in Selverity's forecast. Saving re-reads every deal on the next sync.</div>
       <table>
-        <thead><tr><th>CRM stage</th><th style={{ textAlign: "right" }}>CRM probability</th><th>Counts in Verity as</th></tr></thead>
+        <thead><tr><th>CRM stage</th><th style={{ textAlign: "right" }}>CRM probability</th><th>Counts in Selverity as</th></tr></thead>
         <tbody>{q.data.crmStages.map((st) => (
           <tr key={st.id}>
             <td>{st.pipeline ? <span className="note">{st.pipeline} · </span> : null}{st.label}</td>
             <td style={{ textAlign: "right" }} className="note">{st.probability === null ? "—" : `${Math.round(st.probability * 100)}%`}</td>
             <td>
-              <select disabled={!canEdit} value={mapping[st.id] ?? ""} onChange={(e) => setMapping({ ...mapping, [st.id]: e.target.value })} aria-label={`Verity stage for ${st.label}`}>
+              <select disabled={!canEdit} value={mapping[st.id] ?? ""} onChange={(e) => setMapping({ ...mapping, [st.id]: e.target.value })} aria-label={`Selverity stage for ${st.label}`}>
                 {q.data.verityStages.map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}
               </select>
             </td>

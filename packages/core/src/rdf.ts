@@ -88,8 +88,8 @@ function ruleShape(rule: GateRule, req: Requirement): string {
 /** The whole ontology version as Turtle: OWL classes and properties, Deal Proof questions, gates, and their SHACL rules. */
 export function ontologyTurtle(doc: OntologyDoc): string {
   const out: string[] = [PREFIXES];
-  out.push(`v: a owl:Ontology ; rdfs:label "Verity ontology" ; owl:versionInfo ${lit(doc.version)} ;
-  rdfs:comment "Owned and published by Verity. Customers extend it; they never change it." .`);
+  out.push(`v: a owl:Ontology ; rdfs:label "Selverity ontology" ; owl:versionInfo ${lit(doc.version)} ;
+  rdfs:comment "Owned and published by Selverity. Customers extend it; they never change it." .`);
 
   out.push("\n# Concepts");
   for (const c of doc.concepts) {
@@ -242,14 +242,14 @@ v:MentionsWon${k} a sh:NodeShape ; sh:or ( v:IsWonFact [ sh:property [ sh:path v
 }
 
 /**
- * The core rules as SHACL shapes over journeys: rules that check other rules. Any journey, Verity's or a customer's,
+ * The core rules as SHACL shapes over journeys: rules that check other rules. Any journey, Selverity's or a customer's,
  * is loaded with journeyTurtle and validated against these. Messages match CORE_RULES.
  */
 export function coreRuleShapes(withPrefixes = true): string {
   const top = JOURNEY_LIMITS.maxDepth - 1;
   const L = JOURNEY_LIMITS;
   return `${withPrefixes ? PREFIXES : ""}
-# Core rules: every journey, Verity's or a customer's, must conform.
+# Core rules: every journey, Selverity's or a customer's, must conform.
 ${nestedShapes()}
 
 v:JourneyRule a sh:NodeShape ; sh:targetClass v:Journey ;

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type VerticalDetail, type VerticalsData } from "../api";
 import { Skeleton } from "../components/ui";
 
-const STEPS: [string, string][] = [["Place", "Parent and codes"], ["Draft", "Verity researches"], ["Review", "Accept each trait"], ["Map", "To what you sell"], ["Publish", "Reps see it"], ["Learn", "From your deals"]];
+const STEPS: [string, string][] = [["Place", "Parent and codes"], ["Draft", "Selverity researches"], ["Review", "Accept each trait"], ["Map", "To what you sell"], ["Publish", "Reps see it"], ["Learn", "From your deals"]];
 const KINDS: [string, string][] = [["role", "Buying group"], ["buying", "How they buy"], ["step", "Deal step"], ["calendar", "Calendar"], ["trigger", "Trigger"], ["measure", "Measure"], ["proof", "Proof"], ["objection", "Objection"]];
 const KIND = Object.fromEntries(KINDS);
 const input = { font: "inherit", fontSize: 14, border: "1px solid #cbd5e1", borderRadius: 9, padding: "8px 10px", width: "100%", boxSizing: "border-box" as const };
@@ -65,7 +65,7 @@ export function VerticalStudio() {
         <div><div className="crumb">Admin · Vertical Studio</div><h1>The verticals your reps sell into, and what’s usual in each.</h1>
           <div className="note">Reps never see this page. They see sharper moves on the account plan, better-ranked signals and timing warnings.</div></div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Link to="/admin/personality" className="btn">How Verity sees an account</Link>
+          <Link to="/admin/personality" className="btn">How Selverity sees an account</Link>
           <button className="btn primary" onClick={() => { setAdding(true); setMsg(null); }}>+ Add a vertical</button>
         </div>
       </div>
@@ -110,11 +110,11 @@ export function VerticalStudio() {
               {cur === 1 && <PlaceStep d={d} save={(body) => call.mutate({ path: `/admin/verticals/${d.node.id}`, method: "PATCH", body, note: "Saved." })} />}
               {cur === 2 && (
                 <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ fontSize: 14 }}>{d.traits.length ? <>This vertical has <b>{d.traits.length} traits</b> of its own. Each names its source; Verity only uses terms from your shared lists unless it proposes a new one for you to approve.</> : "No traits yet."}</div>
+                  <div style={{ fontSize: 14 }}>{d.traits.length ? <>This vertical has <b>{d.traits.length} traits</b> of its own. Each names its source; Selverity only uses terms from your shared lists unless it proposes a new one for you to approve.</> : "No traits yet."}</div>
                   {KINDS.map(([k, label]) => { const n = d.traits.filter((t) => t.kind === k && t.status !== "dropped"); return n.length ? (
                     <div key={k} style={{ display: "grid", gridTemplateColumns: "140px 30px minmax(0, 1fr)", gap: 10, fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 7 }}><b>{label}</b><span style={{ fontWeight: 700 }}>{n.length}</span><span className="note">{n[0]!.text}</span></div>) : null; })}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    {d.canDraft ? <button className="btn primary" disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/verticals/${d.node.id}/draft`, method: "POST" })}>{call.isPending ? "Verity is drafting…" : "Draft more with Verity"}</button>
+                    {d.canDraft ? <button className="btn primary" disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/verticals/${d.node.id}/draft`, method: "POST" })}>{call.isPending ? "Selverity is drafting…" : "Draft more with Selverity"}</button>
                       : <span className="note">Drafting with Claude is off on this server. Add traits yourself below.</span>}
                   </div>
                   <AddTrait onAdd={(body) => call.mutate({ path: `/admin/verticals/${d.node.id}/traits`, method: "POST", body, note: "Trait added. Review it in step 3." })} />
@@ -170,13 +170,13 @@ export function VerticalStudio() {
               )}
               {cur === 6 && (
                 <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b>What your reps and deals are teaching Verity</b><span className="note">Nothing changes until you approve it</span></div>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><b>What your reps and deals are teaching Selverity</b><span className="note">Nothing changes until you approve it</span></div>
                   {(d.suggestions.length ? d.suggestions : v.suggestions).map((s) => (
                     <div key={s.traitId} style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
                       <div className="note" style={{ fontSize: 12 }}>{s.node} · from reps’ “Not true here”</div>
                       <div style={{ fontSize: 14, lineHeight: 1.45 }}><b>{s.head}</b> {s.detail}</div>
                       <div style={{ display: "flex", gap: 6 }}>
-                        <button className="btn primary" style={{ padding: "5px 10px", fontSize: 13 }} disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/vertical-suggestions/${s.traitId}`, method: "POST", body: { decision: "accepted" }, note: "Changed to “Sometimes”. Verity stops suggesting moves from it." })}>{s.cta}</button>
+                        <button className="btn primary" style={{ padding: "5px 10px", fontSize: 13 }} disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/vertical-suggestions/${s.traitId}`, method: "POST", body: { decision: "accepted" }, note: "Changed to “Sometimes”. Selverity stops suggesting moves from it." })}>{s.cta}</button>
                         <button className="btn" style={{ padding: "5px 10px", fontSize: 13 }} disabled={call.isPending} onClick={() => call.mutate({ path: `/admin/vertical-suggestions/${s.traitId}`, method: "POST", body: { decision: "kept" }, note: "Kept as is." })}>Keep as is</button>
                       </div>
                     </div>
@@ -279,7 +279,7 @@ function AddVertical({ nodes, onDone }: { nodes: VerticalsData["nodes"]; onDone:
   const parents = nodes.filter((n) => n.level !== "sub" && n.status === "published").sort((a, b) => a.name.localeCompare(b.name));
   return (
     <div className="card" style={{ display: "grid", gridTemplateColumns: "150px minmax(0, 1fr)", gap: "10px 14px", alignItems: "center", fontSize: 14 }}>
-      <div style={{ gridColumn: "1 / -1" }}><b style={{ fontSize: 16 }}>Add a vertical</b><div className="note">It starts with everything its parent says. Verity then drafts what’s different, and you review each trait before reps see it.</div></div>
+      <div style={{ gridColumn: "1 / -1" }}><b style={{ fontSize: 16 }}>Add a vertical</b><div className="note">It starts with everything its parent says. Selverity then drafts what’s different, and you review each trait before reps see it.</div></div>
       <label className="note" htmlFor="n-parent">Under</label>
       <select id="n-parent" value={parent} onChange={(e) => setParent(e.target.value)} style={input}>{parents.map((n) => <option key={n.id} value={n.id}>{n.level === "vertical" ? `  ${n.name}` : n.name}</option>)}</select>
       <label className="note" htmlFor="n-name">Name</label><input id="n-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Boutique law firm" style={input} />
