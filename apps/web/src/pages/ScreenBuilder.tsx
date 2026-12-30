@@ -65,6 +65,7 @@ function AddPart({ d, add }: { d: State; add: (b: AppBlock) => void }) {
 function Versions({ s, open, onDone }: { s: Saved; open: (v: Version) => void; onDone: (msg: string) => void }) {
   const q = useQuery({ queryKey: ["screen-versions", s.id, s.version], queryFn: () => api<Version[]>(`/screens/${s.id}/versions`) });
   const live = useMutation({ mutationFn: (version: number) => api(`/screens/${s.id}/live`, { method: "POST", body: JSON.stringify({ version }) }), onSuccess: (_r, v) => onDone(`Version ${v} of ${s.name} is live.`) });
+  if (q.error) return <div className="error">{(q.error as Error).message}</div>;
   if (!q.data) return <Skeleton height={60} />;
   return (
     <ul className="jhist">{q.data.map((v) => (

@@ -48,7 +48,8 @@ export function Integrations({ me }: { me: Me }) {
   });
 
   if (me.role !== "admin" && me.role !== "revops") return <div className="error">Only admins can manage CRM connections.</div>;
-  if (q.isLoading || !q.data) return <><Skeleton height={80} /><Skeleton height={240} /></>;
+  if (q.error) return <div className="error">{(q.error as Error).message}</div>;
+  if (!q.data) return <><Skeleton height={80} /><Skeleton height={240} /></>;
   const connectedParam = params.get("connected");
   const errorParam = params.get("error");
   const err = (connect.error ?? sync.error ?? disconnect.error ?? fill.error) as ApiError | null;
