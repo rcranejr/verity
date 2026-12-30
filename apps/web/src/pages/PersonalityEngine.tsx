@@ -27,8 +27,9 @@ export function PersonalityEngine() {
     mutationFn: (b: { accountId: string; nodeId: string }) => api(`/accounts/${b.accountId}/classification`, { method: "POST", body: JSON.stringify({ nodeId: b.nodeId }) }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["class-queue"] }); qc.invalidateQueries({ queryKey: ["engine"] }); },
   });
+  if (q.error) return <div className="error">{(q.error as Error).message}</div>;
   if (q.isLoading || !firstId) return <><Skeleton height={140} /><Skeleton height={400} /></>;
-  if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Nothing to show"}</div>;
+  if (!q.data) return <div className="error">{"Nothing to show"}</div>;
   const d = q.data;
   const seg = (on: boolean) => ({ background: on ? "#fff" : "transparent", color: on ? "var(--ink)" : "var(--muted)", boxShadow: on ? "0 1px 2px rgba(0,0,0,.08)" : "none" });
   const rows = d.traits.filter((t) => use === "all" || t.uses.includes(use));

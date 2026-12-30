@@ -639,6 +639,14 @@ describe("team forecast", () => {
     expect((await app.inject({ url: `/forecast/team?managerId=${s.users.mgr2}`, headers: await as("mgr1") })).statusCode).toBe(404);
   });
 
+  it("opens on the whole company for an admin, who has no team of their own and can't submit its call", async () => {
+    const [vp, t] = await Promise.all((["vp", "admin"] as const).map(async (u) => (await app.inject({ url: "/forecast/team", headers: await as(u) })).json()));
+    expect(t.manager).toEqual(vp.manager);
+    expect(t.reports.length).toBe(vp.reports.length);
+    expect(t.totals).toEqual(vp.totals);
+    expect(t).toMatchObject({ isMe: false, canSubmit: false });
+  });
+
   it("rolls up each rep's call, the CRM, the evidence, quota and Volume", async () => {
     const t = (await app.inject({ url: "/forecast/team", headers: await as("mgr1") })).json();
     expect(t.reports.map((r: { user: { name: string } }) => r.user.name)).toEqual(expect.arrayContaining(["rep1", "rep2"]));

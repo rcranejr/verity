@@ -57,10 +57,10 @@ export function TeamForecast() {
 
   const myCommit = useMemo(() => Object.values(mine).reduce((a, v) => a + num(v), 0), [mine]);
 
-  if (q.isLoading || !t || week === null) return <><Skeleton height={90} /><Skeleton height={360} /></>;
   if (q.error) return <div className="error">{(q.error as Error).message}</div>;
+  if (!t || week === null) return <><Skeleton height={90} /><Skeleton height={360} /></>;
 
-  const live = week === t.checkpoint;
+  const live = week === t.checkpoint, home = !managerId;
   const myAtWeek = t.myCalls.find((c) => c.week === week) ?? null;
   const editable = live && t.canSubmit;
   const rows = t.reports.map((r) => ({ r, ...atWeek(r, week, live) }));
@@ -95,16 +95,16 @@ export function TeamForecast() {
       <div className="callhead">
         <div>
           <div className="note">
-            {t.isMe ? ROLE_NAME[t.manager.role] ?? "Manager" : <Link to="/team-forecast" onClick={() => setParams({})}>My team</Link>} · {t.manager.name}
+            {t.isMe ? ROLE_NAME[t.manager.role] ?? "Manager" : home ? "Whole company" : <Link to="/team-forecast" onClick={() => setParams({})}>My team</Link>} · {t.manager.name}
           </div>
-          <h1 className="what">{t.isMe ? "Forecast" : `${first(t.manager.name)}'s team`}</h1>
+          <h1 className="what">{home ? "Forecast" : `${first(t.manager.name)}'s team`}</h1>
           {t.rollsUpTo && <div className="note" style={{ marginTop: 4 }}>Rolls up to {t.rollsUpTo}</div>}
         </div>
-        {t.isMe && <ForecastTabs />}
+        {home && <ForecastTabs />}
       </div>
 
       <CallTop scope="team" managerId={managerId}>
-        <div className="mlist">{t.isMe && <Link to="/coaching">Who needs coaching?</Link>}<Link to="/forecast-check">Check it deal by deal</Link>{t.isMe && <Link to="/forecast">My own deals</Link>}</div>
+        <div className="mlist">{home && <Link to="/coaching">Who needs coaching?</Link>}<Link to="/forecast-check">Check it deal by deal</Link>{t.isMe && <Link to="/forecast">My own deals</Link>}</div>
       </CallTop>
       <CallDeals scope="team" managerId={managerId} />
 

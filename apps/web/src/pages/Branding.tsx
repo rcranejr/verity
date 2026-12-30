@@ -32,8 +32,8 @@ export function Branding() {
     onSuccess: (r) => { done(r); setEdit(null); },
   });
   const del = useMutation({ mutationFn: (id: string) => api<BrandingData>(`/admin/proposal-library/${id}`, { method: "DELETE" }), onSuccess: done });
-  if (q.isLoading || !b) return <Skeleton height={500} />;
   if (q.error) return <div className="error">{(q.error as Error).message}</div>;
+  if (!b) return <Skeleton height={500} />;
   const dirty = JSON.stringify({ ...b, library: undefined }) !== JSON.stringify({ ...q.data, library: undefined });
   const onLogo = (file: File | undefined) => {
     setLogoErr(null);

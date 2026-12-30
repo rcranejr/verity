@@ -239,8 +239,9 @@ export function Journey({ features }: { features: string[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layer, changed, q.data?.canEdit]);
 
+  if (q.error) return <div className="error">{(q.error as Error).message}</div>;
   if (q.isLoading || !layer || !gates) return <><Skeleton height={80} /><Skeleton height={400} /></>;
-  if (q.error || !q.data) return <div className="error">{(q.error as Error)?.message ?? "Couldn't load the journey"}</div>;
+  if (!q.data) return <div className="error">{"Couldn't load the journey"}</div>;
   const d = q.data;
   const editing = d.canEdit;
   const editLayer = (f: (l: Layer) => void) => { setSaved(null); setLayer((l) => { const n = structuredClone(l!); f(n); return n; }); };

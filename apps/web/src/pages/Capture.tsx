@@ -27,6 +27,7 @@ export function Capture() {
     onSuccess: (r) => { setMsg(`Synced: ${r.meetings} new meetings, ${r.emails} emails, ${r.recordings} recordings, ${r.evidence} pieces of buyer evidence.`); qc.invalidateQueries({ queryKey: ["capture"] }); },
     onError: (e) => setMsg((e as Error).message) });
   const disconnect = useMutation({ mutationFn: (p: string) => api(`/capture/${p}/disconnect`, { method: "POST", body: "{}" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["capture"] }) });
+  if (q.error) return <div className="error">{(q.error as Error).message}</div>;
   if (!q.data) return <Skeleton height={300} />;
   return (
     <>
